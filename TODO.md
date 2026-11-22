@@ -17,7 +17,7 @@ Yeni özelliklerden bağımsız, fırsat buldukça kapatılacak işler.
   - [ ] Uygulamayı sunucuya kurma ve servis olarak çalıştırma (Windows: `deploy/windows/install-service.ps1`, Linux: `deploy/linux/cost-app.service`)
   - [ ] Cloudflare'de adlandırılmış tünel ve sabit adres (ör. `maliyet.sirketiniz.com`)
   - [ ] Cloudflare Access ile e-posta tabanlı giriş
-  - [ ] Kod için uzak git deposu (sunucuya `git clone` / `git pull` ile güncelleme için)
+  - [x] Kod için özel GitHub deposu: https://github.com/gtorun90/cost-app
 - [ ] Docker'daki test veritabanının (`costapp-mssql-test`) gerçek sunucuya geçince kaldırılması
 - [ ] Excel'den gelen veri sorunlarının gözden geçirilmesi (**Veri Kontrolü** sayfası):
   - [ ] Keçi Peynirli Salata zararına satılıyor (maliyet 323 ₺, fiyat 310 ₺)

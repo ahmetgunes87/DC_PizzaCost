@@ -15,7 +15,7 @@ Kullanıcı ──HTTPS──► Cloudflare (Access: e-posta ile giriş) ──t
 |---|---|
 | Sunucu | Windows Server veya Linux; MS SQL'e ağdan erişebilen herhangi bir makine (SQL sunucusunun kendisi de olur) |
 | Node.js 18 LTS veya üstü | https://nodejs.org (16 da çalışır ama 18+ önerilir) |
-| Git | Kodu almak için (veya proje klasörü kopyalanabilir) |
+| Git | Kodu almak için. Windows'ta **Git for Windows** (https://git-scm.com) kurun |
 | Cloudflare hesabı | Ücretsiz plan yeterli |
 | Cloudflare'de yönetilen bir alan adı | Alan adının DNS'i Cloudflare'e taşınmış olmalı (ücretsiz) |
 | MS SQL bilgileri | Sunucu, veritabanı, kullanıcı/şifre — kullanıcıda ilk kurulum için `CREATE SCHEMA/TABLE` yetkisi |
@@ -24,6 +24,17 @@ Kullanıcı ──HTTPS──► Cloudflare (Access: e-posta ile giriş) ──t
 
 ## Adım 1 — Uygulamayı sunucuya kur
 
+Kod özel GitHub deposunda: **https://github.com/gtorun90/cost-app**. Depo özel olduğu için
+sunucunun GitHub'a bir kez giriş yapması gerekir:
+
+- **Windows:** Git for Windows ile gelen *Git Credential Manager*, ilk `git clone` sırasında
+  tarayıcıda GitHub girişi açar; giriş yapıp onaylayın. Bilgi Windows'ta saklanır, sonraki
+  `git pull` komutları şifre sormaz.
+- **Alternatif (sunucuda tarayıcı yoksa):** GitHub → Settings → Developer settings →
+  *Fine-grained tokens* → yalnızca `cost-app` deposuna **Contents: Read-only** yetkili bir
+  token oluşturun; `git clone` kullanıcı adı olarak GitHub kullanıcı adınızı, şifre olarak
+  bu token'ı kabul eder.
+
 ### Windows Server
 
 PowerShell'i **yönetici olarak** açın:
@@ -31,7 +42,7 @@ PowerShell'i **yönetici olarak** açın:
 ```powershell
 # 1) Kodu alın (veya proje klasörünü kopyalayın)
 cd C:\
-git clone <depo-adresi> cost-app
+git clone https://github.com/gtorun90/cost-app.git cost-app
 cd C:\cost-app
 
 # 2) Bağımlılıklar ve derleme
@@ -55,7 +66,7 @@ Kontrol: sunucuda tarayıcıdan `http://localhost:3001` açılmalı.
 ### Linux (Ubuntu/Debian)
 
 ```bash
-sudo git clone <depo-adresi> /opt/cost-app && cd /opt/cost-app
+sudo git clone https://github.com/gtorun90/cost-app.git /opt/cost-app && cd /opt/cost-app
 sudo npm ci && sudo npm run build
 sudo cp .env.example .env && sudo nano .env
 npm run db:check && npm run db:seed
