@@ -4,3 +4,5 @@ dist
 *.local
 .vercel
 .env
+logs
+deploy/windows/tools

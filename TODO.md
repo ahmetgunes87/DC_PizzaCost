@@ -13,7 +13,11 @@ yanına commit numarası yazılır.
 Yeni özelliklerden bağımsız, fırsat buldukça kapatılacak işler.
 
 - [ ] Gerçek MS SQL sunucusuna bağlanma: `.env` bilgilerini girmek, `npm run db:check` ve `npm run db:seed`
-- [ ] Uygulamanın sunucuya kurulumu (`npm run build` ve `npm start`, Windows servis veya IIS arkasında)
+- [ ] Uygulamanın şirket sunucusuna kurulumu ve sabit adresle yayınlanması: rehber [deploy/README.md](deploy/README.md)
+  - [ ] Uygulamayı sunucuya kurma ve servis olarak çalıştırma (Windows: `deploy/windows/install-service.ps1`, Linux: `deploy/linux/cost-app.service`)
+  - [ ] Cloudflare'de adlandırılmış tünel ve sabit adres (ör. `maliyet.sirketiniz.com`)
+  - [ ] Cloudflare Access ile e-posta tabanlı giriş
+  - [ ] Kod için uzak git deposu (sunucuya `git clone` / `git pull` ile güncelleme için)
 - [ ] Docker'daki test veritabanının (`costapp-mssql-test`) gerçek sunucuya geçince kaldırılması
 - [ ] Excel'den gelen veri sorunlarının gözden geçirilmesi (**Veri Kontrolü** sayfası):
   - [ ] Keçi Peynirli Salata zararına satılıyor (maliyet 323 ₺, fiyat 310 ₺)
