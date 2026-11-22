@@ -68,7 +68,7 @@ export async function listMovements({ ingredientId, from, to, type, limit = 500 
     ORDER BY m.MoveDate DESC, m.CreatedAt DESC`);
   return r.recordset.map((m) => ({
     id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, ingredientId: m.IngredientId, qty: num(m.Qty),
-    unitPrice: num(m.UnitPrice), orderId: m.OrderId ?? null, note: m.Note ?? m.OrderNote ?? '',
+    unitPrice: num(m.UnitPrice), orderId: m.OrderId ?? null, note: m.Note ?? m.OrderNote ?? '', invoiceId: m.InvoiceId ?? null,
   }));
 }
 

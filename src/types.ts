@@ -234,6 +234,13 @@ export interface StockMovement {
   unitPrice: number | null;
   orderId: string | null;
   note: string;
+  /** Faturadan oluşan girişlerde fatura kaydı */
+  invoiceId?: string | null;
+}
+
+export interface InvoiceRecord {
+  id: string; invoiceNo: string; date: string; supplierName: string; subtotal: number | null; total: number | null;
+  fileName: string; mimeType: string; size: number; source: 'xml' | 'ai' | 'manual'; createdBy: string; createdAt: string; movements: number;
 }
 
 export interface SalesOrderItem {

@@ -128,7 +128,7 @@ export function updatePurchaseOrder(id, o) {
 
 /**
  * Teslim alma: her satır için gelen miktar (temel birimde) ve paket fiyatı.
- * Stok hareketi 'purchase' olarak eklenir (birim fiyat = paket fiyatı / paket boyutu).
+ * Stok hareketi 'purchase' olarak eklenir (fiyat alanı = KDV hariç paket fiyatı).
  */
 export function receivePurchaseOrder(id, { date, lines } = {}) {
   const d = toDate(date);
@@ -144,7 +144,8 @@ export function receivePurchaseOrder(id, { date, lines } = {}) {
       const price = l && l.packagePrice !== undefined ? num(l.packagePrice) : it.packagePrice;
       await new sql.Request(tx).input('id', ID, id).input('k', sql.Int, k).input('q', DEC, qty).input('p', sql.Decimal(19, 4), price)
         .query(`UPDATE ${T('PurchaseOrderItems')} SET ReceivedQty=@q, PackagePrice=@p WHERE OrderId=@id AND SortOrder=@k`);
-      if (qty > 0) moves.push([randomUUID(), d, 'purchase', it.ingredientId, qty, price === null ? null : price / it.packageSize, null, `Sipariş #${cur.number}${cur.supplierName ? ` · ${cur.supplierName}` : ''}`.slice(0, 500)]);
+      // birim fiyat alanı, Stok sayfasındaki mal girişiyle aynı şekilde paket fiyatıdır (KDV hariç)
+      if (qty > 0) moves.push([randomUUID(), d, 'purchase', it.ingredientId, qty, price, null, `Sipariş #${cur.number}${cur.supplierName ? ` · ${cur.supplierName}` : ''}`.slice(0, 500)]);
     }
     await insertMany(tx, 'StockMovements', MOVE_COLS, moves);
     await new sql.Request(tx).input('id', ID, id).input('d', sql.Date, d)

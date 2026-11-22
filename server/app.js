@@ -18,6 +18,9 @@ import { COLLECTION_PERM, ROLES, can } from './perms.js';
 import {
   STATUS_LABEL, createPurchaseOrder, deletePurchaseOrder, listPurchaseOrders, receivePurchaseOrder, updatePurchaseOrder, usage,
 } from './purchase.js';
+import {
+  aiEnabled, deleteInvoice, extractInvoice, findInvoice, getInvoiceFile, listInvoiceMappings, listInvoices, saveInvoice,
+} from './invoice.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(here, '..', 'dist');
@@ -251,6 +254,35 @@ export function createApp() {
     await deletePurchaseOrder(req.params.id);
     await audit(null, { user: req.user, action: 'delete', entity: 'purchaseOrders', entityId: req.params.id, entityName: 'Sipariş silindi' });
     res.json({ ok: true });
+  }));
+
+  // ---- faturalar
+  app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings() })));
+  app.get('/api/invoices', notCashier, wrap(async (req, res) => res.json(await listInvoices(req.query))));
+  app.get('/api/invoices/find', notCashier, wrap(async (req, res) => res.json(await findInvoice(String(req.query.no ?? ''), String(req.query.supplier ?? '')))));
+  app.get('/api/invoices/:id/file', notCashier, wrap(async (req, res) => {
+    const f = await getInvoiceFile(req.params.id);
+    // yalnızca PDF ve görseller tarayıcıda açılır; XML düz metin, diğerleri indirilir (yüklenen HTML/SVG çalışamaz)
+    const inline = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(f.mimeType);
+    const type = inline ? f.mimeType : /xml/.test(f.mimeType) ? 'text/plain; charset=utf-8' : 'application/octet-stream';
+    res.setHeader('Content-Type', type);
+    res.setHeader('Content-Disposition', `${inline || type.startsWith('text/') ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(f.data);
+  }));
+  app.post('/api/invoices/extract', requirePerm('stock'), wrap(async (req, res) => res.json(await extractInvoice(req.body ?? {}))));
+  app.post('/api/invoices', requirePerm('stock'), wrap(async (req, res) => {
+    const b = req.body ?? {};
+    const r = await saveInvoice(b, req.user.displayName);
+    await audit(null, { user: req.user, action: 'create', entity: 'invoices', entityId: r.id,
+      entityName: `Fatura ${b.invoiceNo ?? ''}${b.supplierName ? ` · ${b.supplierName}` : ''} (${r.movements} kalem stoğa girdi)`.trim(),
+      changes: (b.lines ?? []).filter((l) => l.ingredientId).slice(0, 60).map((l) => ({ f: l.name, to: `${l.quantity ?? ''} ${l.unit ?? ''}`.trim() })) });
+    res.json(r);
+  }));
+  app.delete('/api/invoices/:id', requirePerm('stock'), wrap(async (req, res) => {
+    const r = await deleteInvoice(req.params.id);
+    await audit(null, { user: req.user, action: 'delete', entity: 'invoices', entityId: req.params.id, entityName: `Fatura silindi (${r.movements} stok girişi geri alındı)` });
+    res.json(r);
   }));
 
   // ---- POS aktarımı

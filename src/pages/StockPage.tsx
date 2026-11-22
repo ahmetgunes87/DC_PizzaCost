@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ClipboardCheck, History, PackagePlus, Plus, ShoppingBasket, Trash2, TrendingDown, Wallet } from 'lucide-react';
+import { AlertTriangle, ClipboardCheck, History, PackagePlus, Paperclip, Plus, ShoppingBasket, Trash2, TrendingDown, Wallet } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
@@ -341,7 +341,10 @@ function MovementList({ moves, onDelete }: { moves: StockMovement[]; onDelete: (
               <td><Badge tone={MOVE_TONE[m.type]}>{MOVE_LABEL[m.type]}</Badge></td>
               <td className="font-medium">{ing?.name ?? '—'}</td>
               <td className={clsx('text-right font-medium tabular-nums', m.qty < 0 ? 'text-rose-600' : 'text-emerald-600')}>{m.qty > 0 ? '+' : ''}{fmtStock(m.qty, ing?.unit ?? '')}</td>
-              <td className="max-w-[260px] truncate text-xs text-slate-500">{m.note}{m.unitPrice ? ` · ${money(m.unitPrice)}/paket` : ''}</td>
+              <td className="max-w-[260px] truncate text-xs text-slate-500">
+                {m.invoiceId && <a href={`/api/invoices/${encodeURIComponent(m.invoiceId)}/file`} target="_blank" rel="noreferrer noopener" title="Faturayı aç" className="mr-1 inline-flex align-middle text-brand-700"><Paperclip className="h-3.5 w-3.5" /></a>}
+                {m.note}{m.unitPrice ? ` · ${money(m.unitPrice)}/paket` : ''}
+              </td>
               <td>{m.type !== 'sale' && <IconButton title="Hareketi sil" className="hover:text-rose-600" onClick={() => onDelete(m)}><Trash2 className="h-3.5 w-3.5" /></IconButton>}</td>
             </tr>
           );

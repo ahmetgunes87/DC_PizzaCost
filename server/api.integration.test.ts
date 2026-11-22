@@ -59,7 +59,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const { createApp } = await import('./app.js');
     await migrate(() => {});
     const pool = await getPool();
-    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')}; DELETE FROM ${T('PosMappings')}; DELETE FROM ${T('PosTemplates')};`);
+    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')}; DELETE FROM ${T('PosMappings')}; DELETE FROM ${T('PosTemplates')}; IF OBJECT_ID('${T('InvoiceMappings')}') IS NOT NULL DELETE FROM ${T('InvoiceMappings')};`);
     await replaceAll(seed);
     await rebuildVersions();
     await prepareSetup();
@@ -279,7 +279,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const after = (await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((x: any) => x.ingredientId === ing.id).qty;
     expect(after - before).toBe(2500);
     const mv = (await call('GET', `/api/stock/movements?ingredientId=${ing.id}&type=purchase`, undefined, { cookie: admin })).body[0];
-    expect(mv).toMatchObject({ qty: 2500, unitPrice: 0.055, note: `Sipariş #${o.number} · ${sup.name}` });
+    expect(mv).toMatchObject({ qty: 2500, unitPrice: 55, note: `Sipariş #${o.number} · ${sup.name}` });
 
     expect((await call('PUT', `/api/purchase-orders/${o.id}`, { note: 'x' }, { cookie: admin })).status).toBe(400);
     expect((await call('DELETE', `/api/purchase-orders/${o.id}`, undefined, { cookie: admin })).status).toBe(400);
@@ -295,6 +295,62 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
 
     expect(Array.isArray((await call('GET', '/api/stock/usage', undefined, { cookie: viewer })).body)).toBe(true);
     expect((await call('GET', '/api/stock/usage', undefined, { cookie: cashier })).status).toBe(403);
+  });
+
+  it('fatura: anahtarsız yapay zeka kapalı; arşiv + mal girişi + hafıza; mükerrer; güvenli dosya; silme', async () => {
+    const saved = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = '';
+    try {
+      expect((await call('GET', '/api/invoices/config', undefined, { cookie: viewer })).body.ai).toBe(false);
+      expect((await call('POST', '/api/invoices/extract', { mimeType: 'image/png', data: 'AAAA' }, { cookie: admin })).status).toBe(503);
+    } finally { process.env.ANTHROPIC_API_KEY = saved; }
+
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const ing = data.ingredients[12];
+    const xml = Buffer.from('<Invoice><ID>F-1</ID></Invoice>').toString('base64');
+    const body = {
+      invoiceNo: 'TST2026000001', date: '2026-11-21', supplierId: null, supplierName: 'Test Tedarik', subtotal: 900, total: 990, source: 'xml',
+      file: { name: 'f.xml', mimeType: 'application/xml', data: xml },
+      lines: [
+        { name: 'MOZZARELLA', quantity: 5, unit: 'KGM', ingredientId: ing.id, factor: 1000, baseQty: 5000, packagePrice: 180, lineTotal: 900, vatPct: 10 },
+        { name: 'Taşıma', quantity: 1, unit: null, ingredientId: null, factor: null, baseQty: 0, packagePrice: null, lineTotal: 0, vatPct: 20 },
+      ],
+      mappings: [{ key: 'mozzarella', name: 'MOZZARELLA', ingredientId: ing.id, factor: 1000, ignored: false }, { key: 'tasima', name: 'Taşıma', ingredientId: null, factor: null, ignored: true }],
+    };
+    expect((await call('POST', '/api/invoices', body, { cookie: viewer })).status).toBe(403);
+    const r = (await call('POST', '/api/invoices', body, { cookie: admin })).body;
+    expect(r.movements).toBe(1);
+    const mv = (await call('GET', `/api/stock/movements?ingredientId=${ing.id}&type=purchase`, undefined, { cookie: admin })).body[0];
+    expect(mv).toMatchObject({ qty: 5000, unitPrice: 180, invoiceId: r.id, note: 'Fatura TST2026000001 · Test Tedarik' });
+
+    const cfg = (await call('GET', '/api/invoices/config', undefined, { cookie: admin })).body;
+    expect(cfg.mappings.find((m: any) => m.key === 'mozzarella')).toMatchObject({ ingredientId: ing.id, factor: 1000, ignored: false });
+    expect(cfg.mappings.find((m: any) => m.key === 'tasima')).toMatchObject({ ignored: true });
+
+    expect((await call('GET', '/api/invoices/find?no=TST2026000001&supplier=Test%20Tedarik', undefined, { cookie: admin })).body).toMatchObject({ id: r.id, date: '2026-11-21' });
+    expect((await call('POST', '/api/invoices', body, { cookie: admin })).status).toBe(409);
+    const r2 = (await call('POST', '/api/invoices', { ...body, force: true, file: { name: 'x.html', mimeType: 'text/html', data: Buffer.from('<script>alert(1)</script>').toString('base64') } }, { cookie: admin })).body;
+
+    const list = (await call('GET', '/api/invoices', undefined, { cookie: viewer })).body;
+    expect(list.filter((i: any) => i.invoiceNo === 'TST2026000001')).toHaveLength(2);
+    expect(list[0]).toMatchObject({ movements: 1, source: 'xml' });
+
+    // dosya: XML düz metin, HTML indirme olarak (sayfada çalışamaz)
+    const getFile = (id: string) => new Promise<{ type: string; disp: string; body: string }>((res) => http.get(`${base}/api/invoices/${id}/file`, { headers: { Cookie: admin } }, (x) => {
+      let b = ''; x.on('data', (c) => (b += c)); x.on('end', () => res({ type: String(x.headers['content-type']), disp: String(x.headers['content-disposition']), body: b }));
+    }));
+    const f1 = await getFile(r.id);
+    expect(f1.type).toMatch(/^text\/plain/);
+    expect(f1.body).toContain('<ID>F-1</ID>');
+    const f2 = await getFile(r2.id);
+    expect(f2.type).toBe('application/octet-stream');
+    expect(f2.disp).toMatch(/^attachment/);
+
+    const before = (await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((x: any) => x.ingredientId === ing.id).qty;
+    expect((await call('DELETE', `/api/invoices/${r2.id}`, undefined, { cookie: admin })).body.movements).toBe(1);
+    const after = (await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((x: any) => x.ingredientId === ing.id).qty;
+    expect(before - after).toBe(5000);
+    expect((await call('GET', '/api/audit?entity=invoices', undefined, { cookie: admin })).body.length).toBeGreaterThanOrEqual(3);
   });
 
   it('izleyici hiçbir şeyi değiştiremez', async () => {

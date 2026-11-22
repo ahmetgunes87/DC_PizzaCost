@@ -235,6 +235,31 @@ const tables = [
     ReceivedQty  DECIMAL(19,6) NULL,
     Note         NVARCHAR(300) NULL`],
 
+  // Alış faturaları (dosya arşivi) ve fatura satırı → hammadde eşleştirme hafızası
+  ['Invoices', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    InvoiceNo    NVARCHAR(100) NULL,
+    InvoiceDate  DATE          NOT NULL,
+    SupplierId   NVARCHAR(64)  NULL,
+    SupplierName NVARCHAR(200) NULL,
+    Subtotal     DECIMAL(19,4) NULL,
+    Total        DECIMAL(19,4) NULL,
+    FileName     NVARCHAR(260) NULL,
+    MimeType     NVARCHAR(100) NULL,
+    FileData     VARBINARY(MAX) NULL,
+    Source       NVARCHAR(12)  NOT NULL,   -- xml | ai | manual
+    Lines        NVARCHAR(MAX) NULL,
+    CreatedBy    NVARCHAR(200) NULL,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
+  ['InvoiceMappings', `
+    LineKey      NVARCHAR(200) NOT NULL PRIMARY KEY,
+    Name         NVARCHAR(300) NOT NULL,
+    IngredientId NVARCHAR(64)  NULL,
+    Factor       DECIMAL(19,6) NULL,
+    Ignored      BIT           NOT NULL DEFAULT 0,
+    UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
   ['ImportIssues', `
     RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     SortOrder    INT           NOT NULL,
@@ -251,6 +276,7 @@ const columns = [
   // POS aktarımı: kaynak (manual | pos), dosya adı; kalemde menü fiyatı, indirim ve ikram adedi
   ['SalesOrders', 'Source', 'NVARCHAR(20) NULL'],
   ['Suppliers', 'LeadDays', 'INT NULL'],
+  ['StockMovements', 'InvoiceId', 'NVARCHAR(64) NULL'],
   ['SalesOrders', 'SourceRef', 'NVARCHAR(200) NULL'],
   ['SalesOrderItems', 'ListPrice', 'DECIMAL(19,4) NULL'],
   ['SalesOrderItems', 'Discount', 'DECIMAL(19,4) NULL'],
@@ -261,6 +287,8 @@ const indexes = [
   ['IX_StockMovements_Ingredient', 'StockMovements', '(IngredientId, MoveDate)'],
   ['IX_StockMovements_Order', 'StockMovements', '(OrderId)'],
   ['IX_SalesOrders_Date', 'SalesOrders', '(OrderDate)'],
+  ['IX_StockMovements_Invoice', 'StockMovements', '(InvoiceId)'],
+  ['IX_Invoices_No', 'Invoices', '(InvoiceNo, SupplierName)'],
   ['IX_PurchaseOrderItems_Order', 'PurchaseOrderItems', '(OrderId, SortOrder)'],
   ['IX_PurchaseOrders_Status', 'PurchaseOrders', '(Status, CreatedAt)'],
   ['IX_AuditLog_At', 'AuditLog', '(At DESC)'],

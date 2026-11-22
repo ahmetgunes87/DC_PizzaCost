@@ -166,7 +166,21 @@ const words = (s: string) => searchKey(s).split(/\s+/).filter((w) => w.length >=
 function wordMatch(a: string, b: string) {
   if (a === b) return true;
   const [s, l] = a.length <= b.length ? [a, b] : [b, a];
-  return s.length >= 4 && l.startsWith(s) && l.length - s.length <= 2;
+  if (s.length >= 4 && l.startsWith(s) && l.length - s.length <= 2) return true;
+  // uzun kelimelerde tek harf yazım farkı: mozarela / mozerela
+  return s.length >= 6 && oneEdit(s, l);
+}
+
+/** İki kelime arasında en çok bir harf ekleme/silme/değiştirme farkı var mı */
+function oneEdit(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length === b.length) { i++; j++; } else if (a.length < b.length) j++; else i++;
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
 }
 
 /**

@@ -12,7 +12,7 @@ import { hasPending, useSync } from '../lib/sync';
 import { useAuth } from '../lib/auth';
 import { ROLES, homeFor, pageAllowed } from '../lib/perms';
 import { ChangePasswordForm } from './AuthGate';
-import { FileUp, History, KeyRound, LogOut, Scale, ShoppingBasket, UserCog } from 'lucide-react';
+import { FileUp, History, KeyRound, LogOut, ReceiptText, Scale, ShoppingBasket, UserCog } from 'lucide-react';
 import { Check, CircleDot, CloudOff, Loader2 } from 'lucide-react';
 import SaveBar from './SaveBar';
 
@@ -135,6 +135,7 @@ export default function Layout() {
         <NavItem to="/stok" icon={Warehouse}>Stok</NavItem>
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satın alma</p>
         <NavItem to="/siparis" icon={ShoppingBasket}>Sipariş</NavItem>
+        <NavItem to="/faturalar" icon={ReceiptText}>Faturalar</NavItem>
         <NavItem to="/hammaddeler" icon={Box}>Hammaddeler</NavItem>
         <NavItem to="/tedarikciler" icon={Truck}>Tedarikçiler</NavItem>
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Analiz</p>

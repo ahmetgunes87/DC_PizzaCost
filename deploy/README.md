@@ -137,6 +137,12 @@ tek kullanımlık kodla ulaşabilir (50 kullanıcıya kadar ücretsiz).
 `.env` içindeki `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` artık isteğe bağlıdır (uygulamanın kendi
 girişi var). Tanımlarsanız giriş ekranından önce tarayıcı ayrıca kullanıcı adı/şifre sorar.
 
+## Fatura okuma (isteğe bağlı)
+
+Fotoğraf/PDF faturaların yapay zeka ile okunması için https://console.anthropic.com adresinden bir API anahtarı
+oluşturup sunucudaki `.env` dosyasına `ANTHROPIC_API_KEY=...` satırını ekleyin ve servisi yeniden başlatın.
+Fatura başına maliyet birkaç kuruştur. Anahtar yoksa e-Fatura XML okuma ve elle giriş yine çalışır.
+
 ## İlk giriş ve kullanıcılar
 
 1. Veritabanında hiç kullanıcı yokken uygulama **İlk kurulum** ekranını açar ve sunucuda

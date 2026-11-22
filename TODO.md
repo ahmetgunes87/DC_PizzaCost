@@ -89,13 +89,13 @@ Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve sat�
 
 ---
 
-## 5. Fatura okuma — **Öncelik: Orta-Yüksek** · Efor: L
+## 5. Fatura okuma — **Öncelik: Orta-Yüksek** · Efor: L · ✅ Tamamlandı (fotoğraf/PDF için .env'de ANTHROPIC_API_KEY gerekir)
 
-- [ ] Fatura fotoğrafı veya PDF yükleme; yapay zeka ile kalem, miktar ve fiyat çıkarma
-- [ ] e-Fatura (UBL-XML) dosyasından doğrudan okuma
-- [ ] Fatura kalemi ↔ hammadde eşleştirmesi (öneri ve hatırlama, tedarikçi eşleştirmesiyle ortak)
-- [ ] Önizleme → onay → mal girişi ve fiyat güncellemesi (fiyat geçmişine fatura no ile)
-- [ ] Faturanın arşivlenmesi (dosya ekli mal girişi)
+- [x] Fatura fotoğrafı veya PDF yükleme; yapay zeka ile kalem, miktar ve fiyat çıkarma
+- [x] e-Fatura (UBL-XML) dosyasından doğrudan okuma
+- [x] Fatura kalemi ↔ hammadde eşleştirmesi (öneri ve hatırlama, tedarikçi eşleştirmesiyle ortak)
+- [x] Önizleme → onay → mal girişi ve fiyat güncellemesi (fiyat geçmişine fatura no ile)
+- [x] Faturanın arşivlenmesi (dosya ekli mal girişi)
 
 **Kabul:** Bir fatura yüklenip onaylanınca stok ve hammadde fiyatları güncellenir.
 
@@ -216,6 +216,7 @@ Gereksinim: yeterli satış ve stok geçmişi.
 - [x] POS Z raporu içe aktarma (madde 2a)
 - [x] Varyans raporu ve Genel Bakış'ta açıklanamayan kayıp göstergesi (madde 3)
 - [x] Otomatik sipariş önerisi ve satın alma siparişleri (madde 4)
+- [x] Fatura okuma: e-Fatura XML, yapay zeka ile fotoğraf/PDF, arşiv ve mal girişi (madde 5)
 - [x] Aranabilir hammadde seçici: mal girişi (`afb58c0`), tedarikçi (`5f34da6`)
 - [x] Onaylı kaydetme (otomatik kayıt yerine) (`ea7dd8d`)
 - [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)
