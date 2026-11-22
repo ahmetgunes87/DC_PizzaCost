@@ -14,6 +14,8 @@ import { closePool } from './db.js';
 import { migrate } from './schema.js';
 // @ts-expect-error JS modülü
 import { deleteEntity, loadAll, putEntity, replaceAll } from './repo.js';
+// @ts-expect-error JS modülü
+import { addMovements, createOrder, deleteOrder, exportStock, listOrders, stockCount, stockSummary } from './stock.js';
 
 const run = process.env.DB_INTEGRATION === '1';
 
@@ -60,5 +62,27 @@ describe.runIf(run)('MS SQL entegrasyonu', () => {
     // ürün silinince menüden de düşer (FK cascade)
     expect(d2.menus.some((m) => m.categories.some((c) => c.items.some((i) => i.productId === p.id)))).toBe(false);
     await replaceAll(seed); // temizle
+  }, 120000);
+
+  it('stok: sayım, satış girişi, fire, yedekten dönüş ve satışın geri alınması', async () => {
+    await replaceAll(seed);
+    const s = seed as unknown as AppData;
+    const moz = s.ingredients.find((i) => i.name === 'Mozzerella Rende')!.id;
+    const qty = async () => ((await stockSummary()) as { ingredientId: string; qty: number }[]).find((r) => r.ingredientId === moz)?.qty ?? 0;
+    expect(await stockCount({ date: '2026-11-01', counts: [{ ingredientId: moz, counted: 10000 }] })).toBe(1);
+    expect(await qty()).toBe(10000);
+    expect(await stockCount({ date: '2026-11-01', counts: [{ ingredientId: moz, counted: 10000 }] })).toBe(0); // fark yok
+    const { id } = await createOrder({ date: '2026-11-02', note: 'test', items: [{ productId: 'p1', productName: 'Margarita', qty: 3, unitCost: 130.94, unitPrice: 830 }], consumption: [{ ingredientId: moz, qty: 600 }] });
+    expect(await qty()).toBe(9400);
+    await addMovements([{ date: '2026-11-03', type: 'waste', ingredientId: moz, qty: -400, note: 'bozuldu' }]);
+    expect(await qty()).toBe(9000);
+    await expect(addMovements([{ date: '2026-11-03', type: 'waste', ingredientId: moz, qty: 400 }])).rejects.toThrow();
+    const backup = { ...(await loadAll()), ...(await exportStock()) };
+    await replaceAll(backup);
+    expect(await qty()).toBe(9000);
+    expect(((await listOrders()) as unknown[]).length).toBe(1);
+    await deleteOrder(id);
+    expect(await qty()).toBe(9600);
+    await replaceAll(seed);
   }, 120000);
 });

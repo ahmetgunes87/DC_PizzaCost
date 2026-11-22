@@ -168,11 +168,11 @@ export function TextInlineEdit({ value, onChange, className }: { value: string; 
   );
 }
 
-export function SearchInput({ value, onChange, placeholder = 'Ara…', className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
+export function SearchInput({ value, onChange, placeholder = 'Ara…', className, onEnter }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; onEnter?: () => void }) {
   return (
     <div className={clsx('relative', className)}>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={clsx(inputCls, 'w-full pl-8')} />
+      <input value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && onEnter) { e.preventDefault(); onEnter(); } }} placeholder={placeholder} className={clsx(inputCls, 'w-full pl-8')} />
     </div>
   );
 }

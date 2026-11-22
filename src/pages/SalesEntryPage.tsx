@@ -1,0 +1,263 @@
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronDown, ChevronRight, Minus, PackageMinus, Plus, Save, Send, Trash2 } from 'lucide-react';
+import { clsx } from 'clsx';
+import { useEngine, useStore } from '../store';
+import { api } from '../lib/api';
+import { consumptionOfItems, fmtStock } from '../lib/stock';
+import { fmtDate, money, pct, today, trIncludes, uid } from '../lib/format';
+import {
+  Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, PageHeader, SearchInput, Stat, tableCls, useConfirm, useToast,
+} from '../components/ui';
+import type { SalesOrder, StockRow } from '../types';
+
+interface Row { key: string; productId: string; qty: number }
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+
+export default function SalesEntryPage() {
+  const data = useStore();
+  const engine = useEngine();
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  const [date, setDate] = useState(today());
+  const [note, setNote] = useState('');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [q, setQ] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [stock, setStock] = useState<Map<string, number>>(new Map());
+  const [orders, setOrders] = useState<SalesOrder[] | null>(null);
+  const [range, setRange] = useState({ from: daysAgo(30), to: today() });
+  const [open, setOpen] = useState<string | null>(null);
+
+  // Ana menüdeki fiyat ve kategori bilgisi
+  const listing = useMemo(() => {
+    const m = new Map<string, { price: number | null; category: string }>();
+    for (const menu of data.menus) for (const c of menu.categories) for (const it of c.items) if (!m.has(it.productId)) m.set(it.productId, { price: it.price, category: c.name });
+    return m;
+  }, [data.menus]);
+
+  const loadStock = useCallback(async () => {
+    try { setStock(new Map((await api.stock()).map((r: StockRow) => [r.ingredientId, r.qty]))); } catch (e) { toast((e as Error).message, 'err'); }
+  }, [toast]);
+  const loadOrders = useCallback(async () => {
+    try { setOrders(await api.orders(range)); } catch (e) { toast((e as Error).message, 'err'); setOrders([]); }
+  }, [range, toast]);
+  useEffect(() => { void loadStock(); }, [loadStock]);
+  useEffect(() => { void loadOrders(); }, [loadOrders]);
+
+  const products = useMemo(() => data.products.filter((p) => !p.archived && p.lines.length)
+    .sort((a, b) => (listing.has(a.id) === listing.has(b.id) ? a.name.localeCompare(b.name, 'tr') : listing.has(a.id) ? -1 : 1)), [data.products, listing]);
+  const matches = q.trim() ? products.filter((p) => trIncludes(p.name, q)).slice(0, 12) : [];
+
+  const add = (productId: string) => {
+    setRows((r) => {
+      const ex = r.find((x) => x.productId === productId);
+      return ex ? r.map((x) => (x === ex ? { ...x, qty: x.qty + 1 } : x)) : [...r, { key: uid('r'), productId, qty: 1 }];
+    });
+    setQ('');
+  };
+
+  const valid = rows.filter((r) => r.qty > 0 && engine.product(r.productId));
+  const consumption = useMemo(() => consumptionOfItems(engine, valid), [engine, valid]);
+  const consRows = [...consumption.entries()]
+    .map(([id, qty]) => ({ ing: engine.ingredient(id)!, qty, cost: qty * engine.ingredientUnitCost(id), before: stock.get(id) ?? 0 }))
+    .filter((x) => x.ing)
+    .sort((a, b) => b.cost - a.cost);
+  const revenue = valid.reduce((a, r) => a + (listing.get(r.productId)?.price ?? 0) * r.qty, 0);
+  const cost = valid.reduce((a, r) => a + engine.productCost(r.productId) * r.qty, 0);
+  const negatives = consRows.filter((x) => x.before - x.qty < 0).length;
+
+  const save = async () => {
+    if (!valid.length) return;
+    setSaving(true);
+    try {
+      await api.createOrder({
+        date, note,
+        items: valid.map((r) => ({
+          productId: r.productId, productName: engine.product(r.productId)!.name, qty: r.qty,
+          unitCost: Math.round(engine.productCost(r.productId) * 1e6) / 1e6, unitPrice: listing.get(r.productId)?.price ?? null,
+        })),
+        consumption: consRows.map((c) => ({ ingredientId: c.ing.id, qty: Math.round(c.qty * 1e6) / 1e6 })),
+      });
+      toast(`Satış kaydedildi; ${consRows.length} hammadde stoktan düşüldü`);
+      setRows([]); setNote('');
+      await Promise.all([loadStock(), loadOrders()]);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const periodTotals = useMemo(() => {
+    const t = { revenue: 0, cost: 0, n: 0 };
+    (orders ?? []).forEach((o) => o.items.forEach((i) => { t.revenue += (i.unitPrice ?? 0) * i.qty; t.cost += (i.unitCost ?? 0) * i.qty; t.n += i.qty; }));
+    return t;
+  }, [orders]);
+
+  const sendToEngineering = async () => {
+    const menu = data.menus[0];
+    if (!menu || !orders?.length) return;
+    const days = Math.max(1, (new Date(range.to).getTime() - new Date(range.from).getTime()) / 86400000 + 1);
+    const totals = new Map<string, number>();
+    orders.forEach((o) => o.items.forEach((i) => totals.set(i.productId, (totals.get(i.productId) ?? 0) + i.qty)));
+    if (!(await confirm(`${fmtDate(range.from)} – ${fmtDate(range.to)} arası satışlar 30 günlüğe oranlanıp Menü Mühendisliği'ndeki aylık adetlerin yerine yazılsın mı?`))) return;
+    const st = useStore.getState();
+    menu.categories.forEach((c) => c.items.forEach((it) => st.setSales(menu.id, it.productId, Math.round(((totals.get(it.productId) ?? 0) / days) * 30))));
+    toast('Aylık satış adetleri güncellendi');
+  };
+
+  return (
+    <div>
+      <PageHeader title="Satış Girişi" subtitle="Satılan ürünleri girin; reçetelerdeki hammadde miktarları (ara reçeteler ve fire dahil) stoktan otomatik düşülür." />
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Card title="Yeni satış" actions={<span className="text-xs text-slate-500">{valid.length} ürün · {valid.reduce((a, r) => a + r.qty, 0)} adet</span>}>
+          <div className="mb-3 grid gap-3 sm:grid-cols-[160px_1fr]">
+            <Field label="Tarih"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+            <Field label="Not"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ör. Akşam servisi, POS Z raporu no" /></Field>
+          </div>
+          <div className="relative mb-3">
+            <SearchInput value={q} onChange={setQ} onEnter={() => matches[0] && add(matches[0].id)} placeholder="Ürün ara ve ekle (Enter ile ilk sonucu ekler)…" />
+            {matches.length > 0 && (
+              <div className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+                {matches.map((p) => (
+                  <button key={p.id} onClick={() => add(p.id)} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
+                    <span className="font-medium">{p.name}</span>
+                    <span className="text-xs text-slate-500">{listing.get(p.id)?.category ?? 'Menüde yok'} · {money(listing.get(p.id)?.price, '₺', 0)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <table className={tableCls}>
+            <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <th className="px-3 py-2">Ürün</th><th className="w-40 px-3 py-2 text-right">Adet</th><th className="px-3 py-2 text-right">Fiyat</th><th className="px-3 py-2 text-right">Maliyet</th><th className="w-10"></th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => {
+                const p = engine.product(r.productId);
+                return (
+                  <tr key={r.key}>
+                    <td><p className="font-medium">{p?.name ?? '—'}</p><p className="text-xs text-slate-500">{listing.get(r.productId)?.category ?? 'Menüde yok'}</p></td>
+                    <td>
+                      <div className="flex items-center justify-end gap-1">
+                        <IconButton title="Azalt" onClick={() => setRows(rows.map((x) => (x.key === r.key ? { ...x, qty: Math.max(0, x.qty - 1) } : x)))}><Minus className="h-3.5 w-3.5" /></IconButton>
+                        <NumInput compact value={r.qty} digits={2} className="w-16" onChange={(v) => setRows(rows.map((x) => (x.key === r.key ? { ...x, qty: Math.max(0, v ?? 0) } : x)))} />
+                        <IconButton title="Artır" onClick={() => setRows(rows.map((x) => (x.key === r.key ? { ...x, qty: x.qty + 1 } : x)))}><Plus className="h-3.5 w-3.5" /></IconButton>
+                      </div>
+                    </td>
+                    <td className="text-right tabular-nums">{money((listing.get(r.productId)?.price ?? 0) * r.qty, '₺', 0)}</td>
+                    <td className="text-right tabular-nums text-slate-500">{money(engine.productCost(r.productId) * r.qty)}</td>
+                    <td><IconButton title="Kaldır" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
+                  </tr>
+                );
+              })}
+              {!rows.length && <tr><td colSpan={5} className="py-8 text-center text-slate-500">Yukarıdan ürün arayarak ekleyin.</td></tr>}
+            </tbody>
+          </table>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div className="flex gap-5 text-sm">
+              <span className="text-slate-500">Ciro <b className="tabular-nums text-slate-900 dark:text-white">{money(revenue, '₺', 0)}</b></span>
+              <span className="text-slate-500">Maliyet <b className="tabular-nums text-slate-900 dark:text-white">{money(cost)}</b></span>
+              <span className="text-slate-500">Food cost <b className="tabular-nums text-slate-900 dark:text-white">{revenue ? pct((cost / revenue) * 100) : '—'}</b></span>
+            </div>
+            <Button variant="primary" icon={<Save className="h-4 w-4" />} disabled={!valid.length || saving} onClick={save}>{saving ? 'Kaydediliyor…' : 'Kaydet ve stoktan düş'}</Button>
+          </div>
+        </Card>
+
+        <Card title={<span className="flex items-center gap-2"><PackageMinus className="h-4 w-4" /> Stoktan düşülecek hammaddeler</span>}
+          actions={negatives > 0 ? <Badge tone="amber">{negatives} kalem eksiye düşecek</Badge> : undefined} padded={false}>
+          {consRows.length ? (
+            <div className="max-h-[560px] overflow-auto">
+              <table className={tableCls}>
+                <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2">Hammadde</th><th className="px-3 py-2 text-right">Düşülecek</th><th className="px-3 py-2 text-right">Mevcut</th><th className="px-3 py-2 text-right">Sonra</th><th className="px-3 py-2 text-right">Maliyet</th>
+                </tr></thead>
+                <tbody>
+                  {consRows.map((c) => {
+                    const after = c.before - c.qty;
+                    return (
+                      <tr key={c.ing.id}>
+                        <td className="font-medium">{c.ing.name}</td>
+                        <td className="text-right tabular-nums">{fmtStock(c.qty, c.ing.unit)}</td>
+                        <td className="text-right tabular-nums text-slate-500">{fmtStock(c.before, c.ing.unit)}</td>
+                        <td className={clsx('text-right tabular-nums', after < 0 && 'font-semibold text-rose-600')}>{fmtStock(after, c.ing.unit)}</td>
+                        <td className="text-right tabular-nums text-slate-500">{money(c.cost)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : <EmptyState title="Henüz ürün eklenmedi">Ürün ekledikçe reçetelere göre düşülecek hammaddeler burada hesaplanır.</EmptyState>}
+          {negatives > 0 && <p className="border-t border-slate-100 p-3 text-xs text-slate-500 dark:border-slate-800">Eksiye düşen kalemler için önce <Link to="/stok" className="text-brand-700 underline">Stok</Link> sayfasından mal girişi veya sayım yapın. Kayıt yine de yapılabilir.</p>}
+        </Card>
+      </div>
+
+      <Card className="mt-4" padded={false} title="Geçmiş satış girişleri" actions={<>
+        <Input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36" />
+        <span className="text-slate-400">–</span>
+        <Input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className="h-8 w-36" />
+        <Button size="sm" icon={<Send className="h-3.5 w-3.5" />} disabled={!orders?.length} onClick={sendToEngineering}>Menü Mühendisliği'ne aktar</Button>
+      </>}>
+        <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
+          <Stat label="Giriş sayısı" value={orders?.length ?? '…'} />
+          <Stat label="Satılan ürün" value={`${periodTotals.n.toLocaleString('tr-TR')} adet`} />
+          <Stat label="Ciro" value={money(periodTotals.revenue, '₺', 0)} />
+          <Stat label="Maliyet / food cost" value={money(periodTotals.cost, '₺', 0)} hint={periodTotals.revenue ? `Food cost ${pct((periodTotals.cost / periodTotals.revenue) * 100)}` : undefined} />
+        </div>
+        {orders === null ? <p className="p-6 text-center text-sm text-slate-500">Yükleniyor…</p> : orders.length ? (
+          <table className={tableCls}>
+            <tbody>
+              {orders.map((o) => {
+                const rev = o.items.reduce((a, i) => a + (i.unitPrice ?? 0) * i.qty, 0);
+                const cst = o.items.reduce((a, i) => a + (i.unitCost ?? 0) * i.qty, 0);
+                const isOpen = open === o.id;
+                return (
+                  <Fragment key={o.id}>
+                    <tr className="cursor-pointer" onClick={() => setOpen(isOpen ? null : o.id)}>
+                      <td className="w-8">{isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
+                      <td className="w-28 tabular-nums">{fmtDate(o.date)}</td>
+                      <td><p className="truncate">{o.items.map((i) => `${i.qty}× ${i.productName}`).join(', ')}</p>{o.note && <p className="text-xs text-slate-500">{o.note}</p>}</td>
+                      <td className="text-right tabular-nums">{money(rev, '₺', 0)}</td>
+                      <td className="text-right tabular-nums text-slate-500">{money(cst)}</td>
+                      <td className="w-10" onClick={(e) => e.stopPropagation()}>
+                        <IconButton title="Sil (stok geri alınır)" className="hover:text-rose-600" onClick={async () => {
+                          if (await confirm('Bu satış girişi silinsin mi? Düşülen hammadde miktarları stoğa geri eklenir.')) {
+                            try { await api.deleteOrder(o.id); toast('Satış girişi silindi, stok geri alındı'); await Promise.all([loadOrders(), loadStock()]); } catch (e) { toast((e as Error).message, 'err'); }
+                          }
+                        }}><Trash2 className="h-3.5 w-3.5" /></IconButton>
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr>
+                        <td></td>
+                        <td colSpan={5} className="bg-slate-50 dark:bg-slate-900/60">
+                          <div className="grid gap-4 py-2 md:grid-cols-2">
+                            <div>
+                              <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Ürünler</p>
+                              {o.items.map((i, k) => <p key={k} className="flex justify-between text-sm"><span>{i.qty}× {i.productName}</span><span className="tabular-nums text-slate-500">{money((i.unitPrice ?? 0) * i.qty, '₺', 0)}</span></p>)}
+                            </div>
+                            <div>
+                              <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Stoktan düşülen ({o.consumption.length})</p>
+                              <div className="max-h-48 overflow-auto">
+                                {o.consumption.map((c) => { const ing = engine.ingredient(c.ingredientId); return <p key={c.ingredientId} className="flex justify-between text-sm"><span>{ing?.name ?? '—'}</span><span className="tabular-nums text-slate-500">{fmtStock(c.qty, ing?.unit ?? '')}</span></p>; })}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : <EmptyState title="Bu dönemde satış girişi yok" />}
+      </Card>
+      {dialog}
+    </div>
+  );
+}

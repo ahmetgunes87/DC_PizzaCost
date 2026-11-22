@@ -1,0 +1,373 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, ClipboardCheck, History, PackagePlus, Plus, Trash2, TrendingDown, Wallet } from 'lucide-react';
+import { clsx } from 'clsx';
+import { useEngine, useStore } from '../store';
+import { api } from '../lib/api';
+import { fmtStock, inputUnits } from '../lib/stock';
+import { fmtDate, money, today, trIncludes, uid } from '../lib/format';
+import {
+  Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, NumInput, PageHeader, SearchInput, Select, Stat, Tabs, Th, Toggle,
+  compare, tableCls, useConfirm, useSort, useToast,
+} from '../components/ui';
+import type { Ingredient, MoveType, StockMovement, StockRow } from '../types';
+
+export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme' };
+const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber' };
+
+type K = 'name' | 'group' | 'qty' | 'value' | 'last';
+
+const fmtPk = (v: number) => {
+  const r = Math.round(v * 10) / 10;
+  return r === 0 ? (v === 0 ? '0 pk' : v < 0 ? '> -0,1 pk' : '< 0,1 pk') : `${r.toLocaleString('tr-TR')} pk`;
+};
+
+export default function StockPage() {
+  const data = useStore();
+  const engine = useEngine();
+  const toast = useToast();
+  const [stock, setStock] = useState<Map<string, StockRow> | null>(null);
+  const [tab, setTab] = useState<'status' | 'moves'>('status');
+  const [q, setQ] = useState('');
+  const [group, setGroup] = useState('');
+  const [filter, setFilter] = useState<'all' | 'tracked' | 'low'>('tracked');
+  const [modal, setModal] = useState<null | { kind: 'purchase' | 'waste'; ingredientId?: string } | { kind: 'count' } | { kind: 'history'; ingredientId: string }>(null);
+  const { sort, toggle } = useSort<K>('name');
+
+  const load = useCallback(async () => {
+    try { setStock(new Map((await api.stock()).map((r) => [r.ingredientId, r]))); } catch (e) { toast((e as Error).message, 'err'); setStock(new Map()); }
+  }, [toast]);
+  useEffect(() => { void load(); }, [load]);
+
+  const groups = useMemo(() => [...new Set(data.ingredients.map((i) => i.group))].sort((a, b) => a.localeCompare(b, 'tr')), [data.ingredients]);
+  const rows = useMemo(() => data.ingredients.map((i) => {
+    const s = stock?.get(i.id);
+    const qty = s?.qty ?? 0;
+    const unitCost = engine.ingredientUnitCost(i.id);
+    const low = i.minStock !== null && i.minStock !== undefined && qty < i.minStock;
+    return { i, s, qty, value: Math.max(0, qty) * unitCost, low, negative: qty < -1e-9 };
+  }), [data.ingredients, stock, engine]);
+
+  const shown = rows
+    .filter((r) => trIncludes(r.i.name, q) && (!group || r.i.group === group))
+    .filter((r) => filter === 'all' || (filter === 'tracked' && (r.s || r.i.minStock)) || (filter === 'low' && (r.low || r.negative)))
+    .sort((a, b) => {
+      const v = (r: typeof a) => ({ name: r.i.name, group: r.i.group, qty: r.qty, value: r.value, last: r.s?.lastMove ?? '' })[sort.key];
+      const c = compare(v(a), v(b));
+      return sort.dir === 'asc' ? c : -c;
+    });
+
+  const total = rows.reduce((a, r) => a + r.value, 0);
+  const lowCount = rows.filter((r) => r.low).length;
+  const negCount = rows.filter((r) => r.negative).length;
+  const tracked = rows.filter((r) => r.s).length;
+
+  return (
+    <div>
+      <PageHeader title="Stok" subtitle="Hammadde stokları satış girişleri, mal girişleri, sayım ve fire kayıtlarıyla güncellenir. Miktarlar temel birimde (g, ml, adet) tutulur."
+        actions={<>
+          <Button icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setModal({ kind: 'count' })}>Sayım gir</Button>
+          <Button icon={<TrendingDown className="h-4 w-4" />} onClick={() => setModal({ kind: 'waste' })}>Fire kaydı</Button>
+          <Button variant="primary" icon={<PackagePlus className="h-4 w-4" />} onClick={() => setModal({ kind: 'purchase' })}>Mal girişi</Button>
+        </>} />
+
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Stok değeri" value={money(total, '₺', 0)} hint="Pozitif stoklar × güncel birim maliyet" icon={<Wallet className="h-4 w-4" />} />
+        <Stat label="Takip edilen kalem" value={tracked} hint={`${data.ingredients.length} hammaddeden`} />
+        <Stat label="Minimumun altında" value={lowCount} tone={lowCount ? 'warn' : 'good'} icon={<AlertTriangle className="h-4 w-4" />} />
+        <Stat label="Eksi stok" value={negCount} tone={negCount ? 'bad' : 'good'} hint={negCount ? 'Sayım veya mal girişi eksik' : undefined} />
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Tabs value={tab} onChange={setTab} items={[{ value: 'status', label: 'Stok durumu' }, { value: 'moves', label: 'Hareketler' }]} />
+        {tab === 'status' && <>
+          <SearchInput value={q} onChange={setQ} className="w-60" />
+          <Select value={group} onChange={(e) => setGroup(e.target.value)} className="w-52"><option value="">Tüm gruplar</option>{groups.map((g) => <option key={g}>{g}</option>)}</Select>
+          <Tabs value={filter} onChange={setFilter} items={[{ value: 'tracked', label: 'Hareketi olanlar' }, { value: 'low', label: `Uyarılar (${lowCount + negCount})` }, { value: 'all', label: 'Tümü' }]} />
+        </>}
+      </div>
+
+      {tab === 'moves' ? <MovementsTab onChanged={load} /> : (
+        <Card padded={false}>
+          {stock === null ? <p className="p-8 text-center text-sm text-slate-500">Yükleniyor…</p> : shown.length ? (
+            <div className="max-h-[calc(100vh-330px)] overflow-auto">
+              <table className={clsx(tableCls, 'min-w-[960px]')}>
+                <thead><tr>
+                  <Th sortKey="name" sort={sort} onSort={toggle}>Hammadde</Th>
+                  <Th sortKey="group" sort={sort} onSort={toggle}>Grup</Th>
+                  <Th sortKey="qty" sort={sort} onSort={toggle} align="right">Mevcut stok</Th>
+                  <Th align="right">Paket</Th>
+                  <Th align="right">Min. stok</Th>
+                  <Th sortKey="value" sort={sort} onSort={toggle} align="right">Değer</Th>
+                  <Th sortKey="last" sort={sort} onSort={toggle} align="right">Son hareket</Th>
+                  <Th></Th>
+                </tr></thead>
+                <tbody>
+                  {shown.map(({ i, s, qty, value, low, negative }) => (
+                    <tr key={i.id} className={clsx(negative && 'bg-rose-50/60 dark:bg-rose-950/20', !negative && low && 'bg-amber-50/60 dark:bg-amber-950/20')}>
+                      <td><Link to={`/hammaddeler?id=${i.id}`} className="font-medium hover:underline">{i.name}</Link></td>
+                      <td className="text-slate-500">{i.group}</td>
+                      <td className={clsx('text-right font-semibold tabular-nums', negative && 'text-rose-600')}>
+                        {fmtStock(qty, i.unit)}
+                        {negative ? <Badge tone="red" className="ml-2">Eksi</Badge> : low ? <Badge tone="amber" className="ml-2">Az</Badge> : null}
+                      </td>
+                      <td className="text-right tabular-nums text-slate-500">{i.packageSize > 1 ? fmtPk(qty / i.packageSize) : '—'}</td>
+                      <td className="w-36"><MinStockInput ing={i} /></td>
+                      <td className="text-right tabular-nums">{money(value, '₺', 0)}</td>
+                      <td className="text-right text-xs tabular-nums text-slate-500">{s?.lastMove ? fmtDate(s.lastMove) : '—'}</td>
+                      <td>
+                        <div className="flex justify-end">
+                          <IconButton title="Mal girişi" onClick={() => setModal({ kind: 'purchase', ingredientId: i.id })}><Plus className="h-3.5 w-3.5" /></IconButton>
+                          <IconButton title="Hareket geçmişi" onClick={() => setModal({ kind: 'history', ingredientId: i.id })}><History className="h-3.5 w-3.5" /></IconButton>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState title={filter === 'tracked' ? 'Henüz stok hareketi yok' : 'Kayıt yok'}>
+              {filter === 'tracked' ? <>Başlamak için <b>Sayım gir</b> ile elinizdeki mevcut stokları girin. Sonrasında <Link to="/satis-girisi" className="text-brand-700 underline">satış girişleri</Link> stoktan otomatik düşer.</> : null}
+            </EmptyState>
+          )}
+        </Card>
+      )}
+
+      {modal?.kind === 'purchase' || modal?.kind === 'waste' ? (
+        <MoveModal kind={modal.kind} initialIngredient={modal.ingredientId} onClose={() => setModal(null)} onSaved={load} />
+      ) : null}
+      {modal?.kind === 'count' && <CountModal stock={stock ?? new Map()} groups={groups} onClose={() => setModal(null)} onSaved={load} />}
+      {modal?.kind === 'history' && <HistoryModal ingredientId={modal.ingredientId} onClose={() => setModal(null)} onChanged={load} />}
+    </div>
+  );
+}
+
+function MinStockInput({ ing }: { ing: Ingredient }) {
+  const units = inputUnits(ing).filter((u) => !u.label.startsWith('paket'));
+  const u = units[0];
+  return (
+    <NumInput compact allowEmpty value={ing.minStock !== null && ing.minStock !== undefined ? ing.minStock / u.factor : null} digits={3} suffix={u.label}
+      onChange={(v) => useStore.getState().updateIngredient(ing.id, { minStock: v === null ? null : v * u.factor })} />
+  );
+}
+
+// ---------------------------------------------------------- mal girişi / fire
+interface MoveRow { key: string; ingredientId: string; qty: number | null; unitIdx: number; price: number | null }
+
+function MoveModal({ kind, initialIngredient, onClose, onSaved }: { kind: 'purchase' | 'waste'; initialIngredient?: string; onClose: () => void; onSaved: () => void }) {
+  const ingredients = useStore((s) => s.ingredients);
+  const toast = useToast();
+  const sorted = useMemo(() => [...ingredients].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [ingredients]);
+  const newRow = (id = ''): MoveRow => ({ key: uid('m'), ingredientId: id, qty: null, unitIdx: 0, price: ingredients.find((i) => i.id === id)?.packagePrice ?? null });
+  const [rows, setRows] = useState<MoveRow[]>([newRow(initialIngredient)]);
+  const [date, setDate] = useState(today());
+  const [note, setNote] = useState('');
+  const [updatePrice, setUpdatePrice] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const upd = (key: string, p: Partial<MoveRow>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  const purchase = kind === 'purchase';
+
+  const ready = rows.filter((r) => r.ingredientId && r.qty && r.qty > 0);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const list = ready.map((r) => {
+        const ing = ingredients.find((i) => i.id === r.ingredientId)!;
+        const f = inputUnits(ing)[r.unitIdx]?.factor ?? 1;
+        const q = r.qty! * f;
+        return { date, type: kind as MoveType, ingredientId: ing.id, qty: purchase ? q : -q, unitPrice: purchase ? r.price : null, note };
+      });
+      await api.addMovements(list);
+      if (purchase && updatePrice) {
+        const st = useStore.getState();
+        ready.forEach((r) => {
+          const ing = ingredients.find((i) => i.id === r.ingredientId)!;
+          if (r.price && r.price !== ing.packagePrice) st.setIngredientPrice(ing.id, r.price, note || 'Mal girişi', date);
+        });
+      }
+      toast(`${list.length} kalem kaydedildi`);
+      onSaved();
+      onClose();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <Modal open onClose={onClose} title={purchase ? 'Mal girişi' : 'Fire / zayi kaydı'} size="xl" footer={<>
+      <Button onClick={onClose}>Vazgeç</Button>
+      <Button variant="primary" disabled={!ready.length || saving} onClick={save}>{saving ? 'Kaydediliyor…' : `${ready.length} kalemi kaydet`}</Button>
+    </>}>
+      <div className="mb-3 grid gap-3 sm:grid-cols-[160px_1fr]">
+        <Field label="Tarih"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Not"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={purchase ? 'ör. Metro fatura no 12345' : 'ör. Bozulan ürün, düşen tabak'} /></Field>
+      </div>
+      <table className={tableCls}>
+        <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <th className="px-3 py-2">Hammadde</th><th className="w-32 px-3 py-2 text-right">Miktar</th><th className="w-44 px-3 py-2">Birim</th>
+          {purchase && <th className="w-36 px-3 py-2 text-right">Paket fiyatı</th>}<th className="w-10"></th>
+        </tr></thead>
+        <tbody>
+          {rows.map((r) => {
+            const ing = ingredients.find((i) => i.id === r.ingredientId);
+            const units = ing ? inputUnits(ing) : [];
+            return (
+              <tr key={r.key}>
+                <td><Select className="h-8" value={r.ingredientId} onChange={(e) => upd(r.key, { ingredientId: e.target.value, unitIdx: 0, price: ingredients.find((i) => i.id === e.target.value)?.packagePrice ?? null })}>
+                  <option value="">Seçin…</option>{sorted.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+                </Select></td>
+                <td><NumInput compact allowEmpty value={r.qty} digits={3} onChange={(v) => upd(r.key, { qty: v })} /></td>
+                <td><Select className="h-8" value={r.unitIdx} disabled={!ing} onChange={(e) => upd(r.key, { unitIdx: Number(e.target.value) })}>{units.map((u, k) => <option key={k} value={k}>{u.label}</option>)}</Select></td>
+                {purchase && <td><NumInput compact allowEmpty value={r.price} suffix="₺" onChange={(v) => upd(r.key, { price: v })} /></td>}
+                <td><IconButton title="Kaldır" onClick={() => setRows(rows.length > 1 ? rows.filter((x) => x.key !== r.key) : [newRow()])}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setRows([...rows, newRow()])}>Satır ekle</Button>
+        {purchase && <Toggle checked={updatePrice} onChange={setUpdatePrice} label="Farklı paket fiyatlarını hammadde fiyatına işle (fiyat geçmişine eklenir)" />}
+      </div>
+    </Modal>
+  );
+}
+
+// ----------------------------------------------------------------- sayım
+function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, StockRow>; groups: string[]; onClose: () => void; onSaved: () => void }) {
+  const ingredients = useStore((s) => s.ingredients);
+  const toast = useToast();
+  const [group, setGroup] = useState(groups[0] ?? '');
+  const [q, setQ] = useState('');
+  const [date, setDate] = useState(today());
+  const [counts, setCounts] = useState<Record<string, number | null>>({});
+  const [saving, setSaving] = useState(false);
+  const list = ingredients.filter((i) => (!group || i.group === group) && trIncludes(i.name, q)).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  const entered = Object.entries(counts).filter(([, v]) => v !== null && v !== undefined) as [string, number][];
+  const unitOf = (i: Ingredient) => inputUnits(i).filter((u) => !u.label.startsWith('paket'))[0];
+
+  return (
+    <Modal open onClose={onClose} title="Stok sayımı" size="xl" footer={<>
+      <span className="mr-auto text-sm text-slate-500">{entered.length} kalem sayıldı. Boş bırakılanlar değişmez.</span>
+      <Button onClick={onClose}>Vazgeç</Button>
+      <Button variant="primary" disabled={!entered.length || saving} onClick={async () => {
+        setSaving(true);
+        try {
+          const r = await api.stockCount({ date, note: 'Sayım', counts: entered.map(([id, v]) => ({ ingredientId: id, counted: v * unitOf(ingredients.find((i) => i.id === id)!).factor })) });
+          toast(`Sayım kaydedildi; ${r.added} kalemde fark işlendi`);
+          onSaved(); onClose();
+        } catch (e) { toast((e as Error).message, 'err'); } finally { setSaving(false); }
+      }}>Sayımı kaydet</Button>
+    </>}>
+      <p className="mb-3 text-sm text-slate-500">Raftaki gerçek miktarı girin. Sistemdeki stokla arasındaki fark "sayım farkı" olarak kaydedilir. İlk kullanımda tüm stoklarınızı bu şekilde girin.</p>
+      <div className="mb-3 flex flex-wrap items-end gap-2">
+        <Field label="Sayım tarihi"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" /></Field>
+        <Field label="Grup"><Select value={group} onChange={(e) => setGroup(e.target.value)} className="w-56"><option value="">Tüm gruplar</option>{groups.map((g) => <option key={g}>{g}</option>)}</Select></Field>
+        <SearchInput value={q} onChange={setQ} className="w-56" />
+      </div>
+      <div className="max-h-[50vh] overflow-auto rounded-lg ring-1 ring-slate-200 dark:ring-slate-800">
+        <table className={tableCls}>
+          <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <th className="px-3 py-2">Hammadde</th><th className="px-3 py-2 text-right">Sistemde</th><th className="w-44 px-3 py-2 text-right">Sayılan</th><th className="px-3 py-2 text-right">Fark</th>
+          </tr></thead>
+          <tbody>
+            {list.map((i) => {
+              const cur = stock.get(i.id)?.qty ?? 0;
+              const u = unitOf(i);
+              const c = counts[i.id];
+              const diff = c !== null && c !== undefined ? c * u.factor - cur : null;
+              return (
+                <tr key={i.id}>
+                  <td className="font-medium">{i.name}</td>
+                  <td className="text-right tabular-nums text-slate-500">{fmtStock(cur, i.unit)}</td>
+                  <td><NumInput compact allowEmpty value={c ?? null} digits={3} suffix={u.label} onChange={(v) => setCounts({ ...counts, [i.id]: v })} /></td>
+                  <td className={clsx('text-right tabular-nums', diff !== null && diff < 0 && 'text-rose-600', diff !== null && diff > 0 && 'text-emerald-600')}>{diff === null ? '' : (diff > 0 ? '+' : '') + fmtStock(diff, i.unit)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------- hareketler
+function MovementList({ moves, onDelete }: { moves: StockMovement[]; onDelete: (m: StockMovement) => void }) {
+  const engine = useEngine();
+  return (
+    <table className={tableCls}>
+      <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <th className="px-3 py-2">Tarih</th><th className="px-3 py-2">Tür</th><th className="px-3 py-2">Hammadde</th><th className="px-3 py-2 text-right">Miktar</th><th className="px-3 py-2">Not</th><th className="w-10"></th>
+      </tr></thead>
+      <tbody>
+        {moves.map((m) => {
+          const ing = engine.ingredient(m.ingredientId);
+          return (
+            <tr key={m.id}>
+              <td className="tabular-nums text-slate-500">{fmtDate(m.date)}</td>
+              <td><Badge tone={MOVE_TONE[m.type]}>{MOVE_LABEL[m.type]}</Badge></td>
+              <td className="font-medium">{ing?.name ?? '—'}</td>
+              <td className={clsx('text-right font-medium tabular-nums', m.qty < 0 ? 'text-rose-600' : 'text-emerald-600')}>{m.qty > 0 ? '+' : ''}{fmtStock(m.qty, ing?.unit ?? '')}</td>
+              <td className="max-w-[260px] truncate text-xs text-slate-500">{m.note}{m.unitPrice ? ` · ${money(m.unitPrice)}/paket` : ''}</td>
+              <td>{m.type !== 'sale' && <IconButton title="Hareketi sil" className="hover:text-rose-600" onClick={() => onDelete(m)}><Trash2 className="h-3.5 w-3.5" /></IconButton>}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function useDeleteMove(reload: () => void, onChanged: () => void) {
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  const del = async (m: StockMovement) => {
+    if (!(await confirm(`Bu ${MOVE_LABEL[m.type].toLocaleLowerCase('tr')} hareketi silinsin mi? Stok buna göre düzeltilir.`))) return;
+    try { await api.deleteMovement(m.id); toast('Hareket silindi'); reload(); onChanged(); } catch (e) { toast((e as Error).message, 'err'); }
+  };
+  return { del, dialog };
+}
+
+function MovementsTab({ onChanged }: { onChanged: () => void }) {
+  const toast = useToast();
+  const [range, setRange] = useState({ from: new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10), to: today() });
+  const [type, setType] = useState('');
+  const [moves, setMoves] = useState<StockMovement[] | null>(null);
+  const reload = useCallback(() => { api.movements({ ...range, type, limit: 2000 }).then(setMoves).catch((e) => { toast(e.message, 'err'); setMoves([]); }); }, [range, type, toast]);
+  useEffect(reload, [reload]);
+  const { del, dialog } = useDeleteMove(reload, onChanged);
+  return (
+    <Card padded={false} title="Stok hareketleri" actions={<>
+      <Input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36" />
+      <span className="text-slate-400">–</span>
+      <Input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className="h-8 w-36" />
+      <Select value={type} onChange={(e) => setType(e.target.value)} className="h-8 w-36 text-xs"><option value="">Tüm türler</option>{(Object.keys(MOVE_LABEL) as MoveType[]).map((t) => <option key={t} value={t}>{MOVE_LABEL[t]}</option>)}</Select>
+    </>}>
+      {moves === null ? <p className="p-6 text-center text-sm text-slate-500">Yükleniyor…</p> : moves.length ? (
+        <div className="max-h-[calc(100vh-330px)] overflow-auto"><MovementList moves={moves} onDelete={del} /></div>
+      ) : <EmptyState title="Bu aralıkta hareket yok" />}
+      <p className="border-t border-slate-100 p-3 text-xs text-slate-500 dark:border-slate-800">Satış hareketleri <Link to="/satis-girisi" className="text-brand-700 underline">Satış Girişi</Link> sayfasından giriş silinerek geri alınır.</p>
+      {dialog}
+    </Card>
+  );
+}
+
+function HistoryModal({ ingredientId, onClose, onChanged }: { ingredientId: string; onClose: () => void; onChanged: () => void }) {
+  const ing = useStore((s) => s.ingredients.find((i) => i.id === ingredientId));
+  const toast = useToast();
+  const [moves, setMoves] = useState<StockMovement[] | null>(null);
+  const reload = useCallback(() => { api.movements({ ingredientId, limit: 1000 }).then(setMoves).catch((e) => { toast(e.message, 'err'); setMoves([]); }); }, [ingredientId, toast]);
+  useEffect(reload, [reload]);
+  const { del, dialog } = useDeleteMove(reload, onChanged);
+  // en yeniden eskiye yürüyen bakiye
+  const total = (moves ?? []).reduce((a, m) => a + m.qty, 0);
+  return (
+    <Modal open onClose={onClose} title={`${ing?.name ?? ''} · stok hareketleri`} size="lg">
+      <p className="mb-3 text-sm text-slate-500">Son {moves?.length ?? 0} hareketin toplamı: <b className="tabular-nums text-slate-900 dark:text-white">{fmtStock(total, ing?.unit ?? '')}</b></p>
+      {moves === null ? <p className="text-sm text-slate-500">Yükleniyor…</p> : moves.length ? <div className="max-h-[55vh] overflow-auto"><MovementList moves={moves} onDelete={del} /></div> : <EmptyState title="Hareket yok" />}
+      {dialog}
+    </Modal>
+  );
+}

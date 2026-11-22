@@ -22,6 +22,8 @@ export interface Ingredient {
   notes: string;
   updatedAt: string;
   priceHistory: PricePoint[];
+  /** Minimum stok seviyesi (temel birimde). Altına düşünce uyarı verilir. */
+  minStock?: number | null;
 }
 
 export type LineType = 'ingredient' | 'sub' | 'product' | 'fixed';
@@ -147,4 +149,44 @@ export interface AppData {
   sales: SalesData;
   importIssues: ImportIssue[];
   scenarios?: Scenario[];
+}
+
+// ------------------------------------------------------------------- stok
+export type MoveType = 'sale' | 'purchase' | 'count' | 'waste' | 'adjust';
+
+export interface StockRow {
+  ingredientId: string;
+  /** Temel birimde mevcut stok (g/ml/adet) */
+  qty: number;
+  lastMove: string;
+  soldQty: number;
+  purchasedQty: number;
+}
+
+export interface StockMovement {
+  id: string;
+  date: string;
+  type: MoveType;
+  ingredientId: string;
+  qty: number;
+  unitPrice: number | null;
+  orderId: string | null;
+  note: string;
+}
+
+export interface SalesOrderItem {
+  productId: string;
+  productName: string;
+  qty: number;
+  unitCost: number | null;
+  unitPrice: number | null;
+}
+
+export interface SalesOrder {
+  id: string;
+  date: string;
+  note: string;
+  createdAt?: string;
+  items: SalesOrderItem[];
+  consumption: { ingredientId: string; qty: number }[];
 }

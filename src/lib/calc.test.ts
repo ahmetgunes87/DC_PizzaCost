@@ -43,3 +43,30 @@ describe('fiyat analizi', () => {
     expect(sim).toBeGreaterThan(base);
   });
 });
+
+import { consumptionOf } from './stock';
+describe('stoktan düşüm (reçete açılımı)', () => {
+  it('Margarita: 2 porsiyon → 400 g mozzarella, hamur ve sos hammaddeleri', () => {
+    const e = new CostEngine(data);
+    const c = consumptionOf(e, 'p1', 2);
+    const moz = data.ingredients.find((i) => i.name === 'Mozzerella Rende')!;
+    const un = data.ingredients.find((i) => i.name === 'Un 25kg (Ova)')!;
+    expect(c.get(moz.id)).toBeCloseTo(400, 6);
+    expect(c.get(un.id)).toBeCloseTo((11250 / 60) * 2, 6); // 60 top hamurda 11,25 kg un
+  });
+  it('her ürün için tüketim × birim maliyet = reçete maliyeti (ek katsayı ve sabit kalem hariç)', () => {
+    // ek katsayıları ve sabit kalemleri nötrle; geriye kalan maliyet tamamen hammadde tüketiminden gelmeli
+    const plain: AppData = {
+      ...data,
+      subRecipes: data.subRecipes.map((s) => ({ ...s, costFactor: 1, lines: s.lines.filter((l) => l.type !== 'fixed') })),
+      products: data.products.map((p) => ({ ...p, lines: p.lines.filter((l) => l.type !== 'fixed') })),
+    };
+    const e = new CostEngine(plain);
+    for (const p of plain.products) {
+      const c = consumptionOf(e, p.id, 1);
+      let v = 0;
+      c.forEach((q, id) => (v += q * e.ingredientUnitCost(id)));
+      expect(v).toBeCloseTo(e.productCost(p.id), 6);
+    }
+  });
+});

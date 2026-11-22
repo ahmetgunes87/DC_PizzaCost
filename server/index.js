@@ -8,6 +8,9 @@ import { migrate } from './schema.js';
 import {
   COLLECTIONS, deleteEntity, httpError, isEmpty, loadAll, putEntity, putIssues, putSales, putSettings, readSeed, replaceAll,
 } from './repo.js';
+import {
+  addMovements, createOrder, deleteMovement, deleteOrder, exportStock, listMovements, listOrders, stockCount, stockSummary,
+} from './stock.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(here, '..', 'dist');
@@ -35,6 +38,21 @@ app.put('/api/import-issues', wrap(async (req, res) => {
   await putIssues(req.body);
   res.json({ ok: true });
 }));
+
+/** Tam yedek: reçeteler, menüler + stok hareketleri ve satış girişleri */
+app.get('/api/backup', wrap(async (_req, res) => res.json({ ...(await loadAll()), ...(await exportStock()) })));
+
+// ---- stok
+app.get('/api/stock', wrap(async (_req, res) => res.json(await stockSummary())));
+app.get('/api/stock/movements', wrap(async (req, res) => res.json(await listMovements(req.query))));
+app.post('/api/stock/movements', wrap(async (req, res) => res.json({ added: await addMovements(req.body) })));
+app.post('/api/stock/count', wrap(async (req, res) => res.json({ added: await stockCount(req.body ?? {}) })));
+app.delete('/api/stock/movements/:id', wrap(async (req, res) => { await deleteMovement(req.params.id); res.json({ ok: true }); }));
+
+// ---- satış girişleri
+app.get('/api/orders', wrap(async (req, res) => res.json(await listOrders(req.query))));
+app.post('/api/orders', wrap(async (req, res) => res.json(await createOrder(req.body))));
+app.delete('/api/orders/:id', wrap(async (req, res) => { await deleteOrder(req.params.id); res.json({ ok: true }); }));
 
 /** Yedekten geri yükleme: tüm veri değiştirilir */
 app.post('/api/import', wrap(async (req, res) => { await replaceAll(req.body); res.json(await loadAll()); }));

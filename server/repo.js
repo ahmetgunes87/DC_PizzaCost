@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { T, getPool, insertMany, sql, withTx } from './db.js';
 import { TABLE_ORDER } from './schema.js';
+import { importStock } from './stock.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SEED_PATH = path.join(here, '..', 'src', 'data', 'seed.json');
@@ -71,6 +72,7 @@ export async function loadAll() {
     ingredients: ings.map((r) => ({
       id: r.Id, name: r.Name, group: r.GroupName, unit: r.Unit, packageSize: num(r.PackageSize), packagePrice: num(r.PackagePrice),
       vatPct: num(r.VatPct), wastePct: num(r.WastePct), supplier: r.Supplier ?? '', notes: r.Notes ?? '', updatedAt: isoDate(r.UpdatedAt),
+      minStock: num(r.MinStock),
       priceHistory: (priceMap.get(r.Id) ?? []).map((p) => ({ date: isoDate(p.PriceDate), price: num(p.Price), ...(p.Note ? { note: p.Note } : {}) })),
     })),
     subRecipes: subs.map((r) => ({
@@ -165,6 +167,7 @@ const writers = {
       Unit: [sql.NVarChar(20), str(x.unit || 'g', 20)], PackageSize: [DEC, num(x.packageSize) ?? 1], PackagePrice: [DEC, num(x.packagePrice) ?? 0],
       VatPct: [sql.Decimal(9, 4), num(x.vatPct) ?? 0], WastePct: [sql.Decimal(9, 4), num(x.wastePct) ?? 0],
       Supplier: [sql.NVarChar(200), str(x.supplier, 200)], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null], UpdatedAt: [sql.Date, toDate(x.updatedAt)],
+      MinStock: [DEC, num(x.minStock)],
     });
     await del(tx, 'IngredientPrices', 'IngredientId=@i', { i: [ID, x.id] });
     await insertMany(tx, 'IngredientPrices',
@@ -312,5 +315,7 @@ export function replaceAll(data) {
     for (const x of data.scenarios ?? []) await writers.scenarios(tx, x);
     await writeSales(tx, data.sales ?? {});
     await writeIssues(tx, data.importIssues ?? []);
+    // yedekte stok/satış girişleri varsa geri yükle (Excel başlangıç verisinde yoktur)
+    await importStock(tx, { salesOrders: data.salesOrders ?? [], stockMovements: data.stockMovements ?? [] });
   });
 }

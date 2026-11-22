@@ -1,4 +1,4 @@
-import type { AppData } from '../types';
+import type { AppData, SalesOrder, StockMovement, StockRow } from '../types';
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -34,4 +34,21 @@ export const api = {
   del: (url: string) => request<{ ok: boolean }>('DELETE', url),
   importAll: (d: AppData) => request<AppData>('POST', '/api/import', d),
   reset: () => request<AppData>('POST', '/api/reset'),
+  backup: () => request<AppData & { salesOrders: SalesOrder[]; stockMovements: StockMovement[] }>('GET', '/api/backup'),
+
+  stock: () => request<StockRow[]>('GET', '/api/stock'),
+  movements: (q: { ingredientId?: string; from?: string; to?: string; type?: string; limit?: number } = {}) =>
+    request<StockMovement[]>('GET', `/api/stock/movements?${qs(q)}`),
+  addMovements: (list: Omit<StockMovement, 'id' | 'orderId'>[]) => request<{ added: number }>('POST', '/api/stock/movements', list),
+  stockCount: (body: { date: string; note?: string; counts: { ingredientId: string; counted: number }[] }) =>
+    request<{ added: number }>('POST', '/api/stock/count', body),
+  deleteMovement: (id: string) => request<{ ok: boolean }>('DELETE', `/api/stock/movements/${encodeURIComponent(id)}`),
+
+  orders: (q: { from?: string; to?: string; limit?: number } = {}) => request<SalesOrder[]>('GET', `/api/orders?${qs(q)}`),
+  createOrder: (o: Omit<SalesOrder, 'id' | 'createdAt'> & { id?: string }) => request<{ id: string; movements: number }>('POST', '/api/orders', o),
+  deleteOrder: (id: string) => request<{ ok: boolean }>('DELETE', `/api/orders/${encodeURIComponent(id)}`),
 };
+
+function qs(q: Record<string, unknown>) {
+  return Object.entries(q).filter(([, v]) => v !== undefined && v !== '' && v !== null).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
+}

@@ -119,6 +119,36 @@ const tables = [
     CreatedAt    DATE          NOT NULL,
     ChangesJson  NVARCHAR(MAX) NOT NULL`],
 
+  // Satış girişleri: bir tarihte satılan ürünler (stoktan düşüm kaynağı)
+  ['SalesOrders', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    OrderDate    DATE          NOT NULL,
+    Note         NVARCHAR(500) NULL,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
+  // Ürün silinse bile geçmiş satış korunur: ürün adı ve maliyeti anlık olarak saklanır (FK yok)
+  ['SalesOrderItems', `
+    RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    OrderId      NVARCHAR(64)  NOT NULL REFERENCES ${T('SalesOrders')}(Id) ON DELETE CASCADE,
+    SortOrder    INT           NOT NULL,
+    ProductId    NVARCHAR(64)  NOT NULL,
+    ProductName  NVARCHAR(200) NOT NULL,
+    Qty          DECIMAL(19,4) NOT NULL,
+    UnitCost     DECIMAL(19,6) NULL,
+    UnitPrice    DECIMAL(19,4) NULL`],
+
+  // Stok hareketleri. Qty hammaddenin temel biriminde (g/ml/adet), girişte +, çıkışta -.
+  ['StockMovements', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    MoveDate     DATE          NOT NULL,
+    MoveType     NVARCHAR(12)  NOT NULL,   -- sale | purchase | count | waste | adjust
+    IngredientId NVARCHAR(64)  NOT NULL REFERENCES ${T('Ingredients')}(Id) ON DELETE CASCADE,
+    Qty          DECIMAL(19,6) NOT NULL,
+    UnitPrice    DECIMAL(19,6) NULL,       -- alışta paket fiyatı
+    OrderId      NVARCHAR(64)  NULL REFERENCES ${T('SalesOrders')}(Id) ON DELETE CASCADE,
+    Note         NVARCHAR(500) NULL,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
   ['ImportIssues', `
     RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     SortOrder    INT           NOT NULL,
@@ -128,7 +158,15 @@ const tables = [
     Message      NVARCHAR(MAX) NULL`],
 ];
 
+/** Sonradan eklenen sütunlar (mevcut tablolara ALTER ile eklenir) */
+const columns = [
+  ['Ingredients', 'MinStock', 'DECIMAL(19,6) NULL'],
+];
+
 const indexes = [
+  ['IX_StockMovements_Ingredient', 'StockMovements', '(IngredientId, MoveDate)'],
+  ['IX_StockMovements_Order', 'StockMovements', '(OrderId)'],
+  ['IX_SalesOrders_Date', 'SalesOrders', '(OrderDate)'],
   ['IX_RecipeLines_Owner', 'RecipeLines', '(OwnerType, OwnerId, SortOrder)'],
   ['IX_IngredientPrices_Ingredient', 'IngredientPrices', '(IngredientId, PriceDate)'],
   ['IX_MenuCategories_Menu', 'MenuCategories', '(MenuId, SortOrder)'],
@@ -149,6 +187,15 @@ export async function migrate(log = console.log) {
         SELECT 1 AS created;
       END`);
     if (r.recordset?.length) log(`  + ${SCHEMA}.${name} oluşturuldu`);
+  }
+  for (const [table, col, type] of columns) {
+    const r = await pool.request().query(`
+      IF COL_LENGTH(N'${SCHEMA}.${table}', N'${col}') IS NULL
+      BEGIN
+        ALTER TABLE ${T(table)} ADD [${col}] ${type};
+        SELECT 1 AS added;
+      END`);
+    if (r.recordset?.length) log(`  + ${SCHEMA}.${table}.${col} sütunu eklendi`);
   }
   for (const [ix, table, cols] of indexes) {
     await pool.request().query(`

@@ -48,7 +48,19 @@ Uçtan uca veritabanı testi (yalnızca test veritabanında çalıştırın, şe
 
 `Ingredients`, `IngredientPrices` (fiyat geçmişi), `SubRecipes`, `Products`, `RecipeLines` (ürün, ara reçete ve
 topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppliers`, `SupplierItems`,
-`SupplierPrices`, `Sales`, `Scenarios`, `ImportIssues`, `Settings`.
+`SupplierPrices`, `Sales`, `Scenarios`, `ImportIssues`, `Settings`, `SalesOrders`, `SalesOrderItems`,
+`StockMovements` (stok hareketleri).
+
+## Satış girişi ve stok
+
+- **Satış Girişi** sayfasında satılan ürünler ve adetleri elle girilir. Kaydedince her ürünün reçetesi
+  en alttaki hammaddelere kadar açılır (ara reçeteler, iç içe ürünler ve verim/fire yüzdeleri dahil)
+  ve bu miktarlar stoktan düşülür. Girişi silmek stoku geri alır.
+- **Stok** sayfası: güncel stok, minimum stok uyarıları, stok değeri; mal girişi (isteğe bağlı olarak
+  yeni paket fiyatını hammaddeye işler), toplu sayım (fark "sayım farkı" olarak kaydedilir) ve fire kaydı.
+- Stok miktarları hammaddenin temel biriminde (g, ml, adet) tutulur; ekranda kg/lt olarak gösterilir.
+- İlk kullanımda **Stok → Sayım gir** ile eldeki mevcut stokları girin.
+- Satış girişleri **Menü Mühendisliği**'ne aylık adet olarak aktarılabilir.
 
 ## Excel'den gelenler
 
@@ -72,6 +84,7 @@ Hesaplar Excel ile aynıdır: tavsiye fiyat = maliyet × 3,3, kâr oranı = 1 �
 - **Menü mühendisliği**: satış adetleriyle Yıldız / Beygir / Bilmece / Zayıf sınıflandırması
 - **Fiyat geçmişi** ve grafiği; Excel/CSV fiyat listesinden toplu fiyat güncelleme
 - **Çoklu menü / şube**: aynı reçete farklı menülerde farklı fiyatla
+- **Satış girişi ve stok takibi**: satışlar reçeteye göre hammadde stoğundan düşülür
 - **Veri kontrolü**: zararına satılan, fiyatı eksik, reçetesi boş ürünler, silinmiş kayıtlara bağlı satırlar
 - Tüm veriyi Excel'e aktarma, yazdırılabilir menü fiyat listesi, karanlık tema, ⌘K / Ctrl+K hızlı arama
 - İsteğe bağlı: satış fiyatlarını KDV dahil kabul edip food cost'u net fiyattan hesaplama

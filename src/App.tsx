@@ -13,6 +13,8 @@ import SimulationPage from './pages/SimulationPage';
 import EngineeringPage from './pages/EngineeringPage';
 import IssuesPage from './pages/IssuesPage';
 import SettingsPage from './pages/SettingsPage';
+import SalesEntryPage from './pages/SalesEntryPage';
+import StockPage from './pages/StockPage';
 
 export default function App() {
   return (
@@ -31,6 +33,8 @@ export default function App() {
         <Route path="menu-muhendisligi" element={<EngineeringPage />} />
         <Route path="veri-kontrol" element={<IssuesPage />} />
         <Route path="ayarlar" element={<SettingsPage />} />
+        <Route path="satis-girisi" element={<SalesEntryPage />} />
+        <Route path="stok" element={<StockPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

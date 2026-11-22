@@ -17,8 +17,10 @@ export default function SettingsPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const up = st.updateSettings;
 
-  const backup = () => {
-    const blob = new Blob([JSON.stringify(getData(), null, 1)], { type: 'application/json' });
+  const backup = async () => {
+    let full: unknown;
+    try { await flush(); full = await api.backup(); } catch (e) { toast(`Yedek alınamadı: ${(e as Error).message}`, 'err'); return; }
+    const blob = new Blob([JSON.stringify(full, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `maliyet-yedek-${today()}.json`;
@@ -49,7 +51,7 @@ export default function SettingsPage() {
         </Card>
 
         <Card title="Yedekleme ve aktarım">
-          <p className="mb-3 text-sm text-slate-500">Veriler MS SQL veritabanında saklanır ve tüm kullanıcılar aynı veriyi görür. JSON yedeği, veritabanının o anki tam kopyasıdır; "Yedeği geri yükle" veritabanındaki tüm veriyi yedektekiyle değiştirir.</p>
+          <p className="mb-3 text-sm text-slate-500">Veriler MS SQL veritabanında saklanır ve tüm kullanıcılar aynı veriyi görür. JSON yedeği, veritabanının o anki tam kopyasıdır (stok hareketleri ve satış girişleri dahil); "Yedeği geri yükle" veritabanındaki tüm veriyi yedektekiyle değiştirir.</p>
           <DbStatus />
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" icon={<DatabaseBackup className="h-4 w-4" />} onClick={backup}>JSON yedeği indir</Button>
@@ -77,7 +79,7 @@ export default function SettingsPage() {
           <div className="flex gap-2">
             <Button icon={<Download className="h-4 w-4" />} onClick={backup}>Önce yedek al</Button>
             <Button variant="danger" icon={<RotateCcw className="h-4 w-4" />} onClick={async () => {
-              if (await confirm('Veritabanındaki tüm veriler silinip Excel verisine dönülsün mü? Bu işlem herkes için geçerlidir ve geri alınamaz.')) {
+              if (await confirm('Veritabanındaki tüm veriler (stok hareketleri ve satış girişleri dahil) silinip Excel verisine dönülsün mü? Bu işlem herkes için geçerlidir ve geri alınamaz.')) {
                 try { await flush(); hydrate(await api.reset()); toast('Veriler sıfırlandı'); } catch (err) { toast((err as Error).message, 'err'); }
               }
             }}>Excel verisine sıfırla</Button>
