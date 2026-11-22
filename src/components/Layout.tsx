@@ -12,6 +12,7 @@ import { hasPending, useSync } from '../lib/sync';
 import { useAuth } from '../lib/auth';
 import { ROLES, homeFor, pageAllowed } from '../lib/perms';
 import { ChangePasswordForm } from './AuthGate';
+import { NotificationBell } from './Notifications';
 import { FileUp, History, KeyRound, LogOut, ReceiptText, Scale, ShoppingBasket, UserCog } from 'lucide-react';
 import { Check, CircleDot, CloudOff, Loader2 } from 'lucide-react';
 import SaveBar from './SaveBar';
@@ -152,6 +153,7 @@ export default function Layout() {
       <div className="mt-auto pt-3"><SyncBadge /></div>
       <div className="flex items-center gap-1 pt-1">
         <div className="flex-1"><NavItem to="/ayarlar" icon={Settings}>Ayarlar</NavItem></div>
+        {!cashier && <NotificationBell />}
         <button onClick={(e) => { e.stopPropagation(); setDark(!dark); }} title="Tema" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
           {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>

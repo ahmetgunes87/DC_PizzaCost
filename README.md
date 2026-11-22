@@ -49,7 +49,7 @@ Uçtan uca veritabanı testi (yalnızca test veritabanında çalıştırın, şe
 `Ingredients`, `IngredientPrices` (fiyat geçmişi), `SubRecipes`, `Products`, `RecipeLines` (ürün, ara reçete ve
 topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppliers`, `SupplierItems`,
 `SupplierPrices`, `Sales`, `Scenarios`, `ImportIssues`, `Settings`, `SalesOrders`, `SalesOrderItems`,
-`StockMovements` (stok hareketleri), `PosMappings`, `PosTemplates`, `PurchaseOrders`, `PurchaseOrderItems`, `Invoices`, `InvoiceMappings`, `Users`, `Sessions`, `AuditLog` (değişiklik geçmişi), `EntityVersions`
+`StockMovements` (stok hareketleri), `PosMappings`, `PosTemplates`, `PurchaseOrders`, `PurchaseOrderItems`, `Invoices`, `InvoiceMappings`, `Notifications`, `NotificationReads`, `AlertState`, `Users`, `Sessions`, `AuditLog` (değişiklik geçmişi), `EntityVersions`
 (eşzamanlı düzenleme kontrolü).
 
 ## Kullanıcılar ve yetkiler
@@ -72,6 +72,12 @@ topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppl
 - Stok miktarları hammaddenin temel biriminde (g, ml, adet) tutulur; ekranda kg/lt olarak gösterilir.
 - İlk kullanımda **Stok → Sayım gir** ile eldeki mevcut stokları girin.
 - Satış girişleri **Menü Mühendisliği**'ne aylık adet olarak aktarılabilir.
+- **Alarmlar**: hammadde zammı (%X ve üzeri; etkilenen ürünlerin maliyet ve food cost değişimiyle), food cost uyarı
+  eşiğinin aşılması, minimum stoğun altına inme ve yeni sayımda açıklanamayan kayıp. Sunucu her kayıttan birkaç saniye
+  sonra ve 15 dakikada bir kontrol eder (maliyet hesabının sunucu kopyası `server/costing.js`, istemciyle aynı sonucu
+  verdiği testle doğrulanır). Bildirimler zil simgesinde kullanıcı bazında okundu bilgisiyle görünür; herkes hangi
+  uyarıları alacağını ve e-posta sıklığını (anında / günlük / haftalık) seçer. Eşikler Ayarlar → Alarmlar'da.
+  E-posta için `.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `APP_URL`.
 - **Faturalar** (Satın alma): e-Fatura / e-Arşiv **XML** doğrudan okunur; fotoğraf ve **PDF** faturalar Claude
   (yapay zeka) ile okunur — bunun için sunucunun `.env` dosyasına `ANTHROPIC_API_KEY` eklenmelidir (yoksa yalnızca
   XML ve elle giriş çalışır). Satırlar hammaddelerle eşleştirilir (öneri; eşleştirme ve birim çarpanı hatırlanır),

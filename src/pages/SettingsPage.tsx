@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DatabaseBackup, Download, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
+import { BellRing, DatabaseBackup, Download, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
 import { getData, useStore } from '../store';
 import { api } from '../lib/api';
 import { hasPending, hydrate, useSync } from '../lib/sync';
@@ -49,6 +49,23 @@ export default function SettingsPage() {
             <Toggle checked={s.priceIncludesVat} onChange={(v) => up({ priceIncludesVat: v })} label="Menü satış fiyatları KDV dahil" />
             <p className="mt-1 text-xs text-slate-500">Açıkken food cost ve kâr, satış fiyatından %{s.salesVatPct} KDV düşülerek hesaplanır (daha gerçekçi). Excel'deki hesap KDV'yi düşmüyordu; aynı sonuçlar için kapalı bırakın.</p>
           </div>
+        </Card>
+
+        <Card title="Alarmlar" actions={<Button size="sm" icon={<BellRing className="h-3.5 w-3.5" />} onClick={async () => {
+          try { const r = await api.runAlerts(); toast(r.created ? `${r.created} yeni bildirim oluştu` : 'Yeni uyarı yok'); } catch (e) { toast((e as Error).message, 'err'); }
+        }}>Şimdi kontrol et</Button>}>
+          <p className="mb-3 text-sm text-slate-500">Uyarılar her kayıttan birkaç saniye sonra (ve 15 dakikada bir) kontrol edilir; zil simgesinde ve tercihe göre e-postayla bildirilir. Herkes hangi uyarıları ve e-postaları alacağını zil → tercihler'den seçer.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Hammadde zammı uyarısı %" hint="Paket fiyatı bu oranda veya daha fazla artınca, etkilenen ürünlerle bildirir. 0 = kapalı">
+              <NumInput value={s.alertPriceIncreasePct ?? 10} onChange={(v) => up({ alertPriceIncreasePct: Math.max(0, v ?? 0) })} suffix="%" />
+            </Field>
+            <Field label="Sayım kaybı uyarısı %" hint="Yeni sayımda açıklanamayan kayıp teorik tüketimin bu oranını (ve 50 ₺'yi) aşarsa. 0 = kapalı">
+              <NumInput value={s.alertVariancePct ?? 10} onChange={(v) => up({ alertVariancePct: Math.max(0, v ?? 0) })} suffix="%" />
+            </Field>
+            <Toggle checked={s.alertFoodCost !== false} onChange={(v) => up({ alertFoodCost: v })} label={`Ürünün food cost'u uyarı eşiğini (%${s.warningFoodCostPct}) aşınca`} />
+            <Toggle checked={s.alertLowStock !== false} onChange={(v) => up({ alertLowStock: v })} label="Hammadde minimum stoğun altına inince" />
+          </div>
+          <p className="mt-3 text-xs text-slate-500">E-posta için sunucunun .env dosyasında SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM ve bağlantılar için APP_URL tanımlanmalıdır.</p>
         </Card>
 
         <Card title="Yedekleme ve aktarım">

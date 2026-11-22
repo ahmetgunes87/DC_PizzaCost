@@ -6,6 +6,7 @@ import { migrate } from './schema.js';
 import { isEmpty, readSeed, replaceAll } from './repo.js';
 import { rebuildVersions, versionsEmpty } from './audit.js';
 import { SETUP_CODE_FILE, prepareSetup } from './auth.js';
+import { startAlertLoop } from './alerts.js';
 import { createApp } from './app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -39,6 +40,7 @@ async function start() {
   } catch (e) {
     console.error('\nVeritabanına bağlanılamadı veya şema oluşturulamadı:\n ', e.message, '\n.env ayarlarını kontrol edin.\n');
   }
+  if (process.env.ALERTS !== 'off') startAlertLoop();
   createApp().listen(PORT, () => console.log(`API hazır: http://localhost:${PORT}${existsSync(DIST) ? '  (arayüz de buradan sunuluyor)' : ''}`));
 }
 

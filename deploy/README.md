@@ -143,6 +143,22 @@ Fotoğraf/PDF faturaların yapay zeka ile okunması için https://console.anthro
 oluşturup sunucudaki `.env` dosyasına `ANTHROPIC_API_KEY=...` satırını ekleyin ve servisi yeniden başlatın.
 Fatura başına maliyet birkaç kuruştur. Anahtar yoksa e-Fatura XML okuma ve elle giriş yine çalışır.
 
+## Alarm e-postaları (isteğe bağlı)
+
+Bildirimler uygulama içinde (zil) her zaman çalışır. E-posta için `.env`'ye şirket e-posta sunucusunun bilgilerini
+ekleyin (Office 365 için ör. `SMTP_HOST=smtp.office365.com`, `SMTP_PORT=587`, gönderen hesabın adresi ve şifresi):
+
+```
+SMTP_HOST=smtp.sirketiniz.com
+SMTP_PORT=587
+SMTP_USER=maliyet@sirketiniz.com
+SMTP_PASS=...
+SMTP_FROM=Maliyet <maliyet@sirketiniz.com>
+APP_URL=https://maliyet.sirketiniz.com
+```
+
+Servisi yeniden başlatın; her kullanıcı zil → tercihler'den adresini ve sıklığı seçer ("Deneme e-postası gönder").
+
 ## İlk giriş ve kullanıcılar
 
 1. Veritabanında hiç kullanıcı yokken uygulama **İlk kurulum** ekranını açar ve sunucuda

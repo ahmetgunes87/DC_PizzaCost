@@ -101,12 +101,12 @@ Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve sat�
 
 ---
 
-## 6. Fiyat ve maliyet alarmları — **Öncelik: Orta-Yüksek** · Efor: S → M
+## 6. Fiyat ve maliyet alarmları — **Öncelik: Orta-Yüksek** · Efor: S → M · ✅ Tamamlandı (e-posta için .env'de SMTP gerekir)
 
-- [ ] Kurallar: hammadde zammı %X üstü · ürün food cost'u eşik üstü · stok minimumun altı · varyans eşik üstü
-- [ ] Uygulama içi bildirim merkezi (zil simgesi, okundu işareti)
-- [ ] E-posta bildirimi (SMTP ayarı) ve günlük/haftalık özet e-postası
-- [ ] Kullanıcı bazında bildirim tercihleri (madde 1'e bağlı)
+- [x] Kurallar: hammadde zammı %X üstü · ürün food cost'u eşik üstü · stok minimumun altı · varyans eşik üstü
+- [x] Uygulama içi bildirim merkezi (zil simgesi, okundu işareti)
+- [x] E-posta bildirimi (SMTP ayarı) ve günlük/haftalık özet e-postası
+- [x] Kullanıcı bazında bildirim tercihleri (madde 1'e bağlı)
 
 **Kabul:** Mozzarella %10 zamlanınca ilgili kişiye etkilenen ürünlerle birlikte bildirim gider.
 
@@ -217,6 +217,7 @@ Gereksinim: yeterli satış ve stok geçmişi.
 - [x] Varyans raporu ve Genel Bakış'ta açıklanamayan kayıp göstergesi (madde 3)
 - [x] Otomatik sipariş önerisi ve satın alma siparişleri (madde 4)
 - [x] Fatura okuma: e-Fatura XML, yapay zeka ile fotoğraf/PDF, arşiv ve mal girişi (madde 5)
+- [x] Fiyat ve maliyet alarmları: bildirim merkezi, e-posta, kullanıcı tercihleri (madde 6)
 - [x] Aranabilir hammadde seçici: mal girişi (`afb58c0`), tedarikçi (`5f34da6`)
 - [x] Onaylı kaydetme (otomatik kayıt yerine) (`ea7dd8d`)
 - [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)

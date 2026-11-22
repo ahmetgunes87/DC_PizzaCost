@@ -260,6 +260,27 @@ const tables = [
     Ignored      BIT           NOT NULL DEFAULT 0,
     UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
 
+  // Bildirimler (alarmlar), kullanıcı bazında okundu bilgisi ve alarm durum hafızası
+  ['Notifications', `
+    Id           INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    At           DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    Kind         NVARCHAR(20)  NOT NULL,   -- price | foodcost | stock | variance
+    Severity     NVARCHAR(10)  NOT NULL,
+    Title        NVARCHAR(300) NOT NULL,
+    Body         NVARCHAR(MAX) NULL,
+    Link         NVARCHAR(300) NULL`],
+
+  ['NotificationReads', `
+    NotificationId INT         NOT NULL REFERENCES ${T('Notifications')}(Id) ON DELETE CASCADE,
+    UserId       NVARCHAR(64)  NOT NULL REFERENCES ${T('Users')}(Id) ON DELETE CASCADE,
+    ReadAt       DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_${SCHEMA}_NotificationReads PRIMARY KEY (NotificationId, UserId)`],
+
+  ['AlertState', `
+    StateKey     NVARCHAR(200) NOT NULL PRIMARY KEY,
+    Value        NVARCHAR(MAX) NULL,
+    UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
   ['ImportIssues', `
     RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     SortOrder    INT           NOT NULL,
@@ -277,6 +298,8 @@ const columns = [
   ['SalesOrders', 'Source', 'NVARCHAR(20) NULL'],
   ['Suppliers', 'LeadDays', 'INT NULL'],
   ['StockMovements', 'InvoiceId', 'NVARCHAR(64) NULL'],
+  ['Users', 'Email', 'NVARCHAR(200) NULL'],
+  ['Users', 'NotifyPrefs', 'NVARCHAR(MAX) NULL'],
   ['SalesOrders', 'SourceRef', 'NVARCHAR(200) NULL'],
   ['SalesOrderItems', 'ListPrice', 'DECIMAL(19,4) NULL'],
   ['SalesOrderItems', 'Discount', 'DECIMAL(19,4) NULL'],
@@ -288,6 +311,7 @@ const indexes = [
   ['IX_StockMovements_Order', 'StockMovements', '(OrderId)'],
   ['IX_SalesOrders_Date', 'SalesOrders', '(OrderDate)'],
   ['IX_StockMovements_Invoice', 'StockMovements', '(InvoiceId)'],
+  ['IX_Notifications_At', 'Notifications', '(Kind, At DESC)'],
   ['IX_Invoices_No', 'Invoices', '(InvoiceNo, SupplierName)'],
   ['IX_PurchaseOrderItems_Order', 'PurchaseOrderItems', '(OrderId, SortOrder)'],
   ['IX_PurchaseOrders_Status', 'PurchaseOrders', '(Status, CreatedAt)'],

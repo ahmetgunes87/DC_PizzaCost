@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recommendedMultiplier: 3.3, toppingMultiplier: 3, targetFoodCostPct: 30, warningFoodCostPct: 35, currency: '₺',
   defaultVatPct: 8, salesVatPct: 10, priceIncludesVat: false, roundTo: 10, businessName: 'Restoran',
   orderCoverDays: 7, orderAvgDays: 14, orderSafetyDays: 2, defaultLeadDays: 1,
+  alertPriceIncreasePct: 10, alertFoodCost: true, alertLowStock: true, alertVariancePct: 10,
 };
 
 /** Sunucudan veri gelene kadarki boş durum */

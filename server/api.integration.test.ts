@@ -51,6 +51,8 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     // test sunucusunda isteğe bağlı site şifresi (Basic Auth) kapalı olmalı
     process.env.BASIC_AUTH_USER = '';
     process.env.BASIC_AUTH_PASSWORD = '';
+    process.env.ALERTS = 'off';
+    process.env.SMTP_HOST = 'json';
     const { migrate } = await import('./schema.js');
     const { replaceAll } = await import('./repo.js');
     const { getPool, T } = await import('./db.js');
@@ -59,7 +61,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const { createApp } = await import('./app.js');
     await migrate(() => {});
     const pool = await getPool();
-    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')}; DELETE FROM ${T('PosMappings')}; DELETE FROM ${T('PosTemplates')}; IF OBJECT_ID('${T('InvoiceMappings')}') IS NOT NULL DELETE FROM ${T('InvoiceMappings')};`);
+    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')}; DELETE FROM ${T('PosMappings')}; DELETE FROM ${T('PosTemplates')}; IF OBJECT_ID('${T('AlertState')}') IS NOT NULL DELETE FROM ${T('AlertState')}; IF OBJECT_ID('${T('Notifications')}') IS NOT NULL DELETE FROM ${T('Notifications')}; IF OBJECT_ID('${T('Invoices')}') IS NOT NULL DELETE FROM ${T('Invoices')}; IF OBJECT_ID('${T('InvoiceMappings')}') IS NOT NULL DELETE FROM ${T('InvoiceMappings')};`);
     await replaceAll(seed);
     await rebuildVersions();
     await prepareSetup();
@@ -351,6 +353,55 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const after = (await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((x: any) => x.ingredientId === ing.id).qty;
     expect(before - after).toBe(5000);
     expect((await call('GET', '/api/audit?entity=invoices', undefined, { cookie: admin })).body.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('alarmlar: zam (etkilenen ürünlerle), düşük stok; kullanıcı bazında okundu; e-posta; tekrar yok', async () => {
+    const { outbox } = await import('./alerts.js');
+    const run = async () => (await call('POST', '/api/alerts/run', undefined, { cookie: admin })).body;
+    expect((await call('POST', '/api/alerts/run', undefined, { cookie: chef })).status).toBe(403);
+    await run(); // ilk çalışma yalnızca durumu kaydeder
+    expect((await run()).created).toBe(0);
+
+    expect((await call('PUT', '/api/me/prefs', { email: 'yanlis', emailMode: 'instant' }, { cookie: admin })).status).toBe(400);
+    const pr = (await call('PUT', '/api/me/prefs', { email: 'yonetici@example.com', emailMode: 'instant' }, { cookie: admin })).body;
+    expect(pr).toMatchObject({ email: 'yonetici@example.com', emailMode: 'instant', smtp: true, kinds: ['price', 'foodcost', 'stock', 'variance'] });
+    expect((await call('GET', '/api/me/prefs', undefined, { cookie: chef })).body.kinds).toEqual(['price', 'foodcost']);
+
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const p1 = data.products.find((p: any) => p.id === 'p1');
+    const ingId = p1.lines.find((l: any) => l.type === 'ingredient').refId;
+    const ing = data.ingredients.find((i: any) => i.id === ingId);
+    const put = (x: any) => call('PUT', `/api/ingredients/${x.id}`, x, { cookie: admin, headers: { 'X-Force': '1' } });
+    expect((await put({ ...ing, packagePrice: Math.round(ing.packagePrice * 1.2 * 100) / 100 })).status).toBe(200);
+    const r1 = await run();
+    expect(r1.created).toBeGreaterThanOrEqual(1);
+
+    const chefList = (await call('GET', '/api/notifications', undefined, { cookie: chef })).body;
+    const n = chefList.items.find((x: any) => x.kind === 'price');
+    expect(n.title).toContain(ing.name);
+    expect(n.title).toMatch(/%20 zamlandı/);
+    expect(n.body).toMatch(/^Etkilenen \d+ ürün/);
+    expect(n.body).toMatch(/maliyet [\d.,]+ ₺ → [\d.,]+ ₺/);
+    expect(n.read).toBe(false);
+    expect(chefList.unread).toBeGreaterThanOrEqual(1);
+    expect(outbox.some((m: any) => m.to === 'yonetici@example.com' && m.subject.includes(ing.name))).toBe(true);
+    expect((await call('GET', '/api/notifications', undefined, { cookie: cashier })).body).toEqual({ items: [], unread: 0 });
+
+    // okundu kullanıcıya özel
+    await call('POST', '/api/notifications/read', { all: true }, { cookie: chef });
+    expect((await call('GET', '/api/notifications', undefined, { cookie: chef })).body.unread).toBe(0);
+    expect((await call('GET', '/api/notifications', undefined, { cookie: admin })).body.unread).toBeGreaterThanOrEqual(1);
+
+    // tekrar değerlendirmede aynı bildirim üretilmez
+    expect((await run()).created).toBe(0);
+
+    // düşük stok: minimum stok tanımlanınca
+    expect((await put({ ...ing, packagePrice: Math.round(ing.packagePrice * 1.2 * 100) / 100, minStock: 999999999 })).status).toBe(200);
+    await run();
+    const adminList = (await call('GET', '/api/notifications', undefined, { cookie: admin })).body;
+    expect(adminList.items.some((x: any) => x.kind === 'stock' && x.title.includes(ing.name) && x.link === '/siparis')).toBe(true);
+    expect((await call('GET', '/api/notifications', undefined, { cookie: chef })).body.items.some((x: any) => x.kind === 'stock')).toBe(false);
+    await put({ ...ing, minStock: null });
   });
 
   it('izleyici hiçbir şeyi değiştiremez', async () => {

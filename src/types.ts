@@ -125,6 +125,14 @@ export interface Settings {
   orderCoverDays?: number;
   /** Sipariş önerisi: tüketim hızı kaç günlük ortalamadan (7 | 14 | 28) */
   orderAvgDays?: 7 | 14 | 28;
+  /** Alarm: hammadde paket fiyatı bu yüzde ve üzeri artınca (0 = kapalı) */
+  alertPriceIncreasePct?: number;
+  /** Alarm: ürün food cost'u uyarı eşiğini aşınca */
+  alertFoodCost?: boolean;
+  /** Alarm: hammadde minimum stoğun altına inince */
+  alertLowStock?: boolean;
+  /** Alarm: sayımda açıklanamayan kayıp teorik tüketimin bu yüzdesini aşınca (0 = kapalı) */
+  alertVariancePct?: number;
   /** Sipariş önerisi: emniyet stoğu (gün) — beklenmedik tüketim / gecikme payı */
   orderSafetyDays?: number;
   /** Tedarikçide tanımlı değilse varsayılan tedarik süresi (gün) */

@@ -21,6 +21,9 @@ import {
 import {
   aiEnabled, deleteInvoice, extractInvoice, findInvoice, getInvoiceFile, listInvoiceMappings, listInvoices, saveInvoice,
 } from './invoice.js';
+import {
+  evaluateAlerts, getPrefs, listNotifications, mailEnabled, markRead, scheduleAlerts, sendTestMail, setPrefs,
+} from './alerts.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(here, '..', 'dist');
@@ -112,6 +115,11 @@ export function createApp() {
 
   // geçici şifreyle giriş yapan kullanıcı önce şifresini değiştirmeli
   app.use('/api', (req, _res, next) => (req.user.mustChangePassword ? next(httpError(403, 'Önce şifrenizi değiştirmeniz gerekiyor')) : next()));
+  // değişiklik yapan her başarılı istekten sonra alarmlar (kısa gecikmeyle, birleştirilerek) yeniden değerlendirilir
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' && !/^\/(auth|notifications|me)\b/.test(req.path)) res.on('finish', () => { if (res.statusCode < 400) scheduleAlerts(); });
+    next();
+  });
 
   // sistem bilgisi (yalnızca giriş yapmış kullanıcılar)
   app.get('/api/system', wrap(async (_req, res) => {
@@ -255,6 +263,14 @@ export function createApp() {
     await audit(null, { user: req.user, action: 'delete', entity: 'purchaseOrders', entityId: req.params.id, entityName: 'Sipariş silindi' });
     res.json({ ok: true });
   }));
+
+  // ---- bildirimler
+  app.get('/api/notifications', wrap(async (req, res) => res.json(await listNotifications(req.user, req.query))));
+  app.post('/api/notifications/read', wrap(async (req, res) => { await markRead(req.user, req.body ?? {}); res.json({ ok: true }); }));
+  app.get('/api/me/prefs', wrap(async (req, res) => res.json(await getPrefs(req.user))));
+  app.put('/api/me/prefs', wrap(async (req, res) => res.json(await setPrefs(req.user, req.body ?? {}))));
+  app.post('/api/me/test-email', wrap(async (req, res) => { await sendTestMail(req.user); res.json({ ok: true }); }));
+  app.post('/api/alerts/run', requirePerm('users'), wrap(async (_req, res) => res.json({ created: (await evaluateAlerts()).length, smtp: mailEnabled() })));
 
   // ---- faturalar
   app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings() })));

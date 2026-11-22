@@ -104,6 +104,13 @@ export const api = {
   }) => request<{ id: string; movements: number }>('POST', '/api/invoices', b),
   deleteInvoice: (id: string) => request<{ movements: number }>('DELETE', `/api/invoices/${encodeURIComponent(id)}`),
 
+  notifications: () => request<{ items: Notification[]; unread: number }>('GET', '/api/notifications'),
+  readNotifications: (b: { ids?: number[]; all?: boolean }) => request<{ ok: boolean }>('POST', '/api/notifications/read', b),
+  prefs: () => request<NotifyPrefs>('GET', '/api/me/prefs'),
+  savePrefs: (b: Pick<NotifyPrefs, 'email' | 'kinds' | 'emailMode'>) => request<NotifyPrefs>('PUT', '/api/me/prefs', b),
+  testEmail: () => request<{ ok: boolean }>('POST', '/api/me/test-email'),
+  runAlerts: () => request<{ created: number; smtp: boolean }>('POST', '/api/alerts/run'),
+
   // ---- POS aktarımı
   posConfig: () => request<{ mappings: PosMapping[]; templates: PosTemplate[] }>('GET', '/api/pos/config'),
   posExisting: (dates: string[]) => request<{ id: string; date: string; sourceRef: string; createdAt: string; items: number; qty: number }[]>('GET', `/api/pos/existing?dates=${dates.join(',')}`),
@@ -127,6 +134,9 @@ export const api = {
   audit: (q: { entity?: string; entityId?: string; user?: string; from?: string; to?: string; q?: string; limit?: number } = {}) =>
     request<AuditEntry[]>('GET', `/api/audit?${qs(q)}`),
 };
+
+export interface Notification { id: number; at: string; kind: string; severity: string; title: string; body: string; link: string; read: boolean }
+export interface NotifyPrefs { email: string; kinds: string[]; allowed: string[]; emailMode: 'off' | 'instant' | 'daily' | 'weekly'; smtp: boolean }
 
 function qs(q: Record<string, unknown>) {
   return Object.entries(q).filter(([, v]) => v !== undefined && v !== '' && v !== null).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
