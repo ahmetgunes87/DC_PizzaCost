@@ -211,7 +211,11 @@ function describe(key: string, p: Pending, data: Store): ChangeSummary {
         break;
       }
       case 'supplierItems':
-        details = [...fieldDiffs(base, cur, [['name', 'Ad']]), ...(same(base.prices, cur.prices) ? [] : ['Fiyatlar değişti']), ...(base.ingredientId !== cur.ingredientId ? ['Bağlı hammadde değişti'] : [])];
+        {
+          const ingName = (id: unknown) => (id ? data.ingredients.find((x) => x.id === id)?.name ?? String(id) : '— bağlı değil —');
+          details = [...fieldDiffs(base, cur, [['name', 'Ad']]), ...(same(base.prices, cur.prices) ? [] : ['Fiyatlar değişti']),
+            ...(base.ingredientId !== cur.ingredientId ? [`Bağlı hammadde: ${ingName(base.ingredientId)} → ${ingName(cur.ingredientId)}`] : [])];
+        }
         break;
       case 'settings':
         details = fieldDiffs(base, cur, [['recommendedMultiplier', 'Tavsiye çarpanı'], ['toppingMultiplier', 'Topping çarpanı'], ['targetFoodCostPct', 'Hedef FC %'],

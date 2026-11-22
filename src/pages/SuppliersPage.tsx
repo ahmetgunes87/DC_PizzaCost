@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Plus, Trash2, UserPlus } from 'lucide-react';
+import { Link2, Plus, Trash2, UserPlus, Wand2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useStore } from '../store';
 import { fmtDate, money, pct, trIncludes } from '../lib/format';
-import { Badge, Button, Card, IconButton, NumInput, PageHeader, SearchInput, Select, Stat, TextInlineEdit, tableCls, useConfirm, useToast } from '../components/ui';
+import { Badge, Button, Card, IconButton, Modal, NumInput, PageHeader, SearchInput, Stat, TextInlineEdit, tableCls, useConfirm, useToast } from '../components/ui';
+import { IngredientPicker, suggestIngredient } from '../components/IngredientPicker';
+import type { Ingredient, SupplierItem } from '../types';
 
 export default function SuppliersPage() {
   const data = useStore();
@@ -22,18 +24,30 @@ export default function SuppliersPage() {
   }), [data.supplierItems, q]);
 
   const wins = sups.map((s) => ({ s, n: rows.filter((r) => r.best?.[0] === s.id && r.n > 1).length }));
+  const [reviewOpen, setReviewOpen] = useState(false);
+  /** Bağlı olmayan ürünler için isimden hammadde önerisi */
+  const suggestions = useMemo(() => {
+    const m = new Map<string, Ingredient>();
+    for (const it of data.supplierItems) if (!it.ingredientId) { const g = suggestIngredient(data.ingredients, it.name); if (g) m.set(it.id, g); }
+    return m;
+  }, [data.supplierItems, data.ingredients]);
+  const linkedCount = data.supplierItems.filter((i) => i.ingredientId).length;
 
   return (
     <div>
       <PageHeader title="Tedarikçi Fiyat Karşılaştırma" subtitle="Aynı ürün için tedarikçi fiyatlarını karşılaştırın; en ucuz otomatik bulunur ve hammaddeye bağlayabilirsiniz."
         actions={<>
           <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => { const n = prompt('Tedarikçi adı'); if (n?.trim()) st.addSupplier(n.trim()); }}>Tedarikçi ekle</Button>
+          <Button icon={<Wand2 className="h-4 w-4" />} disabled={!suggestions.size} onClick={() => setReviewOpen(true)}>Önerilen eşleştirmeler ({suggestions.size})</Button>
           <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => st.addSupplierItem()}>Ürün ekle</Button>
         </>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {wins.map(({ s, n }) => <Stat key={s.id} label={`${s.name} en ucuz`} value={`${n} üründe`} />)}
       </div>
-      <SearchInput value={q} onChange={setQ} className="mb-3 w-72" />
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <SearchInput value={q} onChange={setQ} className="w-72" />
+        <span className="text-sm text-slate-500">{linkedCount}/{data.supplierItems.length} ürün bir hammaddeye bağlı</span>
+      </div>
       <Card padded={false}>
         <div className="max-h-[calc(100vh-300px)] overflow-auto">
           <table className={clsx(tableCls, 'min-w-[900px]')}>
@@ -48,7 +62,7 @@ export default function SuppliersPage() {
               ))}
               <th className="sticky top-0 bg-slate-50 px-3 py-2 text-right dark:bg-slate-900">En ucuz</th>
               <th className="sticky top-0 bg-slate-50 px-3 py-2 text-right dark:bg-slate-900">Fark</th>
-              <th className="sticky top-0 w-56 bg-slate-50 px-3 py-2 dark:bg-slate-900">Bağlı hammadde</th>
+              <th className="sticky top-0 w-64 bg-slate-50 px-3 py-2 dark:bg-slate-900">Bağlı hammadde</th>
               <th className="sticky top-0 bg-slate-50 dark:bg-slate-900"></th>
             </tr></thead>
             <tbody>
@@ -67,10 +81,14 @@ export default function SuppliersPage() {
                   <td className="text-right">{best ? <><span className="font-semibold tabular-nums">{money(best[1])}</span><br /><Badge tone="green">{sups.find((x) => x.id === best[0])?.name}</Badge></> : '—'}</td>
                   <td className="text-right tabular-nums text-slate-500">{saving ? pct(saving, 0) : '—'}</td>
                   <td>
-                    <Select className="h-8 text-xs" value={it.ingredientId ?? ''} onChange={(e) => st.updateSupplierItem(it.id, { ingredientId: e.target.value || null })}>
-                      <option value="">— bağlı değil —</option>
-                      {data.ingredients.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-                    </Select>
+                    <IngredientPicker value={it.ingredientId ?? ''} ingredients={data.ingredients} placeholder="— bağlı değil (ara…) —"
+                      onChange={(id) => st.updateSupplierItem(it.id, { ingredientId: id || null })} />
+                    {!it.ingredientId && suggestions.get(it.id) && (
+                      <button className="mt-1 flex max-w-full items-center gap-1 text-left text-xs text-slate-500 hover:text-brand-700"
+                        title="Önerilen hammaddeye bağla" onClick={() => st.updateSupplierItem(it.id, { ingredientId: suggestions.get(it.id)!.id })}>
+                        <Link2 className="h-3 w-3 shrink-0" /><span className="truncate">Öneri: <b>{suggestions.get(it.id)!.name}</b> — bağla</span>
+                      </button>
+                    )}
                     {it.ingredientId && best && (
                       <button className="mt-1 text-xs text-brand-700 hover:underline" onClick={() => {
                         const ing = data.ingredients.find((i) => i.id === it.ingredientId);
@@ -88,7 +106,46 @@ export default function SuppliersPage() {
           </table>
         </div>
       </Card>
+      {reviewOpen && <SuggestionReview items={data.supplierItems} suggestions={suggestions} onClose={() => setReviewOpen(false)} />}
       {dialog}
     </div>
+  );
+}
+
+/** Önerilen tedarikçi ürünü → hammadde eşleştirmelerini gözden geçirip seçilenleri bağlar */
+function SuggestionReview({ items, suggestions, onClose }: { items: SupplierItem[]; suggestions: Map<string, Ingredient>; onClose: () => void }) {
+  const toast = useToast();
+  const list = items.filter((i) => suggestions.has(i.id));
+  const [checked, setChecked] = useState<Set<string>>(new Set(list.map((i) => i.id)));
+  const toggle = (id: string) => setChecked((c) => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  return (
+    <Modal open onClose={onClose} title="Önerilen eşleştirmeler" size="lg" footer={<>
+      <Button onClick={onClose}>Vazgeç</Button>
+      <Button variant="primary" disabled={!checked.size} onClick={() => {
+        const st = useStore.getState();
+        list.filter((i) => checked.has(i.id)).forEach((i) => st.updateSupplierItem(i.id, { ingredientId: suggestions.get(i.id)!.id }));
+        toast(`${checked.size} ürün hammaddeye bağlandı — kalıcı olması için Kaydet ile onaylayın`);
+        onClose();
+      }}>{checked.size} eşleştirmeyi bağla</Button>
+    </>}>
+      <p className="mb-3 text-sm text-slate-500">Eşleştirmeler ürün adlarındaki kelimelere göre tahmin edildi. Yanlış olanların işaretini kaldırın; onları satırdaki aramayla elle bağlayabilirsiniz.</p>
+      <div className="max-h-[55vh] overflow-auto rounded-lg ring-1 ring-slate-200 dark:ring-slate-800">
+        <table className={tableCls}>
+          <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <th className="w-8 px-3 py-2"><input type="checkbox" checked={checked.size === list.length} onChange={(e) => setChecked(e.target.checked ? new Set(list.map((i) => i.id)) : new Set())} /></th>
+            <th className="px-3 py-2">Tedarikçi ürünü</th><th className="px-3 py-2">Önerilen hammadde</th>
+          </tr></thead>
+          <tbody>
+            {list.map((i) => (
+              <tr key={i.id} className={clsx(!checked.has(i.id) && 'text-slate-400')} onClick={() => toggle(i.id)}>
+                <td><input type="checkbox" checked={checked.has(i.id)} onChange={() => toggle(i.id)} onClick={(e) => e.stopPropagation()} /></td>
+                <td>{i.name}</td>
+                <td className="font-medium">{suggestions.get(i.id)!.name}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
   );
 }

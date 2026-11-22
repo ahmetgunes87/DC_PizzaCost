@@ -22,7 +22,12 @@ export function filterIngredients(list: Ingredient[], query: string, limit = 60)
     const name = searchKey(i.name);
     const hay = `${name} ${searchKey(i.group)}`;
     if (!q.every((t) => hay.includes(t))) continue;
-    const score = name.startsWith(q[0]) ? 0 : name.split(/\s+/).some((w) => w.startsWith(q[0])) ? 1 : q.every((t) => name.includes(t)) ? 2 : 3;
+    // sıralama: ad sorguyla başlıyor < kelime birebir eşit < kelime sorguyla başlıyor < adda geçiyor < yalnızca grupta geçiyor
+    const nameWords = name.split(/\s+/);
+    const score = name.startsWith(q[0]) ? 0
+      : nameWords.some((w) => w === q[0]) ? 1
+      : nameWords.some((w) => w.startsWith(q[0])) ? 2
+      : q.every((t) => name.includes(t)) ? 3 : 4;
     scored.push({ i, score });
   }
   return scored.sort((a, b) => a.score - b.score || a.i.name.localeCompare(b.i.name, 'tr')).slice(0, limit).map((x) => x.i);
@@ -139,4 +144,45 @@ export function IngredientPicker({ value, onChange, ingredients, stock, placehol
       )}
     </div>
   );
+}
+
+const STOP = new Set([
+  'gr', 'kg', 'lt', 'ml', 'adet', 'cc', 'numara', 'kilo', 'tane', 'fiyati', 'paket', 'extra', 'olan', 'teneke', 'boy', 'buyuk', 'orta',
+  // markalar: eşleşmede belirleyici değil
+  'cecco', 'barilla', 'pinar', 'sutas', 'tikvesli', 'bahcivan', 'knor', 'filiz', 'ece', 'amoy', 'orkide', 'billur', 'dardenel', 'elit', 'green',
+]);
+/** Tek başına eşleşme sayılmayacak genel kelimeler */
+const GENERIC = new Set(['peynir', 'peyniri', 'sos', 'sosu', 'yag', 'yagi', 'sirke', 'sirkesi', 'toz', 'blok', 'dilimli', 'taze', 'kuru', 'beyaz', 'siyah', 'normal', 'tam']);
+/** Sık yazım farkları: janbon/jambon, mozerella/mozzarella */
+const spell = (w: string) => w.replace(/nb/g, 'mb').replace(/zz/g, 'z').replace(/ll/g, 'l');
+const words = (s: string) => searchKey(s).split(/\s+/).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !STOP.has(w)).map(spell);
+
+/** Aynı kelime ya da Türkçe ek farkı (en çok 2 harf): şeker/şekeri, peynir/peyniri, sirke/sirkesi */
+function wordMatch(a: string, b: string) {
+  if (a === b) return true;
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  return s.length >= 4 && l.startsWith(s) && l.length - s.length <= 2;
+}
+
+/**
+ * Tedarikçi ürün adına en çok benzeyen hammaddeyi önerir (kelime/önek eşleşmesi).
+ * Örn. "Toz Şekeri" → "Toz Şeker", "Nutella (750gr)" → "Nutella 750 gr". Eşleşme yoksa undefined.
+ */
+export function suggestIngredient(list: Ingredient[], name: string): Ingredient | undefined {
+  const t = words(name);
+  if (!t.length) return undefined;
+  const hasSpecific = t.some((x) => !GENERIC.has(x));
+  let best: { i: Ingredient; score: number; extra: number } | undefined;
+  for (const i of list) {
+    const w = words(i.name);
+    if (!w.length) continue;
+    const hits = t.filter((x) => w.some((y) => wordMatch(x, y)));
+    // genel kelimeler tek başına yetmez (ürün adı tamamen genel kelimelerden oluşmuyorsa)
+    if (!hits.length || (hasSpecific && !hits.some((h) => !GENERIC.has(h)))) continue;
+    // eşleşen kelime sayısı yüksek, eşleşmeyen fazlalık kelime az olan kazanır
+    const score = hits.length / Math.max(t.length, 1) + hits.length / w.length;
+    const extra = w.length - hits.length;
+    if (!best || score > best.score || (score === best.score && extra < best.extra)) best = { i, score, extra };
+  }
+  return best && best.score >= 0.9 ? best.i : undefined;
 }
