@@ -217,3 +217,4 @@ Gereksinim: yeterli satış ve stok geçmişi.
 - [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
+- [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma

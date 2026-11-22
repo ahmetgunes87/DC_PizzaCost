@@ -4,7 +4,7 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import {
-  AlertTriangle, ArrowRight, Box, ChefHat, CircleDollarSign, ClipboardList, Gauge, PackagePlus, PackageX, Percent, ShoppingCart,
+  AlertTriangle, ArrowRight, Box, ChefHat, CircleDollarSign, ClipboardList, Download, FileSpreadsheet, Gauge, PackagePlus, PackageX, Percent, ShoppingCart,
   Sparkles, TrendingDown, TrendingUp, Wallet, Wand2,
 } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -13,7 +13,8 @@ import { affectedProducts, avg, menuRows, roundUp, type MenuRow } from '../lib/c
 import { consumptionOf, fmtStock } from '../lib/stock';
 import { api } from '../lib/api';
 import { fmtDate, money, pct, today } from '../lib/format';
-import { Badge, Card, EmptyState, FoodCostBadge, PageHeader, Tabs, tableCls } from '../components/ui';
+import { Badge, Button, Card, EmptyState, FoodCostBadge, PageHeader, Tabs, tableCls, useToast } from '../components/ui';
+import { exportSheetsXlsx, type SheetSpec } from '../lib/excel';
 import { C, TooltipBox, axisProps } from '../components/charts';
 import type { SalesOrder, StockRow } from '../types';
 
@@ -111,7 +112,7 @@ export default function Dashboard() {
   }, [rows, sales]);
 
   // ------------------------------------------------------------ maliyet sürücüleri
-  const drivers = useMemo(() => {
+  const driversAll = useMemo(() => {
     const acc = new Map<string, { cost: number; products: Set<string> }>();
     let total = 0;
     for (const r of rows) {
@@ -127,11 +128,12 @@ export default function Dashboard() {
     }
     return [...acc.entries()]
       .map(([id, x]) => ({ id, name: engine.ingredient(id)?.name ?? '?', cost: x.cost, share: total ? (x.cost / total) * 100 : 0, products: x.products.size }))
-      .sort((a, b) => b.cost - a.cost).slice(0, 10);
+      .sort((a, b) => b.cost - a.cost);
   }, [rows, engine, sales, hasSales]);
+  const drivers = driversAll.slice(0, 10);
 
   // ------------------------------------------------------------ fiyat fırsatları
-  const opportunities = useMemo(() => {
+  const oppAll = useMemo(() => {
     const days = Number(period);
     return rows
       .filter((r) => r.a.price && (r.a.status === 'warn' || r.a.status === 'bad' || r.a.status === 'loss'))
@@ -142,10 +144,10 @@ export default function Dashboard() {
         return { r, target, gap, monthly: hasSales ? (gap * q * 30) / days : null };
       })
       .filter((x) => x.gap > 0)
-      .sort((a, b) => (hasSales ? (b.monthly ?? 0) - (a.monthly ?? 0) : b.gap - a.gap))
-      .slice(0, 8);
+      .sort((a, b) => (hasSales ? (b.monthly ?? 0) - (a.monthly ?? 0) : b.gap - a.gap));
   }, [rows, s.roundTo, sales, hasSales, period]);
-  const oppTotal = opportunities.reduce((a, x) => a + (x.monthly ?? 0), 0);
+  const opportunities = oppAll.slice(0, 8);
+  const oppTotal = oppAll.reduce((a, x) => a + (x.monthly ?? 0), 0);
 
   // ------------------------------------------------------------ stok
   const stockAlerts = useMemo(() => {
@@ -166,15 +168,15 @@ export default function Dashboard() {
   }, [stock, engine, data.ingredients]);
 
   // ------------------------------------------------------------ fiyat değişiklikleri
-  const priceChanges = useMemo(() => data.ingredients
+  const priceChangesAll = useMemo(() => data.ingredients
     .filter((i) => i.priceHistory.length > 1)
     .map((i) => {
       const h = [...i.priceHistory].sort((a, b) => a.date.localeCompare(b.date));
       const a = h[h.length - 2].price, b = h[h.length - 1].price;
       return { ing: i, from: a, to: b, pct: a ? ((b - a) / a) * 100 : 0, date: h[h.length - 1].date, affected: affectedProducts(data, new Set([i.id])).size };
     })
-    .sort((x, y) => y.date.localeCompare(x.date) || Math.abs(y.pct) - Math.abs(x.pct))
-    .slice(0, 6), [data]);
+    .sort((x, y) => y.date.localeCompare(x.date) || Math.abs(y.pct) - Math.abs(x.pct)), [data]);
+  const priceChanges = priceChangesAll.slice(0, 6);
 
   // ------------------------------------------------------------ dikkat listesi
   const loss = rows.filter((r) => r.a.status === 'loss');
@@ -192,9 +194,80 @@ export default function Dashboard() {
     { n: errors, label: 'veri hatası (Excel aktarımı)', to: '/veri-kontrol', tone: 'slate' as const, icon: <AlertTriangle className="h-4 w-4" /> },
   ].filter((a) => a.n > 0);
 
-  const bestSellers = [...sales.byProduct.entries()].sort((a, b) => b[1].qty - a[1].qty).slice(0, 8);
-  const topProfit = [...priced].sort((a, b) => (b.a.profit ?? 0) - (a.a.profit ?? 0)).slice(0, 6);
+  const bestSellersAll = [...sales.byProduct.entries()].sort((a, b) => b[1].qty - a[1].qty);
+  const bestSellers = bestSellersAll.slice(0, 8);
+  const topProfitAll = [...priced].sort((a, b) => (b.a.profit ?? 0) - (a.a.profit ?? 0));
+  const topProfit = topProfitAll.slice(0, 6);
   const fcGap = sales.fc !== null && theoretical !== null ? sales.fc - theoretical : null;
+
+  // ------------------------------------------------------------ Excel'e aktarma (bölüm bazında, tam liste)
+  const toast = useToast();
+  const n2 = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? null : Math.round(v * 100) / 100);
+  const periodLabel = `${fmtDate(daysAgo(Number(period) - 1))} – ${fmtDate(today())}`;
+  const menuName = data.menus.find((m) => m.id === menuId)?.name ?? '';
+  const ingUnit = (id: string) => engine.ingredient(id)?.unit ?? '';
+  const sections: Record<string, () => SheetSpec> = {
+    ozet: () => ({ name: 'Özet', rows: [
+      { Gösterge: 'İşletme', Değer: s.businessName }, { Gösterge: 'Menü', Değer: menuName }, { Gösterge: 'Dönem', Değer: periodLabel },
+      { Gösterge: 'Ciro (₺)', Değer: hasSales ? n2(sales.revenue) : null }, { Gösterge: 'Maliyet (₺)', Değer: hasSales ? n2(sales.cost) : null },
+      { Gösterge: 'Brüt kâr (₺)', Değer: hasSales ? n2(sales.profit) : null }, { Gösterge: 'Satış girişi', Değer: sales.count },
+      { Gösterge: 'Satılan porsiyon', Değer: sales.qty }, { Gösterge: 'Gerçekleşen food cost %', Değer: n2(sales.fc) },
+      { Gösterge: 'Teorik food cost %', Değer: n2(theoretical) }, { Gösterge: 'Ortalama kâr oranı %', Değer: n2(avgFc === null ? null : 100 - avgFc) },
+      { Gösterge: 'Menü sağlığı (hedefteki ürün %)', Değer: n2(health) }, { Gösterge: 'Menüdeki ürün', Değer: rows.length },
+      { Gösterge: 'Stok değeri (₺)', Değer: n2(stockAlerts.value) }, { Gösterge: 'Kritik stok kalemi', Değer: stockAlerts.list.length },
+      { Gösterge: 'Hedef food cost %', Değer: s.targetFoodCostPct }, { Gösterge: 'Uyarı eşiği %', Değer: s.warningFoodCostPct },
+    ] }),
+    trend: () => ({ name: 'Ciro ve maliyet', rows: sales.trend.map((d) => ({
+      Tarih: fmtDate(d.date), 'Ciro (₺)': d.revenue, 'Maliyet (₺)': d.cost, 'Brüt kâr (₺)': d.profit, 'Food cost %': d.revenue ? n2((d.cost / d.revenue) * 100) : null,
+    })) }),
+    dikkat: () => ({ name: 'Dikkat gerekenler', rows: [
+      ...loss.map((r) => ({ Tür: 'Zararına satılıyor', Kayıt: r.product?.name, Kategori: r.categoryName, Detay: `Maliyet ${n2(r.a.cost)} ₺, fiyat ${r.a.price} ₺` })),
+      ...bad.map((r) => ({ Tür: `Food cost %${s.warningFoodCostPct} üstü`, Kayıt: r.product?.name, Kategori: r.categoryName, Detay: `FC %${n2(r.a.foodCostPct)}, hedef fiyat ${roundUp(r.a.targetPrice, s.roundTo)} ₺` })),
+      ...stockAlerts.list.map((x) => ({ Tür: x.kind === 'neg' ? 'Eksi stok' : 'Minimum stok altında', Kayıt: x.name, Kategori: engine.ingredient(x.id)?.group, Detay: `Mevcut ${fmtStock(x.qty, x.unit)}${x.min !== null ? `, min ${fmtStock(x.min, x.unit)}` : ''}` })),
+      ...noPrice.map((r) => ({ Tür: 'Satış fiyatı yok', Kayıt: r.product?.name, Kategori: r.categoryName, Detay: `Maliyet ${n2(r.a.cost)} ₺, tavsiye ${n2(r.a.recommended)} ₺` })),
+      ...noRecipe.map((r) => ({ Tür: 'Reçete boş', Kayıt: r.product?.name, Kategori: r.categoryName, Detay: '' })),
+      ...data.importIssues.filter((i) => i.level === 'error').map((i) => ({ Tür: 'Veri hatası', Kayıt: i.item, Kategori: i.area, Detay: i.message })),
+    ] }),
+    kategori: () => ({ name: 'Kategori performansı', rows: byCat.map((c) => ({
+      Kategori: c.name, Ürün: c.n, Hedefte: c.good, Sınırda: c.warn, 'Yüksek / zarar': c.bad, Fiyatsız: c.none,
+      'Ort. maliyet (₺)': n2(c.avgCost), 'Ort. fiyat (₺)': n2(c.avgPrice), 'Ort. food cost %': n2(c.fc), 'Ort. porsiyon kârı (₺)': n2(c.profit),
+      [`Satış adedi (${period} gün)`]: hasSales ? c.sold : null, 'Ciro (₺)': hasSales ? n2(c.rev) : null, 'Ciro payı %': hasSales && sales.revenue ? n2((c.rev / sales.revenue) * 100) : null,
+    })) }),
+    maliyet: () => ({ name: 'Maliyet kalemleri', rows: driversAll.map((d, k) => ({
+      Sıra: k + 1, Hammadde: d.name, 'Maliyet payı %': n2(d.share), [hasSales ? `Tutar (₺, ${period} gün)` : 'Tutar (₺, menü toplamı)']: n2(d.cost), 'Kullanan ürün': d.products,
+    })) }),
+    firsat: () => ({ name: 'Fiyat fırsatları', rows: oppAll.map(({ r, target, gap, monthly }) => ({
+      Ürün: r.product?.name, Kategori: r.categoryName, 'Maliyet (₺)': n2(r.a.cost), 'Fiyat (₺)': r.a.price, 'Food cost %': n2(r.a.foodCostPct),
+      'Hedef fiyat (₺)': target, 'Porsiyon başı fark (₺)': n2(gap), [`Satış adedi (${period} gün)`]: hasSales ? sales.byProduct.get(r.item.productId)?.qty ?? 0 : null,
+      'Aylık etki (₺)': n2(monthly),
+    })) }),
+    satanlar: () => ({ name: 'En çok satanlar', rows: bestSellersAll.map(([, x], k) => ({
+      Sıra: k + 1, Ürün: x.name, Adet: x.qty, 'Ciro (₺)': n2(x.revenue), 'Maliyet (₺)': n2(x.cost), 'Brüt kâr (₺)': n2(x.revenue - x.cost), 'Food cost %': x.revenue ? n2((x.cost / x.revenue) * 100) : null,
+    })) }),
+    karlilar: () => ({ name: 'Porsiyon kârı', rows: topProfitAll.map((r, k) => ({
+      Sıra: k + 1, Ürün: r.product?.name, Kategori: r.categoryName, 'Maliyet (₺)': n2(r.a.cost), 'Fiyat (₺)': r.a.price, 'Food cost %': n2(r.a.foodCostPct), 'Porsiyon kârı (₺)': n2(r.a.profit),
+    })) }),
+    satislar: () => ({ name: 'Satış girişleri', rows: (orders ?? []).flatMap((o) => o.items.map((i) => ({
+      Tarih: fmtDate(o.date), Not: o.note, Ürün: i.productName, Adet: i.qty, 'Birim fiyat (₺)': i.unitPrice, 'Tutar (₺)': n2((i.unitPrice ?? 0) * i.qty),
+      'Birim maliyet (₺)': n2(i.unitCost), 'Maliyet (₺)': n2((i.unitCost ?? 0) * i.qty),
+    }))) }),
+    fiyat: () => ({ name: 'Fiyat değişiklikleri', rows: priceChangesAll.map((c) => ({
+      Hammadde: c.ing.name, Grup: c.ing.group, Tarih: fmtDate(c.date), 'Eski paket fiyatı (₺)': c.from, 'Yeni paket fiyatı (₺)': c.to, 'Değişim %': n2(c.pct), 'Etkilenen ürün': c.affected,
+    })) }),
+    stok: () => ({ name: 'Kritik stok', rows: stockAlerts.list.map((x) => ({
+      Hammadde: x.name, Durum: x.kind === 'neg' ? 'Eksi' : 'Minimum altı', Mevcut: n2(x.qty), Birim: ingUnit(x.id), 'Min. stok': n2(x.min), 'Okunur': fmtStock(x.qty, x.unit),
+    })) }),
+  };
+  const exportOne = (key: keyof typeof sections) => {
+    const sh = sections[key]();
+    exportSheetsXlsx(`Genel Bakış - ${sh.name}`, [sh]);
+    toast(`"${sh.name}" Excel'e aktarıldı (${sh.rows.length} satır)`);
+  };
+  const exportAll = () => {
+    exportSheetsXlsx(`Genel Bakış ${period} gün`, Object.values(sections).map((f) => f()));
+    toast(`Tüm bölümler Excel'e aktarıldı (${Object.keys(sections).length} sayfa)`);
+  };
+  const X = ({ k }: { k: keyof typeof sections }) => <ExportButton onClick={() => exportOne(k)} />;
 
   return (
     <div>
@@ -204,6 +277,7 @@ export default function Dashboard() {
         actions={<>
           {data.menus.length > 1 && <Tabs value={menuId} onChange={setMenuId} items={data.menus.map((m) => ({ value: m.id, label: m.name }))} />}
           <Tabs value={period} onChange={setPeriod} items={[{ value: '7', label: '7 gün' }, { value: '30', label: '30 gün' }, { value: '90', label: '90 gün' }]} />
+          <Button icon={<FileSpreadsheet className="h-4 w-4" />} onClick={exportAll} disabled={orders === null}>Tümünü Excel'e aktar</Button>
         </>}
       />
 
@@ -238,7 +312,7 @@ export default function Dashboard() {
       {/* ---- trend + dikkat */}
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2" title={`Ciro ve maliyet — son ${period} gün`}
-          actions={hasSales ? <Legend items={[{ c: C.s1, l: 'Ciro' }, { c: C.s2, l: 'Maliyet' }]} /> : undefined}>
+          actions={<>{hasSales && <Legend items={[{ c: C.s1, l: 'Ciro' }, { c: C.s2, l: 'Maliyet' }]} />}<X k="trend" /></>}>
           {orders === null ? <p className="py-16 text-center text-sm text-slate-500">Yükleniyor…</p> : hasSales ? (
             <div className="h-[260px]">
               <ResponsiveContainer>
@@ -266,7 +340,7 @@ export default function Dashboard() {
           )}
         </Card>
 
-        <Card title={<span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" /> Dikkat gerekenler</span>} padded={false}>
+        <Card title={<span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" /> Dikkat gerekenler</span>} padded={false} actions={<X k="dikkat" />}>
           {alerts.length ? (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {alerts.map((a) => (
@@ -286,7 +360,7 @@ export default function Dashboard() {
 
       {/* ---- kategori performansı */}
       <Card className="mt-4" padded={false} title="Kategori performansı"
-        actions={<Legend items={[{ c: STATUS_COLORS.good, l: 'Hedefte' }, { c: STATUS_COLORS.warn, l: 'Sınırda' }, { c: STATUS_COLORS.bad, l: 'Yüksek / zarar' }, { c: STATUS_COLORS.none, l: 'Fiyatsız' }]} />}>
+        actions={<><Legend items={[{ c: STATUS_COLORS.good, l: 'Hedefte' }, { c: STATUS_COLORS.warn, l: 'Sınırda' }, { c: STATUS_COLORS.bad, l: 'Yüksek / zarar' }, { c: STATUS_COLORS.none, l: 'Fiyatsız' }]} /><X k="kategori" /></>}>
         <div className="overflow-x-auto">
           <table className={clsx(tableCls, 'min-w-[900px]')}>
             <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -315,7 +389,7 @@ export default function Dashboard() {
 
       {/* ---- maliyet sürücüleri + fiyat fırsatları */}
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <Card title="Maliyetin en büyük kalemleri" actions={<span className="text-xs text-slate-500">{hasSales ? 'Satış adetlerine göre ağırlıklı' : 'Menüdeki her üründen 1 porsiyon'}</span>}>
+        <Card title="Maliyetin en büyük kalemleri" actions={<><span className="text-xs text-slate-500">{hasSales ? 'Satış adetlerine göre ağırlıklı' : 'Menüdeki her üründen 1 porsiyon'}</span><X k="maliyet" /></>}>
           {drivers.length ? (
             <div style={{ height: drivers.length * 30 + 30 }}>
               <ResponsiveContainer>
@@ -338,7 +412,7 @@ export default function Dashboard() {
         </Card>
 
         <Card title="Fiyat fırsatları" padded={false}
-          actions={hasSales && oppTotal > 0 ? <Badge tone="green">Aylık +{money(oppTotal, s.currency, 0)} potansiyel</Badge> : undefined}>
+          actions={<>{hasSales && oppTotal > 0 && <Badge tone="green">Aylık +{money(oppTotal, s.currency, 0)} potansiyel</Badge>}<X k="firsat" /></>}>
           {opportunities.length ? (
             <div className="overflow-x-auto">
             <table className={tableCls}>
@@ -366,7 +440,7 @@ export default function Dashboard() {
 
       {/* ---- satanlar / kârlılar / satış girişleri */}
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card title={`En çok satanlar (${period} gün)`} padded={false}>
+        <Card title={`En çok satanlar (${period} gün)`} padded={false} actions={<X k="satanlar" />}>
           {bestSellers.length ? (
             <table className={tableCls}><tbody>
               {bestSellers.map(([pid, x], k) => (
@@ -380,7 +454,7 @@ export default function Dashboard() {
           ) : <EmptyState title="Satış verisi yok" />}
         </Card>
 
-        <Card title="Porsiyon başı en çok kazandıranlar" padded={false}>
+        <Card title="Porsiyon başı en çok kazandıranlar" padded={false} actions={<X k="karlilar" />}>
           <table className={tableCls}><tbody>
             {topProfit.map((r) => (
               <tr key={r.item.productId}>
@@ -392,7 +466,7 @@ export default function Dashboard() {
           </tbody></table>
         </Card>
 
-        <Card title="Son satış girişleri" padded={false} actions={<Link to="/satis-girisi" className="text-xs text-brand-700 hover:underline">Tümü →</Link>}>
+        <Card title="Son satış girişleri" padded={false} actions={<><Link to="/satis-girisi" className="text-xs text-brand-700 hover:underline">Tümü →</Link><X k="satislar" /></>}>
           {orders?.length ? (
             <table className={tableCls}><tbody>
               {orders.slice(0, 6).map((o) => {
@@ -412,7 +486,7 @@ export default function Dashboard() {
 
       {/* ---- fiyat değişiklikleri / stok */}
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <Card title="Son hammadde fiyat değişiklikleri" padded={false}>
+        <Card title="Son hammadde fiyat değişiklikleri" padded={false} actions={<X k="fiyat" />}>
           {priceChanges.length ? (
             <table className={tableCls}><tbody>
               {priceChanges.map((c) => (
@@ -426,7 +500,7 @@ export default function Dashboard() {
           ) : <EmptyState title="Henüz fiyat değişikliği yok">Hammadde fiyatı güncellendiğinde burada görünür ve etkilediği ürün sayısı gösterilir.</EmptyState>}
         </Card>
 
-        <Card title="Kritik stok" padded={false} actions={<Link to="/stok" className="text-xs text-brand-700 hover:underline">Stok →</Link>}>
+        <Card title="Kritik stok" padded={false} actions={<><Link to="/stok" className="text-xs text-brand-700 hover:underline">Stok →</Link><X k="stok" /></>}>
           {stockAlerts.list.length ? (
             <table className={tableCls}><tbody>
               {stockAlerts.list.slice(0, 8).map((x) => (
@@ -490,5 +564,14 @@ function StatusBar({ c }: { c: { n: number; good: number; warn: number; bad: num
       </div>
       <span className="w-20 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-slate-500">{c.good}/{c.n} hedefte</span>
     </div>
+  );
+}
+
+function ExportButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} title="Bu bölümü Excel'e aktar"
+      className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-emerald-700 print:hidden dark:hover:bg-slate-800 dark:hover:text-emerald-400">
+      <Download className="h-3.5 w-3.5" /> Excel
+    </button>
   );
 }

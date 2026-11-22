@@ -92,8 +92,17 @@ app.use('/api', (_req, _res, next) => next(httpError(404, 'Bulunamadı')));
 
 // Derlenmiş arayüz (npm run build sonrası)
 if (existsSync(DIST)) {
-  app.use(express.static(DIST, { index: 'index.html', maxAge: '1h' }));
-  app.get('*', (_req, res) => res.sendFile(path.join(DIST, 'index.html')));
+  // index.html her zaman güncel alınsın (yeni sürüm hemen görünsün); adı hash'li dosyalar uzun süre önbellekte kalabilir
+  const noCache = (res) => res.setHeader('Cache-Control', 'no-cache');
+  app.use(express.static(DIST, {
+    index: 'index.html',
+    setHeaders: (res, file) => {
+      if (file.endsWith('.html')) noCache(res);
+      else if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      else res.setHeader('Cache-Control', 'public, max-age=3600');
+    },
+  }));
+  app.get('*', (_req, res) => { noCache(res); res.sendFile(path.join(DIST, 'index.html')); });
 }
 
 // eslint-disable-next-line no-unused-vars

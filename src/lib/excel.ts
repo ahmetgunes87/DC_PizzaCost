@@ -120,3 +120,26 @@ export function downloadPriceTemplate(data: AppData) {
   XLSX.utils.book_append_sheet(wb, sheet(data.ingredients.map((i) => ({ 'Hammadde': i.name, 'Fiyat': i.packagePrice, 'Paket': `${i.packageSize} ${i.unit}` })), [32, 12, 14]), 'Fiyat Listesi');
   XLSX.writeFile(wb, `Hammadde fiyat listesi ${today()}.xlsx`);
 }
+
+export interface SheetSpec {
+  name: string;
+  rows: Record<string, unknown>[];
+}
+
+/** Verilen sayfaları tek Excel dosyasına yazar. Boş sayfalar "Kayıt yok" satırıyla eklenir. */
+export function exportSheetsXlsx(fileBase: string, sheets: SheetSpec[]) {
+  const wb = XLSX.utils.book_new();
+  const used = new Set<string>();
+  for (const s of sheets) {
+    const rows = s.rows.length ? s.rows : [{ Bilgi: 'Kayıt yok' }];
+    const ws = XLSX.utils.json_to_sheet(rows);
+    // sütun genişliklerini içeriğe göre ayarla
+    const keys = Object.keys(rows[0]);
+    ws['!cols'] = keys.map((k) => ({ wch: Math.min(60, Math.max(k.length, ...rows.map((r) => String(r[k] ?? '').length)) + 2) }));
+    let name = s.name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
+    for (let i = 2; used.has(name); i++) name = `${s.name.slice(0, 28)} ${i}`;
+    used.add(name);
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  }
+  XLSX.writeFile(wb, `${fileBase} ${today()}.xlsx`);
+}
