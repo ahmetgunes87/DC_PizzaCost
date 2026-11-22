@@ -1,0 +1,150 @@
+export type Unit = 'g' | 'ml' | 'adet' | 'bağ' | 'cl' | 'porsiyon' | 'kg' | 'lt';
+
+export interface PricePoint {
+  date: string; // ISO yyyy-mm-dd
+  price: number; // KDV hariç paket fiyatı
+  note?: string;
+}
+
+export interface Ingredient {
+  id: string;
+  name: string;
+  group: string;
+  unit: Unit;
+  /** Bir paketteki birim miktarı (ör. 25 kg un → 25000 g) */
+  packageSize: number;
+  /** KDV hariç paket alış fiyatı */
+  packagePrice: number;
+  vatPct: number;
+  /** Fire / ek pay yüzdesi (ör. %10 → paket fiyatı ×1,10) */
+  wastePct: number;
+  supplier: string;
+  notes: string;
+  updatedAt: string;
+  priceHistory: PricePoint[];
+}
+
+export type LineType = 'ingredient' | 'sub' | 'product' | 'fixed';
+
+export interface RecipeLine {
+  id: string;
+  type: LineType;
+  refId?: string;
+  /** Satırda görünen ad (Excel'deki satır adı / not) */
+  label: string;
+  qty: number;
+  /** Kullanılabilir oran. 100 = fire yok, 90 = %10 fire (maliyet /0,9) */
+  yieldPct: number;
+  /** type=fixed için sabit tutar */
+  amount?: number;
+}
+
+export interface SubRecipe {
+  id: string;
+  name: string;
+  /** Reçeteden çıkan toplam miktar */
+  yieldQty: number;
+  yieldUnit: Unit;
+  /** Birim maliyete uygulanan ek katsayı (ör. pişirme/enerji payı ×1,35) */
+  costFactor: number;
+  lines: RecipeLine[];
+  notes: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  lines: RecipeLine[];
+  /** Reçete kaç porsiyon çıkarıyor (toplam maliyet / porsiyon) */
+  portions: number;
+  notes: string;
+  imageUrl?: string;
+  archived?: boolean;
+}
+
+export interface MenuItem {
+  productId: string;
+  price: number | null;
+  oldPrice: number | null;
+}
+
+export interface MenuCategory {
+  id: string;
+  name: string;
+  items: MenuItem[];
+}
+
+export interface Menu {
+  id: string;
+  name: string;
+  categories: MenuCategory[];
+}
+
+export interface Topping {
+  id: string;
+  name: string;
+  line: RecipeLine;
+  price: number | null;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  phone?: string;
+  notes?: string;
+}
+
+export interface SupplierItem {
+  id: string;
+  name: string;
+  ingredientId: string | null;
+  prices: Record<string, number>;
+  date: string;
+}
+
+export interface Settings {
+  recommendedMultiplier: number;
+  toppingMultiplier: number;
+  targetFoodCostPct: number;
+  warningFoodCostPct: number;
+  currency: string;
+  defaultVatPct: number;
+  salesVatPct: number;
+  /** Satış fiyatları KDV dahil mi girildi? Dahilse food cost net fiyat üzerinden hesaplanır. */
+  priceIncludesVat: boolean;
+  roundTo: number;
+  businessName: string;
+}
+
+export interface ImportIssue {
+  level: 'error' | 'warning' | 'info' | 'fixed';
+  area: string;
+  item: string;
+  message: string;
+}
+
+/** menuId -> productId -> aylık satış adedi */
+export type SalesData = Record<string, Record<string, number>>;
+
+export interface Scenario {
+  id: string;
+  name: string;
+  createdAt: string;
+  changes: { ingredientId: string; pct: number }[];
+}
+
+export interface AppData {
+  version: number;
+  meta: { source: string; importedAt: string };
+  settings: Settings;
+  ingredients: Ingredient[];
+  subRecipes: SubRecipe[];
+  products: Product[];
+  menus: Menu[];
+  toppings: Topping[];
+  suppliers: Supplier[];
+  supplierItems: SupplierItem[];
+  sales: SalesData;
+  importIssues: ImportIssue[];
+  scenarios?: Scenario[];
+}

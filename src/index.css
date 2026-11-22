@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { -webkit-font-smoothing: antialiased; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+
+@media print {
+  body { background: white !important; color: black !important; }
+  .print\:hidden { display: none !important; }
+  main { max-width: none !important; padding: 0 !important; }
+  section { box-shadow: none !important; break-inside: avoid; }
+}
+
+/* Grafik renkleri (dataviz referans paleti) */
+:root {
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-muted: #a3a29c;
+  --chart-grid: #e7e6e2;
+  --chart-text: #52514e;
+  --chart-surface: #ffffff;
+}
+.dark {
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-muted: #6d6c66;
+  --chart-grid: #2d2d2b;
+  --chart-text: #c3c2b7;
+  --chart-surface: #0f172a;
+}
+.recharts-tooltip-wrapper { outline: none; }
+td.tabular-nums, th.tabular-nums { white-space: nowrap; }

@@ -1,0 +1,84 @@
+import { useRef } from 'react';
+import { DatabaseBackup, Download, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
+import { SEED, getData, useStore } from '../store';
+import { exportAllXlsx } from '../lib/excel';
+import { today } from '../lib/format';
+import { Button, Card, Field, Input, NumInput, PageHeader, Toggle, useConfirm, useToast } from '../components/ui';
+import type { AppData } from '../types';
+
+export default function SettingsPage() {
+  const s = useStore((x) => x.settings);
+  const meta = useStore((x) => x.meta);
+  const st = useStore.getState();
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const up = st.updateSettings;
+
+  const backup = () => {
+    const blob = new Blob([JSON.stringify(getData(), null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `maliyet-yedek-${today()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  return (
+    <div className="max-w-4xl">
+      <PageHeader title="Ayarlar" subtitle="Hesaplama parametreleri, yedekleme ve veri aktarımı" />
+      <div className="space-y-4">
+        <Card title="Fiyatlandırma kuralları">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="İşletme adı"><Input value={s.businessName} onChange={(e) => up({ businessName: e.target.value })} /></Field>
+            <Field label="Tavsiye fiyat çarpanı" hint="Excel'de ×3,3 (≈ %30 food cost)"><NumInput value={s.recommendedMultiplier} digits={2} onChange={(v) => v && up({ recommendedMultiplier: v })} /></Field>
+            <Field label="Topping çarpanı" hint="Excel'de ×3"><NumInput value={s.toppingMultiplier} digits={2} onChange={(v) => v && up({ toppingMultiplier: v })} /></Field>
+            <Field label="Hedef food cost %" hint="Bu değerin altı yeşil"><NumInput value={s.targetFoodCostPct} onChange={(v) => v && up({ targetFoodCostPct: v })} /></Field>
+            <Field label="Uyarı eşiği %" hint="Bu değerin üstü kırmızı"><NumInput value={s.warningFoodCostPct} onChange={(v) => v && up({ warningFoodCostPct: v })} /></Field>
+            <Field label="Fiyat yuvarlama adımı (₺)" hint="Tavsiye ve toplu fiyatlarda yukarı yuvarlar"><NumInput value={s.roundTo} onChange={(v) => up({ roundTo: v ?? 0 })} /></Field>
+            <Field label="Varsayılan alış KDV %"><NumInput value={s.defaultVatPct} onChange={(v) => up({ defaultVatPct: v ?? 0 })} /></Field>
+            <Field label="Satış KDV %"><NumInput value={s.salesVatPct} onChange={(v) => up({ salesVatPct: v ?? 0 })} /></Field>
+            <Field label="Para birimi"><Input value={s.currency} onChange={(e) => up({ currency: e.target.value })} /></Field>
+          </div>
+          <div className="mt-4 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
+            <Toggle checked={s.priceIncludesVat} onChange={(v) => up({ priceIncludesVat: v })} label="Menü satış fiyatları KDV dahil" />
+            <p className="mt-1 text-xs text-slate-500">Açıkken food cost ve kâr, satış fiyatından %{s.salesVatPct} KDV düşülerek hesaplanır (daha gerçekçi). Excel'deki hesap KDV'yi düşmüyordu; aynı sonuçlar için kapalı bırakın.</p>
+          </div>
+        </Card>
+
+        <Card title="Yedekleme ve aktarım">
+          <p className="mb-3 text-sm text-slate-500">Veriler bu tarayıcıda saklanır. Düzenli olarak JSON yedeği alın; başka bilgisayarda "Yedeği geri yükle" ile açabilirsiniz.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" icon={<DatabaseBackup className="h-4 w-4" />} onClick={backup}>JSON yedeği indir</Button>
+            <Button icon={<Upload className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>Yedeği geri yükle</Button>
+            <Button icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => exportAllXlsx(getData())}>Tüm veriyi Excel'e aktar</Button>
+            <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              try {
+                const d = JSON.parse(await f.text()) as AppData;
+                if (!Array.isArray(d.ingredients) || !Array.isArray(d.products) || !Array.isArray(d.menus)) throw new Error('format');
+                if (await confirm(`Yedek yüklensin mi? Mevcut veriler (${st.products.length} ürün, ${st.ingredients.length} hammadde) yedekteki verilerle (${d.products.length} ürün, ${d.ingredients.length} hammadde) değiştirilecek.`)) {
+                  st.replaceAll({ ...SEED, ...d, settings: { ...SEED.settings, ...d.settings } });
+                  toast('Yedek geri yüklendi');
+                }
+              } catch { toast('Geçersiz yedek dosyası', 'err'); }
+            }} />
+          </div>
+        </Card>
+
+        <Card title="Başlangıç verisi">
+          <p className="mb-3 text-sm text-slate-500">Veriler <b>{meta.source}</b> dosyasından {meta.importedAt} tarihli fiyatlarla aktarıldı. Sıfırlarsanız yaptığınız tüm değişiklikler silinir ve Excel'deki haline dönülür.</p>
+          <div className="flex gap-2">
+            <Button icon={<Download className="h-4 w-4" />} onClick={backup}>Önce yedek al</Button>
+            <Button variant="danger" icon={<RotateCcw className="h-4 w-4" />} onClick={async () => {
+              if (await confirm('Tüm değişiklikler silinip Excel verisine dönülsün mü? Bu işlem geri alınamaz.')) { st.resetToSeed(); toast('Veriler sıfırlandı'); }
+            }}>Excel verisine sıfırla</Button>
+          </div>
+        </Card>
+      </div>
+      {dialog}
+    </div>
+  );
+}

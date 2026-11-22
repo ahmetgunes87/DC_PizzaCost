@@ -1,0 +1,140 @@
+import { useEffect, useMemo, useState } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { clsx } from 'clsx';
+import {
+  AlertTriangle, Beaker, BookOpen, Box, ChefHat, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza,
+  Search, Settings, Sun, Target, Truck, X,
+} from 'lucide-react';
+import { useStore } from '../store';
+import { trIncludes } from '../lib/format';
+import { Modal } from './ui';
+
+function useDark() {
+  const [dark, setDark] = useState(() => {
+    try {
+      const v = localStorage.getItem('cost-app-theme');
+      return v ? v === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch { return false; }
+  });
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+    try { localStorage.setItem('cost-app-theme', dark ? 'dark' : 'light'); } catch { /* yok say */ }
+  }, [dark]);
+  return [dark, setDark] as const;
+}
+
+function NavItem({ to, icon: Icon, children, end, badge }: { to: string; icon: typeof Box; children: React.ReactNode; end?: boolean; badge?: number }) {
+  return (
+    <NavLink to={to} end={end}
+      className={({ isActive }) => clsx('flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition',
+        isActive ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white')}>
+      <Icon className="h-4 w-4 shrink-0" />
+      <span className="flex-1">{children}</span>
+      {!!badge && <span className="rounded-full bg-rose-100 px-1.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950 dark:text-rose-300">{badge}</span>}
+    </NavLink>
+  );
+}
+
+function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const products = useStore((s) => s.products);
+  const ingredients = useStore((s) => s.ingredients);
+  const subs = useStore((s) => s.subRecipes);
+  const nav = useNavigate();
+  const [q, setQ] = useState('');
+  useEffect(() => { if (open) setQ(''); }, [open]);
+  const results = useMemo(() => {
+    if (!q.trim()) return [];
+    const r: { label: string; sub: string; to: string }[] = [];
+    products.forEach((p) => trIncludes(p.name, q) && r.push({ label: p.name, sub: 'Ürün', to: `/urunler/${p.id}` }));
+    subs.forEach((s) => trIncludes(s.name, q) && r.push({ label: s.name, sub: 'Ara reçete', to: `/ara-receteler/${s.id}` }));
+    ingredients.forEach((i) => trIncludes(i.name, q) && r.push({ label: i.name, sub: `Hammadde · ${i.group}`, to: `/hammaddeler?id=${i.id}` }));
+    return r.slice(0, 30);
+  }, [q, products, ingredients, subs]);
+  return (
+    <Modal open={open} onClose={onClose} title="Hızlı arama" size="md">
+      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ürün, ara reçete veya hammadde adı…"
+        onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) { nav(results[0].to); onClose(); } }}
+        className="h-11 w-full rounded-lg border-0 bg-slate-50 px-4 text-base ring-1 ring-slate-200 focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:ring-slate-700" />
+      <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+        {results.map((r) => (
+          <button key={r.to} onClick={() => { nav(r.to); onClose(); }} className="flex w-full items-center justify-between px-2 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800">
+            <span className="font-medium">{r.label}</span><span className="text-xs text-slate-500">{r.sub}</span>
+          </button>
+        ))}
+        {q && !results.length && <p className="py-6 text-center text-sm text-slate-500">Sonuç bulunamadı</p>}
+      </div>
+    </Modal>
+  );
+}
+
+export default function Layout() {
+  const [dark, setDark] = useDark();
+  const [mobile, setMobile] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const menus = useStore((s) => s.menus);
+  const business = useStore((s) => s.settings.businessName);
+  const issues = useStore((s) => s.importIssues.filter((i) => i.level === 'error').length);
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(true); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
+  const nav = (
+    <nav className="flex h-full flex-col gap-1 p-3" onClick={() => setMobile(false)}>
+      <div className="mb-3 flex items-center gap-2.5 px-2 pt-1">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white"><ChefHat className="h-5 w-5" /></div>
+        <div className="leading-tight">
+          <p className="text-sm font-bold">Maliyet Yönetimi</p>
+          <p className="text-xs text-slate-500">{business}</p>
+        </div>
+      </div>
+      <button onClick={(e) => { e.stopPropagation(); setPalette(true); }} className="mb-2 flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700">
+        <Search className="h-4 w-4" /> <span className="flex-1 text-left">Ara</span><kbd className="rounded bg-white px-1.5 text-[10px] font-semibold text-slate-400 dark:bg-slate-900">⌘K</kbd>
+      </button>
+      <NavItem to="/" icon={LayoutDashboard} end>Genel Bakış</NavItem>
+      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menüler</p>
+      {menus.map((m) => <NavItem key={m.id} to={`/menuler/${m.id}`} icon={BookOpen}>{m.name}</NavItem>)}
+      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Reçeteler</p>
+      <NavItem to="/urunler" icon={ChefHat}>Ürünler</NavItem>
+      <NavItem to="/ara-receteler" icon={Beaker}>Ara Reçeteler</NavItem>
+      <NavItem to="/toppingler" icon={Pizza}>Toppingler</NavItem>
+      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satın alma</p>
+      <NavItem to="/hammaddeler" icon={Box}>Hammaddeler</NavItem>
+      <NavItem to="/tedarikciler" icon={Truck}>Tedarikçiler</NavItem>
+      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Analiz</p>
+      <NavItem to="/simulasyon" icon={FlaskConical}>Fiyat Simülasyonu</NavItem>
+      <NavItem to="/menu-muhendisligi" icon={Target}>Menü Mühendisliği</NavItem>
+      <NavItem to="/veri-kontrol" icon={AlertTriangle} badge={issues}>Veri Kontrolü</NavItem>
+      <div className="mt-auto flex items-center gap-1 pt-3">
+        <div className="flex-1"><NavItem to="/ayarlar" icon={Settings}>Ayarlar</NavItem></div>
+        <button onClick={(e) => { e.stopPropagation(); setDark(!dark); }} title="Tema" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+          {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+      </div>
+    </nav>
+  );
+
+  return (
+    <div className="flex min-h-screen">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 overflow-y-auto border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:block print:hidden">{nav}</aside>
+      {mobile && (
+        <div className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden" onClick={() => setMobile(false)}>
+          <aside className="h-full w-64 overflow-y-auto bg-white dark:bg-slate-900" onClick={(e) => e.stopPropagation()}>{nav}</aside>
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-slate-200 bg-white/90 px-4 py-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90 lg:hidden print:hidden">
+          <button onClick={() => setMobile(true)} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">{mobile ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}</button>
+          <span className="font-semibold">Maliyet Yönetimi</span>
+          <button onClick={() => setPalette(true)} className="ml-auto rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"><Search className="h-5 w-5" /></button>
+        </header>
+        <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8"><Outlet /></main>
+      </div>
+      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+    </div>
+  );
+}
