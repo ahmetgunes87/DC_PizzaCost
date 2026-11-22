@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, FlaskConical, Plus, Save, Trash2 } from 'lucide-react';
 import { useEngine, useStore } from '../store';
+import { useCan } from '../lib/auth';
 import { CostEngine, affectedProducts, analyze, avg, menuRows, roundUp } from '../lib/calc';
 import { fmtDate, money, pct } from '../lib/format';
 import {
@@ -11,6 +12,9 @@ import {
 type Change = { key: string; kind: 'ingredient' | 'group' | 'all'; ref: string; pct: number };
 
 export default function SimulationPage() {
+  const canSettings = useCan('settings');
+  const canIngredients = useCan('ingredients');
+  const canMenus = useCan('menus');
   const data = useStore();
   const engine = useEngine();
   const st = useStore.getState();
@@ -79,11 +83,11 @@ export default function SimulationPage() {
             </div>
             <p className="mt-3 text-xs text-slate-500">{perIng.size} hammadde etkileniyor · {affected.size} ürünün maliyeti değişiyor. Negatif yüzde indirim anlamına gelir.</p>
             <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-              <Button size="sm" icon={<Save className="h-3.5 w-3.5" />} disabled={!perIng.size} onClick={() => {
+              <Button size="sm" icon={<Save className="h-3.5 w-3.5" />} disabled={!perIng.size || !canSettings} title={!canSettings ? 'Ayar yetkisi gerekiyor' : undefined} onClick={() => {
                 const name = prompt('Senaryo adı', `Senaryo ${fmtDate(new Date().toISOString().slice(0, 10))}`);
                 if (name) { st.saveScenario({ name, changes: ingChanges }); toast('Senaryo eklendi — kalıcı olması için Kaydet ile onaylayın'); }
               }}>Kaydet</Button>
-              <Button size="sm" variant="danger" icon={<Check className="h-3.5 w-3.5" />} disabled={!perIng.size} onClick={async () => {
+              <Button size="sm" variant="danger" icon={<Check className="h-3.5 w-3.5" />} disabled={!perIng.size || !canIngredients} title={!canIngredients ? 'Hammadde yetkisi gerekiyor' : undefined} onClick={async () => {
                 if (await confirm(`${perIng.size} hammaddenin fiyatı güncellensin mi? Fiyat geçmişine eklenir; kalıcı olması için ardından Kaydet ile onaylamanız gerekir.`)) {
                   st.applyScenario(ingChanges, 'Simülasyondan uygulandı'); toast('Hammadde fiyatları güncellendi — kalıcı olması için Kaydet ile onaylayın'); setChanges([]);
                 }
@@ -98,7 +102,7 @@ export default function SimulationPage() {
                     <td><p className="font-medium">{sc.name}</p><p className="text-xs text-slate-500">{fmtDate(sc.createdAt)} · {sc.changes.length} hammadde</p></td>
                     <td className="text-right">
                       <Button size="sm" variant="ghost" onClick={() => setChanges(sc.changes.map((c, k) => ({ key: sc.id + k, kind: 'ingredient', ref: c.ingredientId, pct: Math.round(c.pct * 100) / 100 })))}>Yükle</Button>
-                      <IconButton title="Sil" onClick={() => st.deleteScenario(sc.id)}><Trash2 className="h-3.5 w-3.5" /></IconButton>
+                      <IconButton title="Sil" disabled={!canSettings} onClick={() => st.deleteScenario(sc.id)}><Trash2 className="h-3.5 w-3.5" /></IconButton>
                     </td>
                   </tr>
                 ))}
@@ -117,7 +121,7 @@ export default function SimulationPage() {
           <Card padded={false} title={<span className="flex items-center gap-2"><FlaskConical className="h-4 w-4" /> Etki analizi</span>} actions={<>
             <Select value={menuId} onChange={(e) => setMenuId(e.target.value)} className="h-8 w-36 text-xs">{data.menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
             <Toggle checked={onlyAffected} onChange={setOnlyAffected} label="Sadece etkilenenler" />
-            <Button size="sm" variant="primary" disabled={!shown.some((x) => x.keepPrice && x.keepPrice !== x.r.item.price)} onClick={async () => {
+            <Button size="sm" variant="primary" disabled={!canMenus || !shown.some((x) => x.keepPrice && x.keepPrice !== x.r.item.price)} title={!canMenus ? 'Menü fiyatı yetkisi gerekiyor' : undefined} onClick={async () => {
               const list = shown.filter((x) => x.keepPrice && x.r.item.price && x.keepPrice > x.r.item.price);
               if (await confirm(`${list.length} ürünün fiyatı mevcut food cost oranını koruyacak şekilde artırılsın mı?`)) {
                 st.bulkSetPrices(menuId, list.map((x) => ({ productId: x.r.item.productId, price: x.keepPrice!, keepOld: true })));

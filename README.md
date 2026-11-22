@@ -49,7 +49,18 @@ Uçtan uca veritabanı testi (yalnızca test veritabanında çalıştırın, şe
 `Ingredients`, `IngredientPrices` (fiyat geçmişi), `SubRecipes`, `Products`, `RecipeLines` (ürün, ara reçete ve
 topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppliers`, `SupplierItems`,
 `SupplierPrices`, `Sales`, `Scenarios`, `ImportIssues`, `Settings`, `SalesOrders`, `SalesOrderItems`,
-`StockMovements` (stok hareketleri).
+`StockMovements` (stok hareketleri), `Users`, `Sessions`, `AuditLog` (değişiklik geçmişi), `EntityVersions`
+(eşzamanlı düzenleme kontrolü).
+
+## Kullanıcılar ve yetkiler
+
+- İlk açılışta **İlk kurulum** ekranı gelir; gereken kod sunucuda `logs/ilk-kurulum-kodu.txt` dosyasındadır.
+- Roller: Yönetici, Şef, Satın alma, Kasa / Servis, İzleyici (ayrıntı: [deploy/README.md](deploy/README.md)).
+  Yetkiler hem arayüzde (yetkisiz alanlar salt okunur) hem API'de uygulanır.
+- Her kayıt değişikliği kim/ne zaman/eski → yeni değer olarak **Değişiklik Geçmişi**'ne yazılır;
+  ürün, ara reçete ve hammadde sayfalarında o kaydın geçmişi görünür.
+- İki kişi aynı kaydı değiştirirse ikinci kaydeden uyarılır (güncel hali yükle veya üzerine yaz).
+- API testi (yalnızca adında e2e/test geçen veritabanında): `DB_INTEGRATION=1 DB_DATABASE=CostAppE2E npx vitest run server/api.integration.test.ts`
 
 ## Satış girişi ve stok
 

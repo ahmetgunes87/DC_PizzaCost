@@ -29,17 +29,17 @@ Yeni özelliklerden bağımsız, fırsat buldukça kapatılacak işler.
 
 ---
 
-## 1. Kullanıcı girişi ve yetkiler — **Öncelik: Kritik** · Efor: L
+## 1. Kullanıcı girişi ve yetkiler — **Öncelik: Kritik** · Efor: L · ✅ Tamamlandı
 
 Uygulamayı birden fazla kişiye açmadan önce şart.
 
-- [ ] Kullanıcı tablosu, güvenli parola saklama (bcrypt), giriş/çıkış ekranı, oturum (cookie)
-- [ ] Roller: **Yönetici** (her şey), **Şef** (reçete, ara reçete), **Satın alma** (hammadde fiyatı, mal girişi, sayım, tedarikçi), **Kasa / Servis** (yalnızca satış girişi), **İzleyici** (salt okuma)
-- [ ] Yetkilerin hem API'de hem arayüzde uygulanması (yetkisiz düğmeler gizli veya pasif)
-- [ ] Değişiklik kaydı (audit log): kim, ne zaman, hangi kaydı, eski değer → yeni değer
-- [ ] "Değişiklik geçmişi" ekranı (ürün ve hammadde bazında filtre)
-- [ ] Kullanıcı yönetimi ekranı (ekle, rol ver, pasif yap, parola sıfırla)
-- [ ] Aynı kaydı iki kişi aynı anda düzenlerse uyarı (sürüm kontrolü)
+- [x] Kullanıcı tablosu, güvenli parola saklama (scrypt), giriş/çıkış ekranı, oturum (cookie)
+- [x] Roller: **Yönetici** (her şey), **Şef** (reçete, ara reçete), **Satın alma** (hammadde fiyatı, mal girişi, sayım, tedarikçi), **Kasa / Servis** (yalnızca satış girişi), **İzleyici** (salt okuma)
+- [x] Yetkilerin hem API'de hem arayüzde uygulanması (yetkisiz düğmeler gizli veya pasif)
+- [x] Değişiklik kaydı (audit log): kim, ne zaman, hangi kaydı, eski değer → yeni değer
+- [x] "Değişiklik geçmişi" ekranı (ürün ve hammadde bazında filtre)
+- [x] Kullanıcı yönetimi ekranı (ekle, rol ver, pasif yap, parola sıfırla)
+- [x] Aynı kaydı iki kişi aynı anda düzenlerse uyarı (sürüm kontrolü)
 
 **Kabul:** Rolü "Kasa" olan kullanıcı fiyat değiştiremez, API de reddeder; her kayıt değişikliği audit log'da görünür.
 
@@ -212,6 +212,7 @@ Gereksinim: yeterli satış ve stok geçmişi.
 - [x] Excel cost cetvelinin web uygulamasına dönüştürülmesi (`73ffbd2`)
 - [x] MS SQL veritabanı desteği (`5826bcf`)
 - [x] Satış girişi ve stok takibi (`f722859`)
+- [x] Kullanıcı girişi, roller, değişiklik geçmişi ve eşzamanlı düzenleme uyarısı (madde 1)
 - [x] Aranabilir hammadde seçici: mal girişi (`afb58c0`), tedarikçi (`5f34da6`)
 - [x] Onaylı kaydetme (otomatik kayıt yerine) (`ea7dd8d`)
 - [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)

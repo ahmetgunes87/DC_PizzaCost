@@ -95,7 +95,7 @@ function DbStatus() {
   const [info, setInfo] = useState<string>('Kontrol ediliyor…');
   const sync = useSync();
   useEffect(() => {
-    api.health().then((h) => setInfo(`Bağlı: ${h.database} · ${h.server}`)).catch((e) => setInfo(`Bağlantı hatası: ${(e as Error).message}`));
+    api.system().then((h) => setInfo(`Bağlı: ${h.database} · ${h.server}`)).catch((e) => setInfo(`Bağlantı hatası: ${(e as Error).message}`));
   }, []);
   return (
     <div className="mb-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">

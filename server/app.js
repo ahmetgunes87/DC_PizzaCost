@@ -1,0 +1,257 @@
+import express from 'express';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { getPool } from './db.js';
+import { COLLECTIONS, httpError, loadAll, readSeed, replaceAll } from './repo.js';
+import {
+  addMovements, createOrder, deleteMovement, deleteOrder, exportStock, listMovements, listOrders, stockCount, stockSummary,
+} from './stock.js';
+import {
+  authenticate, checkRateLimit, checkSetupCode, clearFailures, createSession, createUser, destroySession, finishSetup, listUsers,
+  loadSession, recordFailure, requirePerm, revokeSessions, setPassword, setupRequired, updateUser, verifyUserPassword,
+} from './auth.js';
+import { audit, entityLabel, listAudit, rebuildVersions, versionMap, versionedDelete, versionedPut } from './audit.js';
+import { COLLECTION_PERM, ROLES, can } from './perms.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const DIST = path.join(here, '..', 'dist');
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const expectedVersion = (req) => {
+  const h = req.headers['if-match'];
+  if (h === undefined || h === '') return undefined;
+  const n = Number(String(h).replace(/"/g, ''));
+  return Number.isInteger(n) && n >= 0 ? n : undefined;
+};
+const isForce = (req) => req.headers['x-force'] === '1';
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 'loopback'); // Cloudflare Tunnel / ters vekil arkasında doğru protokol ve IP
+
+  // Ek koruma katmanı (isteğe bağlı): BASIC_AUTH_USER/BASIC_AUTH_PASSWORD tanımlıysa tüm site şifre ister.
+  if (process.env.BASIC_AUTH_USER && process.env.BASIC_AUTH_PASSWORD) {
+    const expected = Buffer.from(`${process.env.BASIC_AUTH_USER}:${process.env.BASIC_AUTH_PASSWORD}`);
+    app.use((req, res, next) => {
+      const m = /^Basic (.+)$/.exec(req.headers.authorization ?? '');
+      const given = m ? Buffer.from(Buffer.from(m[1], 'base64').toString('utf8')) : Buffer.alloc(0);
+      if (given.length === expected.length && timingSafeEqual(given, expected)) return next();
+      res.set('WWW-Authenticate', 'Basic realm="Maliyet Yonetimi", charset="UTF-8"').status(401).send('Giriş gerekli');
+    });
+  }
+
+  app.use(express.json({ limit: '25mb' }));
+  app.use((_req, res, next) => { res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'same-origin'); next(); });
+
+  // CSRF koruması: veri değiştiren API isteklerinde özel başlık zorunlu (başka siteler bu başlığı gönderemez)
+  app.use('/api', (req, _res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.headers['x-costapp'] === '1') return next();
+    next(httpError(403, 'Geçersiz istek'));
+  });
+
+  app.get('/api/health', wrap(async (_req, res) => {
+    const pool = await getPool();
+    await pool.request().query('SELECT 1 AS ok');
+    res.json({ ok: true });
+  }));
+
+  // ------------------------------------------------------------------ kimlik doğrulama
+  app.use('/api', wrap(async (req, res, next) => { req.user = await loadSession(req, res); next(); }));
+
+  app.get('/api/auth/status', (req, res) => res.json({
+    setupRequired: setupRequired(), user: req.user ?? null, roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.label])),
+  }));
+
+  app.post('/api/auth/setup', wrap(async (req, res) => {
+    checkSetupCode(req.body?.code);
+    const user = await createUser({ ...req.body, role: 'admin', mustChangePassword: false });
+    finishSetup();
+    await createSession(req, res, user.id);
+    await audit(null, { user, action: 'create', entity: 'users', entityId: user.id, entityName: user.username, changes: [{ f: 'İlk yönetici hesabı oluşturuldu' }] });
+    res.json({ user });
+  }));
+
+  app.post('/api/auth/login', wrap(async (req, res) => {
+    const key = `${String(req.body?.username ?? '').toLowerCase()}|${req.ip}`;
+    checkRateLimit(key);
+    const user = await authenticate(req.body?.username, req.body?.password);
+    if (!user) { recordFailure(key); throw httpError(401, 'Kullanıcı adı veya şifre hatalı'); }
+    clearFailures(key);
+    await createSession(req, res, user.id);
+    await audit(null, { user, action: 'login', entity: 'users', entityId: user.id, entityName: user.username });
+    res.json({ user });
+  }));
+
+  app.post('/api/auth/logout', wrap(async (req, res) => {
+    await destroySession(req, res);
+    if (req.user) await audit(null, { user: req.user, action: 'logout', entity: 'users', entityId: req.user.id, entityName: req.user.username });
+    res.json({ ok: true });
+  }));
+
+  // giriş yapılmamışsa buradan sonrası kapalı
+  app.use('/api', (req, _res, next) => (req.user ? next() : next(httpError(401, 'Oturum açmanız gerekiyor'))));
+
+  app.post('/api/auth/change-password', wrap(async (req, res) => {
+    if (!(await verifyUserPassword(req.user.id, req.body?.current))) throw httpError(400, 'Mevcut şifre hatalı');
+    if (req.body?.current === req.body?.password) throw httpError(400, 'Yeni şifre eskisiyle aynı olamaz');
+    await setPassword(req.user.id, req.body?.password, { mustChange: false });
+    await revokeSessions(req.user.id, req);
+    await audit(null, { user: req.user, action: 'password', entity: 'users', entityId: req.user.id, entityName: req.user.username, changes: [{ f: 'Kendi şifresini değiştirdi' }] });
+    res.json({ ok: true });
+  }));
+
+  // geçici şifreyle giriş yapan kullanıcı önce şifresini değiştirmeli
+  app.use('/api', (req, _res, next) => (req.user.mustChangePassword ? next(httpError(403, 'Önce şifrenizi değiştirmeniz gerekiyor')) : next()));
+
+  // sistem bilgisi (yalnızca giriş yapmış kullanıcılar)
+  app.get('/api/system', wrap(async (_req, res) => {
+    const pool = await getPool();
+    const r = await pool.request().query('SELECT @@VERSION AS v, DB_NAME() AS db');
+    res.json({ database: r.recordset[0].db, server: r.recordset[0].v.split('\n')[0] });
+  }));
+
+  // ------------------------------------------------------------------ kullanıcı yönetimi
+  app.get('/api/users', requirePerm('users'), wrap(async (_req, res) => res.json(await listUsers())));
+  app.post('/api/users', requirePerm('users'), wrap(async (req, res) => {
+    const u = await createUser({ ...req.body, mustChangePassword: true });
+    await audit(null, { user: req.user, action: 'user', entity: 'users', entityId: u.id, entityName: u.username, changes: [{ f: 'Kullanıcı oluşturuldu', to: `${u.displayName} · ${ROLES[u.role].label}` }] });
+    res.json(u);
+  }));
+  app.put('/api/users/:id', requirePerm('users'), wrap(async (req, res) => {
+    if (req.params.id === req.user.id && (req.body?.active === false || (req.body?.role && req.body.role !== req.user.role))) throw httpError(400, 'Kendi rolünüzü değiştiremez veya kendinizi pasif yapamazsınız');
+    const { before, after } = await updateUser(req.params.id, req.body ?? {});
+    const changes = [];
+    if (before.displayName !== after.displayName) changes.push({ f: 'Ad', from: before.displayName, to: after.displayName });
+    if (before.role !== after.role) changes.push({ f: 'Rol', from: ROLES[before.role].label, to: ROLES[after.role].label });
+    if (before.active !== after.active) changes.push({ f: 'Durum', from: before.active ? 'Aktif' : 'Pasif', to: after.active ? 'Aktif' : 'Pasif' });
+    if (changes.length) await audit(null, { user: req.user, action: 'user', entity: 'users', entityId: after.id, entityName: after.username, changes });
+    res.json(after);
+  }));
+  app.post('/api/users/:id/password', requirePerm('users'), wrap(async (req, res) => {
+    await setPassword(req.params.id, req.body?.password, { mustChange: true });
+    await revokeSessions(req.params.id);
+    await audit(null, { user: req.user, action: 'password', entity: 'users', entityId: req.params.id, changes: [{ f: 'Şifre sıfırlandı (geçici şifre)' }] });
+    res.json({ ok: true });
+  }));
+
+  // değişiklik geçmişi: tamamı yöneticiye; tek kaydın geçmişi herkese açık
+  app.get('/api/audit', wrap(async (req, res) => {
+    if (!can(req.user, 'users') && !(req.query.entity && req.query.entityId)) throw httpError(403, 'Bu işlem için yetkiniz yok');
+    res.json(await listAudit(req.query));
+  }));
+
+  // ------------------------------------------------------------------ veri
+  app.get('/api/data', wrap(async (_req, res) => res.json({ ...(await loadAll()), versions: await versionMap() })));
+
+  const putSingle = (key, perm) => wrap(async (req, res) => {
+    if (!can(req.user, perm)) throw httpError(403, 'Bu işlem için yetkiniz yok');
+    const version = await versionedPut({ user: req.user, collection: key, value: req.body, expected: expectedVersion(req), force: isForce(req) });
+    res.json({ ok: true, version });
+  });
+  app.put('/api/settings', putSingle('settings', 'settings'));
+  app.put('/api/sales', putSingle('sales', 'settings'));
+  app.put('/api/import-issues', putSingle('importIssues', 'settings'));
+
+  app.get('/api/backup', requirePerm('data'), wrap(async (req, res) => {
+    await audit(null, { user: req.user, action: 'export', entity: 'data', entityName: 'JSON yedeği indirildi' });
+    res.json({ ...(await loadAll()), ...(await exportStock()) });
+  }));
+  app.post('/api/import', requirePerm('data'), wrap(async (req, res) => {
+    await replaceAll(req.body);
+    await rebuildVersions(req.user.displayName);
+    await audit(null, { user: req.user, action: 'import', entity: 'data', entityName: 'Yedekten geri yüklendi', changes: [{ f: 'Ürün', to: req.body?.products?.length }, { f: 'Hammadde', to: req.body?.ingredients?.length }] });
+    res.json({ ...(await loadAll()), versions: await versionMap() });
+  }));
+  app.post('/api/reset', requirePerm('data'), wrap(async (req, res) => {
+    await replaceAll(readSeed());
+    await rebuildVersions(req.user.displayName);
+    await audit(null, { user: req.user, action: 'reset', entity: 'data', entityName: 'Excel başlangıç verisine sıfırlandı' });
+    res.json({ ...(await loadAll()), versions: await versionMap() });
+  }));
+
+  // ---- stok
+  app.get('/api/stock', wrap(async (_req, res) => res.json(await stockSummary())));
+  app.get('/api/stock/movements', wrap(async (req, res) => res.json(await listMovements(req.query))));
+  const MOVE = { purchase: 'Mal girişi', waste: 'Fire', adjust: 'Düzeltme', count: 'Sayım' };
+  app.post('/api/stock/movements', requirePerm('stock'), wrap(async (req, res) => {
+    const added = await addMovements(req.body);
+    const list = Array.isArray(req.body) ? req.body : [];
+    await audit(null, { user: req.user, action: 'create', entity: 'stock', entityName: `${MOVE[list[0]?.type] ?? 'Stok hareketi'} · ${added} kalem`,
+      changes: list.slice(0, 50).map((m) => ({ f: m.ingredientId, to: m.qty })) });
+    res.json({ added });
+  }));
+  app.post('/api/stock/count', requirePerm('stock'), wrap(async (req, res) => {
+    const added = await stockCount(req.body ?? {});
+    await audit(null, { user: req.user, action: 'create', entity: 'stock', entityName: `Sayım (${req.body?.date}) · ${added} kalemde fark` });
+    res.json({ added });
+  }));
+  app.delete('/api/stock/movements/:id', requirePerm('stock'), wrap(async (req, res) => {
+    await deleteMovement(req.params.id);
+    await audit(null, { user: req.user, action: 'delete', entity: 'stock', entityId: req.params.id, entityName: 'Stok hareketi silindi' });
+    res.json({ ok: true });
+  }));
+
+  // ---- satış girişleri
+  app.get('/api/orders', wrap(async (req, res) => res.json(await listOrders(req.query))));
+  app.post('/api/orders', requirePerm('orders'), wrap(async (req, res) => {
+    const r = await createOrder(req.body);
+    const items = req.body?.items ?? [];
+    await audit(null, { user: req.user, action: 'create', entity: 'orders', entityId: r.id,
+      entityName: `${req.body?.date} · ${items.length} ürün, ${items.reduce((a, i) => a + Number(i.qty || 0), 0)} adet`,
+      changes: items.slice(0, 60).map((i) => ({ f: i.productName, to: i.qty })) });
+    res.json(r);
+  }));
+  app.delete('/api/orders/:id', requirePerm('ordersDelete'), wrap(async (req, res) => {
+    await deleteOrder(req.params.id);
+    await audit(null, { user: req.user, action: 'delete', entity: 'orders', entityId: req.params.id, entityName: 'Satış girişi silindi (stok geri alındı)' });
+    res.json({ ok: true });
+  }));
+
+  // ---- kayıtlar (sürüm kontrollü)
+  const collPerm = (collection) => {
+    if (!COLLECTIONS.includes(collection)) throw httpError(404, `Bilinmeyen koleksiyon: ${collection}`);
+    return COLLECTION_PERM[collection];
+  };
+  app.put('/api/:collection/:id', wrap(async (req, res) => {
+    const { collection, id } = req.params;
+    if (!can(req.user, collPerm(collection))) throw httpError(403, `${entityLabel(collection)} kayıtlarını değiştirme yetkiniz yok`);
+    if (!req.body || req.body.id !== id) throw httpError(400, 'Gövdedeki id ile adres uyuşmuyor');
+    const sort = Number(req.query.sort);
+    const version = await versionedPut({ user: req.user, collection, id, value: req.body, sort: Number.isFinite(sort) ? sort : 0, expected: expectedVersion(req), force: isForce(req) });
+    res.json({ ok: true, version });
+  }));
+  app.delete('/api/:collection/:id', wrap(async (req, res) => {
+    const { collection, id } = req.params;
+    if (!can(req.user, collPerm(collection))) throw httpError(403, `${entityLabel(collection)} kayıtlarını silme yetkiniz yok`);
+    await versionedDelete({ user: req.user, collection, id, expected: expectedVersion(req), force: isForce(req) });
+    res.json({ ok: true });
+  }));
+
+  app.use('/api', (_req, _res, next) => next(httpError(404, 'Bulunamadı')));
+
+  // ------------------------------------------------------------------ arayüz
+  if (existsSync(DIST)) {
+    const noCache = (res) => res.setHeader('Cache-Control', 'no-cache');
+    app.use(express.static(DIST, {
+      index: 'index.html',
+      setHeaders: (res, file) => {
+        if (file.endsWith('.html')) noCache(res);
+        else if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        else res.setHeader('Cache-Control', 'public, max-age=3600');
+      },
+    }));
+    app.get('*', (_req, res) => { noCache(res); res.sendFile(path.join(DIST, 'index.html')); });
+  }
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    const status = err.status || 500;
+    if (status >= 500) console.error('[api]', err);
+    res.status(status).json({ error: status >= 500 ? `Sunucu hatası: ${err.message}` : err.message, ...(err.details ? { details: err.details } : {}) });
+  });
+
+  return app;
+}

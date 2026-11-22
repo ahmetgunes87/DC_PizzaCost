@@ -123,9 +123,9 @@ Panelden yönetilen tünel en kolay yöntemdir; sunucuda tek komut çalıştır�
 
 ## Adım 3 — Erişimi kısıtla: Cloudflare Access (önerilen)
 
-Uygulamada henüz kullanıcı girişi yok (TODO madde 1). Bu adım olmadan adresi bilen
-herkes uygulamaya girer. Cloudflare Access ile yalnızca izin verdiğiniz e-posta
-adresleri, e-postalarına gelen tek kullanımlık kodla girebilir (50 kullanıcıya kadar ücretsiz).
+Uygulamanın kendi kullanıcı girişi vardır (aşağıdaki "İlk giriş" bölümü). Cloudflare Access
+ek bir kapıdır: giriş ekranına bile yalnızca izin verdiğiniz e-posta adresleri, e-postalarına gelen
+tek kullanımlık kodla ulaşabilir (50 kullanıcıya kadar ücretsiz).
 
 1. https://one.dash.cloudflare.com → **Access → Applications → Add an application → Self-hosted**
 2. Application domain: `maliyet.sirketiniz.com`
@@ -134,11 +134,29 @@ adresleri, e-postalarına gelen tek kullanımlık kodla girebilir (50 kullanıc�
 4. Kimlik doğrulama: **One-time PIN** (ek kurulum gerektirmez)
 5. Kaydedin. Artık siteye girişte e-posta adresi ve gelen kod sorulur.
 
-Access kullanıyorsanız `.env` içindeki `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` satırlarını
-silebilirsiniz; ikisini birlikte kullanmak da mümkündür.
+`.env` içindeki `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` artık isteğe bağlıdır (uygulamanın kendi
+girişi var). Tanımlarsanız giriş ekranından önce tarayıcı ayrıca kullanıcı adı/şifre sorar.
 
-Access kullanmayacaksanız **mutlaka** `.env` içinde `BASIC_AUTH_USER` ve
-`BASIC_AUTH_PASSWORD` tanımlayın (tüm site kullanıcı adı/şifre ister).
+## İlk giriş ve kullanıcılar
+
+1. Veritabanında hiç kullanıcı yokken uygulama **İlk kurulum** ekranını açar ve sunucuda
+   `logs/ilk-kurulum-kodu.txt` dosyasına tek kullanımlık bir kurulum kodu yazar
+   (servis günlüğünde de dosyanın yeri yazılır).
+2. Bu dosyadaki kodu ekrana girip yönetici hesabını oluşturun. Kod kullanılınca dosya silinir.
+3. **Yönetim → Kullanıcılar** sayfasından diğer kişileri ekleyin. Her kullanıcıya bir kez gösterilen
+   geçici şifre verilir; ilk girişte kendi şifresini belirler.
+
+| Rol | Yapabildikleri |
+|-----|----------------|
+| Yönetici | Her şey: menü fiyatları, ayarlar, yedek/geri yükleme, kullanıcılar, değişiklik geçmişi |
+| Şef | Ürün ve ara reçeteler (menü fiyatı hariç) |
+| Satın alma | Hammadde fiyatları, tedarikçiler, mal girişi, sayım, fire |
+| Kasa / Servis | Yalnızca Satış Girişi (silme hariç) |
+| İzleyici | Her şeyi görür, hiçbir şeyi değiştiremez |
+
+Yönetici şifresini unutursanız başka bir yönetici sıfırlayabilir; hiç yönetici kalmadıysa
+veritabanında `DELETE FROM cost.Sessions; DELETE FROM cost.Users;` çalıştırıp servisi yeniden
+başlatın — ilk kurulum ekranı ve yeni kod gelir (diğer veriler silinmez).
 
 ---
 

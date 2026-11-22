@@ -4,6 +4,7 @@ import { ChevronDown, Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import type { Ingredient } from '../types';
 import { fmtStock } from '../lib/stock';
+import { useReadOnly } from './ui';
 
 /** Türkçe karakter ve büyük/küçük harf duyarsız arama anahtarı */
 export function searchKey(s: string) {
@@ -42,6 +43,7 @@ export function IngredientPicker({ value, onChange, ingredients, stock, placehol
   placeholder?: string; autoFocus?: boolean; className?: string;
 }) {
   const selected = ingredients.find((i) => i.id === value);
+  const readOnly = useReadOnly();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [hi, setHi] = useState(0);
@@ -82,7 +84,8 @@ export function IngredientPicker({ value, onChange, ingredients, stock, placehol
       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
       <input
         ref={inputRef}
-        autoFocus={autoFocus}
+        disabled={readOnly}
+        autoFocus={autoFocus && !readOnly}
         value={open ? query : selected?.name ?? ''}
         placeholder={open && selected ? selected.name : placeholder}
         onFocus={() => { setOpen(true); setQuery(''); }}
@@ -101,7 +104,7 @@ export function IngredientPicker({ value, onChange, ingredients, stock, placehol
         className={clsx('h-8 w-full rounded-lg border-0 bg-white pl-8 pr-8 text-sm ring-1 ring-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:ring-slate-700',
           !open && !selected && 'text-slate-400')}
       />
-      {selected && !open ? (
+      {selected && !open && !readOnly ? (
         <button type="button" tabIndex={-1} title="Temizle" onMouseDown={(e) => e.preventDefault()} onClick={() => onChange('')}
           className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"><X className="h-3.5 w-3.5" /></button>
       ) : (

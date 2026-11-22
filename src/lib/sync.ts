@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useStore, type Store } from '../store';
 import type { AppData } from '../types';
-import { api } from './api';
+import { ApiError, api, type LoadedData } from './api';
 import { money, qty as fmtQty } from './format';
 
 /**
@@ -42,14 +42,20 @@ export interface ChangeSummary {
   details: string[];
 }
 
-export type SyncStatus = 'idle' | 'saving' | 'error';
-export const useSync = create<{ status: SyncStatus; error: string | null; pending: number; lastSaved: Date | null }>(() => ({
-  status: 'idle', error: null, pending: 0, lastSaved: null,
+export type SyncStatus = 'idle' | 'saving' | 'error' | 'conflict';
+/** Başka bir kullanıcının aynı kaydı arada değiştirdiği durum */
+export interface Conflict { key: string; area: string; name: string; modifiedBy: string | null; modifiedAt: string | null }
+export const useSync = create<{ status: SyncStatus; error: string | null; pending: number; lastSaved: Date | null; conflict: Conflict | null }>(() => ({
+  status: 'idle', error: null, pending: 0, lastSaved: null, conflict: null,
 }));
 
 const pending = new Map<string, Pending>();
 /** Son yüklenen/kaydedilen hal (karşılaştırma ve değişiklik açıklaması için) */
 const baseline = new Map<string, unknown>();
+/** Sunucudaki kayıt sürümleri ("products:p1" → 3). Yazarken bilinen sürüm gönderilir; uyuşmazsa çakışma. */
+const versions = new Map<string, number>();
+/** Kullanıcının "üzerine yaz" dediği kayıtlar */
+const forceKeys = new Set<string>();
 let suppress = 0;
 let saving: Promise<boolean> | null = null;
 
@@ -100,26 +106,44 @@ export function saveAll(): Promise<boolean> {
   if (!pending.size) return Promise.resolve(true);
   const rank = (p: Pending) => (p.op === 'delete' ? 100 : 0) + ORDER.indexOf(p.coll);
   saving = (async () => {
-    useSync.setState({ status: 'saving', error: null });
+    useSync.setState({ status: 'saving', error: null, conflict: null });
     const ops = [...pending.entries()].sort((a, b) => rank(a[1]) - rank(b[1]));
+    let current: [string, Pending] | null = null;
     try {
-      for (const [key, p] of ops) {
+      for (const entry of ops) {
+        const [key, p] = entry;
+        current = entry;
         if (pending.get(key) !== p) continue; // kaydederken yeniden değişti; sonraki kayda kalsın
+        const v = versions.get(key) ?? 0; // 0: sunucuda henüz yok (yeni kayıt)
+        const force = forceKeys.has(key);
+        let res: { version?: number } | null = null;
         if (p.coll === 'settings' || p.coll === 'sales' || p.coll === 'importIssues') {
-          await api.put(p.coll === 'importIssues' ? '/api/import-issues' : `/api/${p.coll}`, p.value);
+          res = await api.put(p.coll === 'importIssues' ? '/api/import-issues' : `/api/${p.coll}`, p.value, v, force);
         } else if (p.op === 'put') {
-          await api.put(`/api/${p.coll}/${encodeURIComponent(p.id!)}?sort=${p.sort}`, p.value);
+          res = await api.put(`/api/${p.coll}/${encodeURIComponent(p.id!)}?sort=${p.sort}`, p.value, v, force);
         } else {
-          await api.del(`/api/${p.coll}/${encodeURIComponent(p.id!)}`);
+          await api.del(`/api/${p.coll}/${encodeURIComponent(p.id!)}`, v, force);
         }
-        if (p.op === 'put') baseline.set(key, p.value); else baseline.delete(key);
+        if (p.op === 'put') { baseline.set(key, p.value); if (res?.version) versions.set(key, res.version); }
+        else { baseline.delete(key); versions.delete(key); }
+        forceKeys.delete(key);
         if (pending.get(key) === p) pending.delete(key);
         publish();
       }
       useSync.setState({ status: 'idle', lastSaved: new Date() });
       return true;
     } catch (e) {
-      useSync.setState({ status: 'error', error: (e as Error).message });
+      if (e instanceof ApiError && e.status === 409 && current) {
+        const [key, p] = current;
+        const d = (e.details ?? {}) as { modifiedBy?: string; modifiedAt?: string; version?: number };
+        const val = (p.value ?? baseline.get(key)) as { name?: string } | null;
+        useSync.setState({
+          status: 'conflict', error: e.message,
+          conflict: { key, area: LABEL[p.coll], name: val?.name ?? LABEL[p.coll], modifiedBy: d.modifiedBy ?? null, modifiedAt: d.modifiedAt ?? null },
+        });
+      } else {
+        useSync.setState({ status: 'error', error: (e as Error).message });
+      }
       return false;
     } finally {
       saving = null;
@@ -128,18 +152,29 @@ export function saveAll(): Promise<boolean> {
   return saving;
 }
 
+/** Çakışmada kullanıcı "benimkini kaydet" derse: o kaydı zorla yazıp kaydetmeye devam eder */
+export function overwriteConflict() {
+  const c = useSync.getState().conflict;
+  if (c) forceKeys.add(c.key);
+  return saveAll();
+}
+
 /** Bekleyen değişiklikleri atar ve veritabanındaki güncel veriyi yükler */
 export async function discardAndReload() {
   await loadFromServer();
 }
 
 /** Store'u verilen (veritabanındaki) veriyle doldurur; bekleyen değişiklikler sıfırlanır */
-export function hydrate(d: AppData) {
+export function hydrate(d: LoadedData | AppData) {
+  const { versions: vs, ...data } = d as LoadedData;
   suppress++;
-  try { useStore.getState().hydrate(d); } finally { suppress--; }
+  try { useStore.getState().hydrate(data as AppData); } finally { suppress--; }
   pending.clear();
+  forceKeys.clear();
+  versions.clear();
+  for (const [k, v] of Object.entries(vs ?? {})) versions.set(k, v);
   setBaseline(useStore.getState());
-  useSync.setState({ status: 'idle', error: null, pending: 0 });
+  useSync.setState({ status: 'idle', error: null, pending: 0, conflict: null });
 }
 
 export async function loadFromServer() {

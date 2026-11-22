@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CartesianGrid, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts';
 import { useEngine, useStore } from '../store';
+import { useCan } from '../lib/auth';
 import { menuRows } from '../lib/calc';
 import { money, pct } from '../lib/format';
 import { Badge, Card, EmptyState, NumInput, PageHeader, Select, Stat, tableCls } from '../components/ui';
@@ -16,6 +17,7 @@ const META: Record<Cls, { label: string; color: string; tone: 'blue' | 'brand' |
 };
 
 export default function EngineeringPage() {
+  const canSettings = useCan('settings');
   const data = useStore();
   const engine = useEngine();
   const st = useStore.getState();
@@ -124,7 +126,7 @@ export default function EngineeringPage() {
                 <tr key={x.r.categoryId + x.r.item.productId}>
                   <td className="font-medium">{x.r.product?.name}</td>
                   <td className="text-slate-500">{x.r.categoryName}</td>
-                  <td><NumInput compact value={x.qty} digits={0} onChange={(v) => st.setSales(menuId, x.r.item.productId, Math.max(0, Math.round(v ?? 0)))} /></td>
+                  <td><NumInput compact disabled={!canSettings} value={x.qty} digits={0} onChange={(v) => st.setSales(menuId, x.r.item.productId, Math.max(0, Math.round(v ?? 0)))} /></td>
                   <td className="text-right tabular-nums">{hasSales ? pct(x.share) : '—'}</td>
                   <td className="text-right tabular-nums">{money(x.cm)}</td>
                   <td className="text-right tabular-nums">{money(x.profitTotal, data.settings.currency, 0)}</td>

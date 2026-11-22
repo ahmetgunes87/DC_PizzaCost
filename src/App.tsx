@@ -1,4 +1,8 @@
+import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { ReadOnly, ReadOnlyBanner } from './components/ui';
+import { useAuth, useCan } from './lib/auth';
+import { ROLES, type Perm } from './lib/perms';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import MenuPage from './pages/MenuPage';
@@ -15,26 +19,46 @@ import IssuesPage from './pages/IssuesPage';
 import SettingsPage from './pages/SettingsPage';
 import SalesEntryPage from './pages/SalesEntryPage';
 import StockPage from './pages/StockPage';
+import UsersPage from './pages/UsersPage';
+import AuditPage from './pages/AuditPage';
+
+const PERM_TEXT: Partial<Record<Perm, string>> = {
+  menus: 'menü ve topping fiyatlarını', recipes: 'reçeteleri', ingredients: 'hammaddeleri', suppliers: 'tedarikçi kayıtlarını', stock: 'stok kayıtlarını',
+};
+
+/** Sayfanın düzenleme yetkisi yoksa salt okunur açar ve üstte açıklama gösterir */
+function Guard({ perm, children }: { perm: Perm; children: ReactNode }) {
+  const allowed = useCan(perm);
+  const role = useAuth((s) => s.user?.role);
+  return (
+    <ReadOnly when={!allowed}>
+      {!allowed && <ReadOnlyBanner>Salt okunur: rolünüz ({role ? ROLES[role].label : ''}) {PERM_TEXT[perm] ?? 'bu sayfayı'} değiştirmeye yetkili değil.</ReadOnlyBanner>}
+      {children}
+    </ReadOnly>
+  );
+}
 
 export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
-        <Route path="menuler/:menuId" element={<MenuPage />} />
-        <Route path="urunler" element={<ProductsPage />} />
-        <Route path="urunler/:id" element={<ProductDetail />} />
-        <Route path="ara-receteler" element={<SubRecipesPage />} />
-        <Route path="ara-receteler/:id" element={<SubRecipeDetail />} />
-        <Route path="hammaddeler" element={<IngredientsPage />} />
-        <Route path="toppingler" element={<ToppingsPage />} />
-        <Route path="tedarikciler" element={<SuppliersPage />} />
+        <Route path="menuler/:menuId" element={<Guard perm="menus"><MenuPage /></Guard>} />
+        <Route path="urunler" element={<Guard perm="recipes"><ProductsPage /></Guard>} />
+        <Route path="urunler/:id" element={<Guard perm="recipes"><ProductDetail /></Guard>} />
+        <Route path="ara-receteler" element={<Guard perm="recipes"><SubRecipesPage /></Guard>} />
+        <Route path="ara-receteler/:id" element={<Guard perm="recipes"><SubRecipeDetail /></Guard>} />
+        <Route path="hammaddeler" element={<Guard perm="ingredients"><IngredientsPage /></Guard>} />
+        <Route path="toppingler" element={<Guard perm="menus"><ToppingsPage /></Guard>} />
+        <Route path="tedarikciler" element={<Guard perm="suppliers"><SuppliersPage /></Guard>} />
         <Route path="simulasyon" element={<SimulationPage />} />
         <Route path="menu-muhendisligi" element={<EngineeringPage />} />
         <Route path="veri-kontrol" element={<IssuesPage />} />
         <Route path="ayarlar" element={<SettingsPage />} />
         <Route path="satis-girisi" element={<SalesEntryPage />} />
-        <Route path="stok" element={<StockPage />} />
+        <Route path="stok" element={<Guard perm="stock"><StockPage /></Guard>} />
+        <Route path="kullanicilar" element={<UsersPage />} />
+        <Route path="degisiklik-gecmisi" element={<AuditPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

@@ -12,6 +12,7 @@ import {
   compare, tableCls, useConfirm, useSort, useToast,
 } from '../components/ui';
 import { C, TooltipBox, axisProps } from '../components/charts';
+import { RecordHistory } from '../components/AuditList';
 import type { Ingredient, Unit } from '../types';
 
 export const UNITS: Unit[] = ['g', 'ml', 'adet', 'bağ', 'cl', 'porsiyon'];
@@ -65,7 +66,7 @@ export default function IngredientsPage() {
         </>} />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchInput value={q} onChange={setQ} className="w-64" />
-        <Select value={group} onChange={(e) => setGroup(e.target.value)} className="w-56">
+        <Select keepEnabled value={group} onChange={(e) => setGroup(e.target.value)} className="w-56">
           <option value="">Tüm gruplar</option>
           {groups.map((g) => <option key={g} value={g}>{g} ({data.ingredients.filter((i) => i.group === g).length})</option>)}
         </Select>
@@ -207,6 +208,7 @@ function IngredientModal({ id, onClose, groups }: { id: string; onClose: () => v
           </div>
         </div>
       </div>
+      <div className="mt-5"><RecordHistory entity="ingredients" entityId={i.id} title="Kim, ne zaman değiştirdi" /></div>
       {dialog}
     </Modal>
   );

@@ -83,7 +83,7 @@ export default function StockPage() {
         <Tabs value={tab} onChange={setTab} items={[{ value: 'status', label: 'Stok durumu' }, { value: 'moves', label: 'Hareketler' }]} />
         {tab === 'status' && <>
           <SearchInput value={q} onChange={setQ} className="w-60" />
-          <Select value={group} onChange={(e) => setGroup(e.target.value)} className="w-52"><option value="">Tüm gruplar</option>{groups.map((g) => <option key={g}>{g}</option>)}</Select>
+          <Select keepEnabled value={group} onChange={(e) => setGroup(e.target.value)} className="w-52"><option value="">Tüm gruplar</option>{groups.map((g) => <option key={g}>{g}</option>)}</Select>
           <Tabs value={filter} onChange={setFilter} items={[{ value: 'tracked', label: 'Hareketi olanlar' }, { value: 'low', label: `Uyarılar (${lowCount + negCount})` }, { value: 'all', label: 'Tümü' }]} />
         </>}
       </div>
@@ -119,7 +119,7 @@ export default function StockPage() {
                       <td>
                         <div className="flex justify-end">
                           <IconButton title="Mal girişi" onClick={() => setModal({ kind: 'purchase', ingredientId: i.id })}><Plus className="h-3.5 w-3.5" /></IconButton>
-                          <IconButton title="Hareket geçmişi" onClick={() => setModal({ kind: 'history', ingredientId: i.id })}><History className="h-3.5 w-3.5" /></IconButton>
+                          <IconButton keepEnabled title="Hareket geçmişi" onClick={() => setModal({ kind: 'history', ingredientId: i.id })}><History className="h-3.5 w-3.5" /></IconButton>
                         </div>
                       </td>
                     </tr>
@@ -370,10 +370,10 @@ function MovementsTab({ onChanged }: { onChanged: () => void }) {
   const { del, dialog } = useDeleteMove(reload, onChanged);
   return (
     <Card padded={false} title="Stok hareketleri" actions={<>
-      <Input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36" />
+      <Input keepEnabled type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36" />
       <span className="text-slate-400">–</span>
-      <Input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className="h-8 w-36" />
-      <Select value={type} onChange={(e) => setType(e.target.value)} className="h-8 w-36 text-xs"><option value="">Tüm türler</option>{(Object.keys(MOVE_LABEL) as MoveType[]).map((t) => <option key={t} value={t}>{MOVE_LABEL[t]}</option>)}</Select>
+      <Input keepEnabled type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className="h-8 w-36" />
+      <Select keepEnabled value={type} onChange={(e) => setType(e.target.value)} className="h-8 w-36 text-xs"><option value="">Tüm türler</option>{(Object.keys(MOVE_LABEL) as MoveType[]).map((t) => <option key={t} value={t}>{MOVE_LABEL[t]}</option>)}</Select>
     </>}>
       {moves === null ? <p className="p-6 text-center text-sm text-slate-500">Yükleniyor…</p> : moves.length ? (
         <div className="max-h-[calc(100vh-330px)] overflow-auto"><MovementList moves={moves} onDelete={del} /></div>

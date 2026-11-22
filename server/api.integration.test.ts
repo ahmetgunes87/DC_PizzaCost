@@ -1,0 +1,214 @@
+// @ts-nocheck — sunucunun JS modüllerini dinamik içe aktarır
+/**
+ * Kullanıcı girişi, yetkiler, sürüm kontrolü ve değişiklik kaydı — gerçek SQL Server'a karşı uçtan uca API testi.
+ * Çalıştırmak için:  DB_INTEGRATION=1 DB_DATABASE=CostAppE2E npx vitest run server/api.integration.test.ts
+ * DİKKAT: Hedef veritabanındaki kullanıcıları ve veriyi siler; yalnızca test veritabanında çalıştırın.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import seed from '../src/data/seed.json';
+
+vi.setConfig({ testTimeout: 60000, hookTimeout: 180000 });
+
+const run = process.env.DB_INTEGRATION === '1' && /e2e|test/i.test(process.env.DB_DATABASE ?? '');
+
+type Res = { status: number; body: any; cookie?: string };
+let base = '';
+let server: http.Server;
+
+function call(method: string, path: string, body?: unknown, opt: { cookie?: string; headers?: Record<string, string>; noCsrf?: boolean } = {}): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const data = body !== undefined ? JSON.stringify(body) : undefined;
+    const req = http.request(base + path, {
+      method,
+      headers: {
+        ...(data ? { 'Content-Type': 'application/json' } : {}),
+        ...(opt.noCsrf ? {} : { 'X-CostApp': '1' }),
+        ...(opt.cookie ? { Cookie: opt.cookie } : {}),
+        ...(opt.headers ?? {}),
+      },
+    }, (r) => {
+      let b = '';
+      r.on('data', (c) => (b += c));
+      r.on('end', () => {
+        const sc = r.headers['set-cookie']?.[0]?.split(';')[0];
+        resolve({ status: r.statusCode ?? 0, body: b ? JSON.parse(b) : null, cookie: sc });
+      });
+    });
+    req.on('error', reject);
+    if (data) req.write(data);
+    req.end();
+  });
+}
+
+describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
+  let admin = '', chef = '', cashier = '', viewer = '';
+  const ids: Record<string, string> = {};
+
+  beforeAll(async () => {
+    // test sunucusunda isteğe bağlı site şifresi (Basic Auth) kapalı olmalı
+    process.env.BASIC_AUTH_USER = '';
+    process.env.BASIC_AUTH_PASSWORD = '';
+    const { migrate } = await import('./schema.js');
+    const { replaceAll } = await import('./repo.js');
+    const { getPool, T } = await import('./db.js');
+    const { rebuildVersions } = await import('./audit.js');
+    const { prepareSetup } = await import('./auth.js');
+    const { createApp } = await import('./app.js');
+    await migrate(() => {});
+    const pool = await getPool();
+    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')};`);
+    await replaceAll(seed);
+    await rebuildVersions();
+    await prepareSetup();
+    server = createApp().listen(0);
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }, 120000);
+
+  afterAll(async () => {
+    server?.close();
+    const { closePool } = await import('./db.js');
+    await closePool();
+  });
+
+  it('kurulum: kod olmadan yönetici oluşturulamaz, doğru kodla oluşur', async () => {
+    const st = await call('GET', '/api/auth/status');
+    expect(st.body.setupRequired).toBe(true);
+    expect(st.body.user).toBeNull();
+    expect((await call('GET', '/api/data')).status).toBe(401);
+    expect((await call('POST', '/api/auth/setup', { code: 'YANLIS00', username: 'admin', password: 'Admin12345' })).status).toBe(403);
+    const code = readFileSync(new URL('../logs/ilk-kurulum-kodu.txt', import.meta.url), 'utf-8').match(/\n([A-Z0-9x]{8})\n/i)![1];
+    const r = await call('POST', '/api/auth/setup', { code, username: 'admin', displayName: 'Yönetici', password: 'Admin12345' });
+    expect(r.status).toBe(200);
+    expect(r.body.user.role).toBe('admin');
+    admin = r.cookie!;
+    expect((await call('POST', '/api/auth/setup', { code, username: 'x2', password: 'Admin12345' })).status).toBe(400); // tek kullanımlık
+  });
+
+  it('CSRF: özel başlık olmadan değişiklik isteği reddedilir', async () => {
+    expect((await call('POST', '/api/auth/logout', undefined, { cookie: admin, noCsrf: true })).status).toBe(403);
+  });
+
+  it('zayıf şifre ve aynı kullanıcı adı reddedilir', async () => {
+    expect((await call('POST', '/api/users', { username: 'sef', role: 'chef', password: 'kisa' }, { cookie: admin })).status).toBe(400);
+    expect((await call('POST', '/api/users', { username: 'admin', role: 'chef', password: 'Gecici123' }, { cookie: admin })).status).toBe(409);
+  });
+
+  it('yönetici kullanıcı oluşturur; geçici şifreyle giren önce şifresini değiştirmeli', async () => {
+    for (const [u, role] of [['sef', 'chef'], ['kasa', 'cashier'], ['izleyici', 'viewer']]) {
+      const r = await call('POST', '/api/users', { username: u, displayName: u.toUpperCase(), role, password: 'Gecici123' }, { cookie: admin });
+      expect(r.status).toBe(200);
+      ids[u] = r.body.id;
+    }
+    const login = await call('POST', '/api/auth/login', { username: 'SEF', password: 'Gecici123' });
+    expect(login.status).toBe(200);
+    expect(login.body.user.mustChangePassword).toBe(true);
+    chef = login.cookie!;
+    expect((await call('GET', '/api/data', undefined, { cookie: chef })).status).toBe(403);
+    expect((await call('POST', '/api/auth/change-password', { current: 'yanlis', password: 'SefYeni123' }, { cookie: chef })).status).toBe(400);
+    expect((await call('POST', '/api/auth/change-password', { current: 'Gecici123', password: 'SefYeni123' }, { cookie: chef })).status).toBe(200);
+    expect((await call('GET', '/api/data', undefined, { cookie: chef })).status).toBe(200);
+    for (const [u, pw] of [['kasa', 'KasaYeni123'], ['izleyici', 'IzleYeni123']]) {
+      const l = await call('POST', '/api/auth/login', { username: u, password: 'Gecici123' });
+      await call('POST', '/api/auth/change-password', { current: 'Gecici123', password: pw }, { cookie: l.cookie });
+      const l2 = await call('POST', '/api/auth/login', { username: u, password: pw });
+      if (u === 'kasa') cashier = l2.cookie!; else viewer = l2.cookie!;
+    }
+  });
+
+  it('yetkiler: şef reçete düzenler, menü fiyatı değiştiremez', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: chef })).body;
+    const p1 = data.products.find((p: any) => p.id === 'p1');
+    const v = data.versions['products:p1'];
+    expect(v).toBe(1);
+    const r = await call('PUT', '/api/products/p1?sort=0', { ...p1, name: 'Margarita Klasik', portions: 1 }, { cookie: chef, headers: { 'If-Match': String(v) } });
+    expect(r.status).toBe(200);
+    expect(r.body.version).toBe(2);
+    const m = data.menus[0];
+    expect((await call('PUT', `/api/menus/${m.id}`, m, { cookie: chef, headers: { 'If-Match': '1' } })).status).toBe(403);
+    expect((await call('PUT', '/api/settings', data.settings, { cookie: chef })).status).toBe(403);
+  });
+
+  it('eşzamanlı düzenleme: eski sürümle yazma 409 verir, zorlanınca yazar', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const p1 = data.products.find((p: any) => p.id === 'p1');
+    const stale = await call('PUT', '/api/products/p1', { ...p1, notes: 'yönetici notu' }, { cookie: admin, headers: { 'If-Match': '1' } });
+    expect(stale.status).toBe(409);
+    expect(stale.body.details.modifiedBy).toBe('SEF');
+    expect(stale.body.details.version).toBe(2);
+    const forced = await call('PUT', '/api/products/p1', { ...p1, notes: 'yönetici notu' }, { cookie: admin, headers: { 'If-Match': '1', 'X-Force': '1' } });
+    expect(forced.status).toBe(200);
+    expect(forced.body.version).toBe(3);
+  });
+
+  it('değişiklik kaydı: kim, ne, eski → yeni', async () => {
+    const all = await call('GET', '/api/audit', undefined, { cookie: admin });
+    expect(all.status).toBe(200);
+    const edit = all.body.find((a: any) => a.entity === 'products' && a.userName.startsWith('SEF'));
+    expect(edit.action).toBe('update');
+    expect(edit.changes).toEqual(expect.arrayContaining([{ f: 'Ad', from: 'Margarita', to: 'Margarita Klasik' }]));
+    expect(all.body.some((a: any) => a.action === 'login' && a.userName.startsWith('KASA'))).toBe(true);
+    // izleyici tüm geçmişi göremez, tek kaydın geçmişini görebilir
+    expect((await call('GET', '/api/audit', undefined, { cookie: viewer })).status).toBe(403);
+    const one = await call('GET', '/api/audit?entity=products&entityId=p1', undefined, { cookie: viewer });
+    expect(one.status).toBe(200);
+    expect(one.body.length).toBe(2);
+  });
+
+  it('menü fiyat değişikliği ürün adıyla kaydedilir', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const m = JSON.parse(JSON.stringify(data.menus[0]));
+    m.categories[0].items[0].price = 999;
+    const r = await call('PUT', `/api/menus/${m.id}`, m, { cookie: admin, headers: { 'If-Match': String(data.versions[`menus:${m.id}`]) } });
+    expect(r.status).toBe(200);
+    const log = (await call('GET', `/api/audit?entity=menus&entityId=${m.id}`, undefined, { cookie: admin })).body[0];
+    expect(log.changes[0]).toEqual({ f: 'Margarita Klasik: fiyat', from: 830, to: 999 });
+  });
+
+  it('kasa: satış girer, silemez; hammadde değiştiremez', async () => {
+    const o = await call('POST', '/api/orders', { date: '2026-11-20', note: '', items: [{ productId: 'p1', productName: 'Margarita', qty: 2, unitCost: 131, unitPrice: 830 }], consumption: [] }, { cookie: cashier });
+    expect(o.status).toBe(200);
+    expect((await call('DELETE', `/api/orders/${o.body.id}`, undefined, { cookie: cashier })).status).toBe(403);
+    expect((await call('DELETE', `/api/orders/${o.body.id}`, undefined, { cookie: admin })).status).toBe(200);
+    const data = (await call('GET', '/api/data', undefined, { cookie: cashier })).body;
+    expect((await call('PUT', `/api/ingredients/${data.ingredients[0].id}`, data.ingredients[0], { cookie: cashier })).status).toBe(403);
+  });
+
+  it('izleyici hiçbir şeyi değiştiremez', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: viewer })).body;
+    expect((await call('PUT', '/api/products/p2', data.products[1], { cookie: viewer })).status).toBe(403);
+    expect((await call('POST', '/api/stock/count', { date: '2026-11-20', counts: [] }, { cookie: viewer })).status).toBe(403);
+    expect((await call('GET', '/api/users', undefined, { cookie: viewer })).status).toBe(403);
+    expect((await call('POST', '/api/reset', undefined, { cookie: viewer })).status).toBe(403);
+  });
+
+  it('pasif yapılan kullanıcının oturumu kapanır; son yönetici korunur', async () => {
+    expect((await call('PUT', `/api/users/${ids.izleyici}`, { active: false }, { cookie: admin })).status).toBe(200);
+    expect((await call('GET', '/api/data', undefined, { cookie: viewer })).status).toBe(401);
+    expect((await call('POST', '/api/auth/login', { username: 'izleyici', password: 'IzleYeni123' })).status).toBe(403);
+    const me = (await call('GET', '/api/auth/status', undefined, { cookie: admin })).body.user;
+    expect((await call('PUT', `/api/users/${me.id}`, { role: 'viewer' }, { cookie: admin })).status).toBe(400);
+  });
+
+  it('sıfırlama verileri yeniler ama kullanıcıları ve geçmişi korur', async () => {
+    const r = await call('POST', '/api/reset', undefined, { cookie: admin });
+    expect(r.status).toBe(200);
+    expect(r.body.products.find((p: any) => p.id === 'p1').name).toBe('Margarita');
+    expect(r.body.versions['products:p1']).toBe(1);
+    expect((await call('GET', '/api/data', undefined, { cookie: chef })).status).toBe(200);
+    expect((await call('GET', '/api/audit', undefined, { cookie: admin })).body[0].action).toBe('reset');
+  });
+
+  it('art arda hatalı girişte geçici kilit', async () => {
+    let last = 0;
+    for (let i = 0; i < 6; i++) last = (await call('POST', '/api/auth/login', { username: 'kasa', password: 'yanlis123' })).status;
+    expect(last).toBe(429);
+  });
+
+  it('çıkış yapınca oturum geçersiz olur', async () => {
+    expect((await call('POST', '/api/auth/logout', undefined, { cookie: chef })).status).toBe(200);
+    expect((await call('GET', '/api/data', undefined, { cookie: chef })).status).toBe(401);
+  });
+});

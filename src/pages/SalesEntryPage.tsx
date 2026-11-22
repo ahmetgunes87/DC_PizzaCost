@@ -5,10 +5,11 @@ import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
 import { useSync } from '../lib/sync';
+import { useCan } from '../lib/auth';
 import { consumptionOfItems, fmtStock } from '../lib/stock';
 import { fmtDate, money, pct, today, trIncludes, uid } from '../lib/format';
 import {
-  Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, PageHeader, SearchInput, Stat, tableCls, useConfirm, useToast,
+  Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, PageHeader, ReadOnly, SearchInput, Stat, tableCls, useConfirm, useToast,
 } from '../components/ui';
 import type { SalesOrder, StockRow } from '../types';
 
@@ -31,6 +32,9 @@ export default function SalesEntryPage() {
   const [range, setRange] = useState({ from: daysAgo(30), to: today() });
   const [open, setOpen] = useState<string | null>(null);
   const unsaved = useSync((x) => x.pending);
+  const canOrders = useCan('orders');
+  const canDelete = useCan('ordersDelete');
+  const canSettings = useCan('settings');
 
   // Ana menüdeki fiyat ve kategori bilgisi
   const listing = useMemo(() => {
@@ -125,6 +129,7 @@ export default function SalesEntryPage() {
       <PageHeader title="Satış Girişi" subtitle="Satılan ürünleri girin; reçetelerdeki hammadde miktarları (ara reçeteler ve fire dahil) stoktan otomatik düşülür." />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <ReadOnly when={!canOrders}>
         <Card title="Yeni satış" actions={<span className="text-xs text-slate-500">{valid.length} ürün · {valid.reduce((a, r) => a + r.qty, 0)} adet</span>}>
           <div className="mb-3 grid gap-3 sm:grid-cols-[160px_1fr]">
             <Field label="Tarih"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -180,6 +185,8 @@ export default function SalesEntryPage() {
           {unsaved > 0 && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">Kaydedilmemiş {unsaved} değişiklik var (reçete, fiyat vb.). Stok düşümü kayıtlı reçetelere göre yapılmalı; önce alttaki <b>Kaydet</b> ile kaydedin veya vazgeçin.</p>}
         </Card>
 
+        </ReadOnly>
+
         <Card title={<span className="flex items-center gap-2"><PackageMinus className="h-4 w-4" /> Stoktan düşülecek hammaddeler</span>}
           actions={negatives > 0 ? <Badge tone="amber">{negatives} kalem eksiye düşecek</Badge> : undefined} padded={false}>
           {consRows.length ? (
@@ -213,7 +220,7 @@ export default function SalesEntryPage() {
         <Input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36" />
         <span className="text-slate-400">–</span>
         <Input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className="h-8 w-36" />
-        <Button size="sm" icon={<Send className="h-3.5 w-3.5" />} disabled={!orders?.length} onClick={sendToEngineering}>Menü Mühendisliği'ne aktar</Button>
+        <Button size="sm" icon={<Send className="h-3.5 w-3.5" />} disabled={!orders?.length || !canSettings} title={!canSettings ? 'Ayar yetkisi gerekiyor' : undefined} onClick={sendToEngineering}>Menü Mühendisliği'ne aktar</Button>
       </>}>
         <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
           <Stat label="Giriş sayısı" value={orders?.length ?? '…'} />
@@ -237,7 +244,7 @@ export default function SalesEntryPage() {
                       <td className="text-right tabular-nums">{money(rev, '₺', 0)}</td>
                       <td className="text-right tabular-nums text-slate-500">{money(cst)}</td>
                       <td className="w-10" onClick={(e) => e.stopPropagation()}>
-                        <IconButton title="Sil (stok geri alınır)" className="hover:text-rose-600" onClick={async () => {
+                        <IconButton title="Sil (stok geri alınır)" disabled={!canDelete} className="hover:text-rose-600" onClick={async () => {
                           if (await confirm('Bu satış girişi silinsin mi? Düşülen hammadde miktarları stoğa geri eklenir.')) {
                             try { await api.deleteOrder(o.id); toast('Satış girişi silindi, stok geri alındı'); await Promise.all([loadOrders(), loadStock()]); } catch (e) { toast((e as Error).message, 'err'); }
                           }

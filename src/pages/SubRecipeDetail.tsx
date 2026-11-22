@@ -8,6 +8,7 @@ import { LineEditor } from '../components/LineEditor';
 import { Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, Select, Textarea, useConfirm } from '../components/ui';
 import { perUnitLabel } from './SubRecipesPage';
 import type { Unit } from '../types';
+import { RecordHistory } from '../components/AuditList';
 
 export default function SubRecipeDetail() {
   const { id = '' } = useParams();
@@ -82,6 +83,7 @@ export default function SubRecipeDetail() {
             ) : <p className="text-sm text-slate-500">Henüz kullanılmıyor.</p>}
             {indirect.length > usage.length && <p className="mt-3 text-xs text-slate-500">Dolaylı dahil toplam {indirect.length} ürünün maliyetini etkiler.</p>}
           </Card>
+          <RecordHistory entity="subRecipes" entityId={s.id} />
         </div>
       </div>
       {dialog}

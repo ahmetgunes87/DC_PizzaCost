@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Loader2, RotateCcw, Save } from 'lucide-react';
 import { clsx } from 'clsx';
-import { discardAndReload, pendingSummary, saveAll, useSync, type ChangeSummary } from '../lib/sync';
+import { discardAndReload, overwriteConflict, pendingSummary, saveAll, useSync, type ChangeSummary } from '../lib/sync';
 import { Badge, Button, Modal, useConfirm, useToast } from './ui';
 
 const KIND = { new: { label: 'Yeni', tone: 'green' }, update: { label: 'Güncelleme', tone: 'blue' }, delete: { label: 'Silme', tone: 'red' } } as const;
 
 /** Bekleyen değişiklik varken sayfanın altında görünen kaydet çubuğu ve onay penceresi */
 export default function SaveBar() {
-  const { pending, status, error } = useSync();
+  const { pending, status, error, conflict } = useSync();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const [review, setReview] = useState<ChangeSummary[] | null>(null);
@@ -45,10 +45,10 @@ export default function SaveBar() {
       {pending > 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4 lg:pl-60 print:hidden">
           <div className={clsx('pointer-events-auto flex flex-wrap items-center gap-3 rounded-xl px-4 py-2.5 shadow-2xl ring-1',
-            status === 'error' ? 'bg-rose-50 ring-rose-200 dark:bg-rose-950 dark:ring-rose-900' : 'bg-white ring-slate-200 dark:bg-slate-800 dark:ring-slate-700')}>
-            {status === 'error' ? <AlertCircle className="h-4 w-4 text-rose-600" /> : <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />}
+            status === 'error' || status === 'conflict' ? 'bg-rose-50 ring-rose-200 dark:bg-rose-950 dark:ring-rose-900' : 'bg-white ring-slate-200 dark:bg-slate-800 dark:ring-slate-700')}>
+            {status === 'error' || status === 'conflict' ? <AlertCircle className="h-4 w-4 text-rose-600" /> : <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />}
             <span className="text-sm font-medium">
-              {status === 'error' ? `Kaydedilemedi: ${error}` : `Kaydedilmemiş ${pending} değişiklik`}
+              {status === 'conflict' ? `Çakışma: ${conflict?.name} başka biri tarafından değiştirildi` : status === 'error' ? `Kaydedilemedi: ${error}` : `Kaydedilmemiş ${pending} değişiklik`}
             </span>
             <Button size="sm" variant="ghost" icon={<RotateCcw className="h-3.5 w-3.5" />} disabled={saving} onClick={discard}>Vazgeç</Button>
             <Button size="sm" variant="primary" icon={saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} disabled={saving} onClick={openReview}>
@@ -84,6 +84,17 @@ export default function SaveBar() {
               </ul>
             </div>
           ))}
+        </div>
+      </Modal>
+      <Modal open={status === 'conflict' && !!conflict} onClose={() => useSync.setState({ status: 'idle' })} title="Kayıt çakışması" size="md" footer={<>
+        <Button onClick={async () => { await discardAndReload(); toast('Güncel hal yüklendi; değişiklikleriniz atıldı'); }}>Değişikliklerimi at, güncel hali yükle</Button>
+        <Button variant="danger" onClick={async () => { if (await overwriteConflict()) toast('Değişiklikleriniz kaydedildi (üzerine yazıldı)'); }}>Benimkini kaydet (üzerine yaz)</Button>
+      </>}>
+        <div className="space-y-2 text-sm">
+          <p><b>{conflict?.area}: {conflict?.name}</b> kaydı, siz düzenlerken <b>{conflict?.modifiedBy ?? 'başka bir kullanıcı'}</b> tarafından
+            {conflict?.modifiedAt ? <> {new Date(conflict.modifiedAt).toLocaleString('tr-TR', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}</> : null} değiştirildi.</p>
+          <p className="text-slate-600 dark:text-slate-300">Kaydederseniz onun yaptığı değişiklikler sizinkilerle değiştirilir. Ne yaptığını görmek için önce güncel hali yükleyebilirsiniz (sizin kaydedilmemiş değişiklikleriniz atılır).</p>
+          <p className="text-xs text-slate-500">Bu kayda kadar olan değişiklikleriniz kaydedildi; diğerleri bu karardan sonra kaydedilir.</p>
         </div>
       </Modal>
       {dialog}

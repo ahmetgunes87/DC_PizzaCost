@@ -1,39 +1,69 @@
 import type { AppData, SalesOrder, StockMovement, StockRow } from '../types';
+import type { Role, User } from './perms';
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly details?: Record<string, unknown>) {
     super(message);
   }
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+/** Oturum düştüğünde (401) haber verilecek dinleyici — auth store bağlanır */
+let onUnauthorized: (() => void) | null = null;
+export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
+
+async function request<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
       method,
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      credentials: 'same-origin',
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        // CSRF koruması: sunucu veri değiştiren isteklerde bu başlığı ister
+        'X-CostApp': '1',
+        ...headers,
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError('Sunucuya ulaşılamadı. API sunucusunun çalıştığından emin olun.', 0);
+    throw new ApiError('Sunucuya ulaşılamadı. Bağlantınızı ve sunucunun çalıştığını kontrol edin.', 0);
   }
   const text = await res.text();
   let json: unknown = null;
   try { json = text ? JSON.parse(text) : null; } catch { /* JSON değil */ }
   if (!res.ok) {
-    const msg = (json as { error?: string } | null)?.error ?? `${res.status} ${res.statusText}`;
-    throw new ApiError(msg, res.status);
+    const j = json as { error?: string; details?: Record<string, unknown> } | null;
+    if (res.status === 401 && !url.startsWith('/api/auth/')) onUnauthorized?.();
+    throw new ApiError(j?.error ?? `${res.status} ${res.statusText}`, res.status, j?.details);
   }
   return json as T;
 }
 
+export interface AuditEntry {
+  id: number;
+  at: string;
+  userId: string | null;
+  userName: string | null;
+  action: string;
+  entity: string;
+  entityLabel: string;
+  entityId: string | null;
+  entityName: string | null;
+  changes: { f: string; from?: unknown; to?: unknown }[] | null;
+}
+
+export type LoadedData = AppData & { versions?: Record<string, number> };
+
 export const api = {
-  health: () => request<{ ok: boolean; database: string; server: string }>('GET', '/api/health'),
-  load: () => request<AppData>('GET', '/api/data'),
-  put: (url: string, body: unknown) => request<{ ok: boolean }>('PUT', url, body),
-  del: (url: string) => request<{ ok: boolean }>('DELETE', url),
-  importAll: (d: AppData) => request<AppData>('POST', '/api/import', d),
-  reset: () => request<AppData>('POST', '/api/reset'),
+  health: () => request<{ ok: boolean }>('GET', '/api/health'),
+  system: () => request<{ database: string; server: string }>('GET', '/api/system'),
+  load: () => request<LoadedData>('GET', '/api/data'),
+  put: (url: string, body: unknown, version?: number, force = false) =>
+    request<{ ok: boolean; version?: number }>('PUT', url, body, { ...(version !== undefined ? { 'If-Match': String(version) } : {}), ...(force ? { 'X-Force': '1' } : {}) }),
+  del: (url: string, version?: number, force = false) =>
+    request<{ ok: boolean }>('DELETE', url, undefined, { ...(version !== undefined ? { 'If-Match': String(version) } : {}), ...(force ? { 'X-Force': '1' } : {}) }),
+  importAll: (d: AppData) => request<LoadedData>('POST', '/api/import', d),
+  reset: () => request<LoadedData>('POST', '/api/reset'),
   backup: () => request<AppData & { salesOrders: SalesOrder[]; stockMovements: StockMovement[] }>('GET', '/api/backup'),
 
   stock: () => request<StockRow[]>('GET', '/api/stock'),
@@ -47,6 +77,19 @@ export const api = {
   orders: (q: { from?: string; to?: string; limit?: number } = {}) => request<SalesOrder[]>('GET', `/api/orders?${qs(q)}`),
   createOrder: (o: Omit<SalesOrder, 'id' | 'createdAt'> & { id?: string }) => request<{ id: string; movements: number }>('POST', '/api/orders', o),
   deleteOrder: (id: string) => request<{ ok: boolean }>('DELETE', `/api/orders/${encodeURIComponent(id)}`),
+
+  // ---- oturum ve kullanıcılar
+  authStatus: () => request<{ setupRequired: boolean; user: User | null; roles: Record<Role, string> }>('GET', '/api/auth/status'),
+  login: (username: string, password: string) => request<{ user: User }>('POST', '/api/auth/login', { username, password }),
+  logout: () => request<{ ok: boolean }>('POST', '/api/auth/logout'),
+  setup: (b: { code: string; username: string; displayName: string; password: string }) => request<{ user: User }>('POST', '/api/auth/setup', b),
+  changePassword: (current: string, password: string) => request<{ ok: boolean }>('POST', '/api/auth/change-password', { current, password }),
+  users: () => request<User[]>('GET', '/api/users'),
+  createUser: (b: { username: string; displayName: string; role: Role; password: string }) => request<User>('POST', '/api/users', b),
+  updateUser: (id: string, b: Partial<Pick<User, 'displayName' | 'role' | 'active'>>) => request<User>('PUT', `/api/users/${encodeURIComponent(id)}`, b),
+  resetPassword: (id: string, password: string) => request<{ ok: boolean }>('POST', `/api/users/${encodeURIComponent(id)}/password`, { password }),
+  audit: (q: { entity?: string; entityId?: string; user?: string; from?: string; to?: string; q?: string; limit?: number } = {}) =>
+    request<AuditEntry[]>('GET', `/api/audit?${qs(q)}`),
 };
 
 function qs(q: Record<string, unknown>) {

@@ -9,6 +9,7 @@ import {
   Badge, Button, Card, Field, FoodCostBadge, Modal, NumInput, PageHeader, SearchInput, Select, Tabs, Th, Toggle, compare, tableCls, useSort, useToast,
 } from '../components/ui';
 import type { Product } from '../types';
+import { useCan } from '../lib/auth';
 
 type K = 'name' | 'cost' | 'lines' | 'fc' | 'price';
 type StatusF = 'all' | 'active' | 'inactive';
@@ -55,8 +56,12 @@ export default function ProductsPage() {
       return sort.dir === 'asc' ? c : -c;
     });
 
+  const canMenus = useCan('menus');
   const toggleMenu = (r: (typeof rows)[number], show: boolean) => {
-    if (show && !r.inMenu) { setAddTo(r.p); return; }
+    if (show && !r.inMenu) {
+      if (!canMenus) { toast('Ürünü menüye eklemek için menü fiyatı yetkisi gerekiyor (Yönetici)', 'err'); return; }
+      setAddTo(r.p); return;
+    }
     st.setProductFlags([r.p.id], { hideInMenu: !show });
   };
 

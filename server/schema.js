@@ -149,6 +149,50 @@ const tables = [
     Note         NVARCHAR(500) NULL,
     CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
 
+  // ---- kullanıcılar ve güvenlik
+  ['Users', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    Username     NVARCHAR(100) NOT NULL,
+    DisplayName  NVARCHAR(200) NOT NULL,
+    Role         NVARCHAR(20)  NOT NULL,   -- admin | chef | purchasing | cashier | viewer
+    PasswordHash NVARCHAR(300) NOT NULL,
+    Active       BIT           NOT NULL DEFAULT 1,
+    MustChangePassword BIT     NOT NULL DEFAULT 0,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    LastLoginAt  DATETIME2(0)  NULL,
+    CONSTRAINT UQ_${SCHEMA}_Users_Username UNIQUE (Username)`],
+
+  // Oturum: çerezdeki rastgele anahtarın SHA-256 özeti saklanır (anahtarın kendisi değil)
+  ['Sessions', `
+    Id           NVARCHAR(128) NOT NULL PRIMARY KEY,
+    UserId       NVARCHAR(64)  NOT NULL REFERENCES ${T('Users')}(Id) ON DELETE CASCADE,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    ExpiresAt    DATETIME2(0)  NOT NULL,
+    LastSeenAt   DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    UserAgent    NVARCHAR(300) NULL`],
+
+  // Değişiklik kaydı (kim, ne zaman, hangi kayıt, eski → yeni)
+  ['AuditLog', `
+    Id           INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    At           DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    UserId       NVARCHAR(64)  NULL,
+    UserName     NVARCHAR(200) NULL,
+    Action       NVARCHAR(20)  NOT NULL,   -- create | update | delete | import | reset | login | logout | password | user
+    Entity       NVARCHAR(30)  NOT NULL,
+    EntityId     NVARCHAR(64)  NULL,
+    EntityName   NVARCHAR(300) NULL,
+    Changes      NVARCHAR(MAX) NULL`],
+
+  // Kayıt sürümleri: eşzamanlı düzenleme kontrolü ve değişiklik karşılaştırması için son hal
+  ['EntityVersions', `
+    Collection   NVARCHAR(30)  NOT NULL,
+    EntityId     NVARCHAR(64)  NOT NULL,
+    Version      INT           NOT NULL,
+    ModifiedAt   DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    ModifiedBy   NVARCHAR(200) NULL,
+    Snapshot     NVARCHAR(MAX) NULL,
+    CONSTRAINT PK_${SCHEMA}_EntityVersions PRIMARY KEY (Collection, EntityId)`],
+
   ['ImportIssues', `
     RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     SortOrder    INT           NOT NULL,
@@ -168,6 +212,9 @@ const indexes = [
   ['IX_StockMovements_Ingredient', 'StockMovements', '(IngredientId, MoveDate)'],
   ['IX_StockMovements_Order', 'StockMovements', '(OrderId)'],
   ['IX_SalesOrders_Date', 'SalesOrders', '(OrderDate)'],
+  ['IX_AuditLog_At', 'AuditLog', '(At DESC)'],
+  ['IX_AuditLog_Entity', 'AuditLog', '(Entity, EntityId, At DESC)'],
+  ['IX_Sessions_User', 'Sessions', '(UserId)'],
   ['IX_RecipeLines_Owner', 'RecipeLines', '(OwnerType, OwnerId, SortOrder)'],
   ['IX_IngredientPrices_Ingredient', 'IngredientPrices', '(IngredientId, PriceDate)'],
   ['IX_MenuCategories_Menu', 'MenuCategories', '(MenuId, SortOrder)'],

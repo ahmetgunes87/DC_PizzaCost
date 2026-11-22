@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { X, Search } from 'lucide-react';
+import { Lock, X, Search } from 'lucide-react';
 import {
   createContext, useCallback, useContext, useEffect, useRef, useState,
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes,
@@ -8,14 +8,45 @@ import { createPortal } from 'react-dom';
 import { num as fmtNum, parseNum, pct } from '../lib/format';
 import type { Status } from '../lib/calc';
 
+// ------------------------------------------------------------------ Salt okunur kip
+/**
+ * Yetkisi olmayan kullanıcıda düzenleme kontrollerini pasif yapar. <ReadOnly when={!can}> içindeki
+ * Button, IconButton, Input, Textarea, Select, NumInput, Toggle ve TextInlineEdit kendiliğinden pasifleşir.
+ * Filtre/arama/dışa aktarma gibi düzenleme yapmayan kontrollere keepEnabled verilir.
+ */
+const ReadOnlyCtx = createContext(false);
+export const useReadOnly = () => useContext(ReadOnlyCtx);
+export function ReadOnly({ when, children }: { when: boolean; children: ReactNode }) {
+  const parent = useContext(ReadOnlyCtx);
+  return <ReadOnlyCtx.Provider value={parent || when}>{children}</ReadOnlyCtx.Provider>;
+}
+/** Bölüm içinde, üst seviyedeki salt okunur kipi kaldırır (ör. yalnızca bir kartı düzenlenebilir yapmak için) */
+export function Editable({ when, children }: { when: boolean; children: ReactNode }) {
+  return <ReadOnlyCtx.Provider value={!when}>{children}</ReadOnlyCtx.Provider>;
+}
+export function ReadOnlyBanner({ children }: { children?: ReactNode }) {
+  return (
+    <div className="mb-4 flex items-center gap-2 rounded-lg bg-slate-100 px-4 py-2.5 text-sm text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-700">
+      <Lock className="h-4 w-4 shrink-0" />
+      <span>{children ?? 'Salt okunur: bu sayfada değişiklik yapma yetkiniz yok.'}</span>
+    </div>
+  );
+}
+const useDisabled = (disabled: boolean | undefined, keepEnabled?: boolean) => {
+  const ro = useContext(ReadOnlyCtx);
+  return !!disabled || (ro && !keepEnabled);
+};
+
 // ------------------------------------------------------------------ Button
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success';
 export function Button({
-  variant = 'secondary', size = 'md', className, icon, children, ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md'; icon?: ReactNode }) {
+  variant = 'secondary', size = 'md', className, icon, children, keepEnabled, disabled, ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md'; icon?: ReactNode; keepEnabled?: boolean }) {
+  const off = useDisabled(disabled, keepEnabled);
   return (
     <button
       {...rest}
+      disabled={off}
       className={clsx(
         'inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap',
         size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9 px-3.5 text-sm',
@@ -33,10 +64,12 @@ export function Button({
   );
 }
 
-export function IconButton({ className, title, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+export function IconButton({ className, title, children, keepEnabled, disabled, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { keepEnabled?: boolean }) {
+  const off = useDisabled(disabled, keepEnabled);
   return (
     <button
       {...rest}
+      disabled={off}
       title={title}
       aria-label={title}
       className={clsx('inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100 disabled:opacity-40', className)}
@@ -90,19 +123,22 @@ export function Stat({ label, value, hint, tone = 'default', icon }: { label: st
 // ------------------------------------------------------------------ Inputs
 const hasW = (c?: string) => !!c && /(^|\s)(w-|min-w-|flex-1)/.test(c);
 const inputCls =
-  'h-9 rounded-lg border-0 bg-white px-3 text-sm ring-1 ring-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:ring-slate-700';
+  'h-9 rounded-lg border-0 bg-white px-3 text-sm ring-1 ring-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:ring-slate-700 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 dark:disabled:bg-slate-900 dark:disabled:text-slate-400';
 
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...rest} className={clsx(inputCls, !hasW(className) && 'w-full', className)} />;
+export function Input({ className, keepEnabled, disabled, ...rest }: InputHTMLAttributes<HTMLInputElement> & { keepEnabled?: boolean }) {
+  const off = useDisabled(disabled, keepEnabled);
+  return <input {...rest} disabled={off} className={clsx(inputCls, !hasW(className) && 'w-full', className)} />;
 }
 
-export function Textarea({ className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...rest} className={clsx(inputCls, 'h-auto min-h-[72px] w-full py-2', className)} />;
+export function Textarea({ className, keepEnabled, disabled, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { keepEnabled?: boolean }) {
+  const off = useDisabled(disabled, keepEnabled);
+  return <textarea {...rest} disabled={off} className={clsx(inputCls, 'h-auto min-h-[72px] w-full py-2', className)} />;
 }
 
-export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ className, children, keepEnabled, disabled, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { keepEnabled?: boolean }) {
+  const off = useDisabled(disabled, keepEnabled);
   return (
-    <select {...rest} className={clsx(inputCls, 'pr-8', !hasW(className) && 'w-full', className)}>
+    <select {...rest} disabled={off} className={clsx(inputCls, 'pr-8', !hasW(className) && 'w-full', className)}>
       {children}
     </select>
   );
@@ -110,11 +146,12 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 
 /** Türkçe ondalık (virgül) destekli sayı girişi. Blur/Enter'da onChange çağırır. */
 export function NumInput({
-  value, onChange, className, digits = 2, placeholder, suffix, allowEmpty = false, compact = false, ...rest
+  value, onChange, className, digits = 2, placeholder, suffix, allowEmpty = false, compact = false, keepEnabled, disabled, ...rest
 }: {
   value: number | null | undefined; onChange: (v: number | null) => void; className?: string; digits?: number;
-  placeholder?: string; suffix?: string; allowEmpty?: boolean; compact?: boolean;
+  placeholder?: string; suffix?: string; allowEmpty?: boolean; compact?: boolean; keepEnabled?: boolean;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  const off = useDisabled(disabled, keepEnabled);
   const show = (v: number | null | undefined) =>
     v === null || v === undefined ? '' : Number.isInteger(v) ? String(v) : fmtNum(v, digits).replace(/\./g, '');
   const [text, setText] = useState(show(value));
@@ -139,6 +176,7 @@ export function NumInput({
     <div className={clsx('relative', className)}>
       <input
         {...rest}
+        disabled={off}
         inputMode="decimal"
         value={text}
         placeholder={placeholder}
@@ -163,14 +201,16 @@ export function NumInput({
 
 export function TextInlineEdit({ value, onChange, className }: { value: string; onChange: (v: string) => void; className?: string }) {
   const [t, setT] = useState(value);
+  const off = useDisabled(false);
   useEffect(() => setT(value), [value]);
   return (
     <input
+      disabled={off}
       value={t}
       onChange={(e) => setT(e.target.value)}
       onBlur={() => t.trim() && t !== value && onChange(t.trim())}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      className={clsx('w-full rounded-md border-0 bg-transparent px-1 py-0.5 ring-0 hover:ring-1 hover:ring-slate-200 focus:ring-2 focus:ring-brand-500 dark:hover:ring-slate-700', className)}
+      className={clsx('w-full rounded-md border-0 bg-transparent px-1 py-0.5 ring-0 hover:ring-1 hover:ring-slate-200 focus:ring-2 focus:ring-brand-500 disabled:hover:ring-0 dark:hover:ring-slate-700', className)}
     />
   );
 }
@@ -194,9 +234,10 @@ export function Field({ label, children, hint, className }: { label: string; chi
   );
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+export function Toggle({ checked, onChange, label, keepEnabled, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: string; keepEnabled?: boolean; disabled?: boolean }) {
+  const off = useDisabled(disabled, keepEnabled);
   return (
-    <button type="button" onClick={() => onChange(!checked)} className="inline-flex items-center gap-2 text-sm">
+    <button type="button" disabled={off} onClick={() => onChange(!checked)} className="inline-flex items-center gap-2 text-sm disabled:cursor-not-allowed disabled:opacity-50">
       <span className={clsx('relative inline-flex h-5 w-9 rounded-full transition', checked ? 'bg-brand-600' : 'bg-slate-300 dark:bg-slate-600')}>
         <span className={clsx('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition', checked ? 'left-[18px]' : 'left-0.5')} />
       </span>

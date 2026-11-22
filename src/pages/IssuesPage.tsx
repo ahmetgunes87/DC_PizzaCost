@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, Wrench, X } from 'lucide-react';
 import { useEngine, useStore } from '../store';
+import { useCan } from '../lib/auth';
 import { menuRows, usageIndex } from '../lib/calc';
 import { money, pct, trIncludes } from '../lib/format';
 import { Badge, Card, IconButton, PageHeader, SearchInput, Tabs, tableCls } from '../components/ui';
@@ -14,6 +15,7 @@ const TONE = { error: 'red', warning: 'amber', info: 'blue', fixed: 'green' } as
 const LABEL = { error: 'Hata', warning: 'Uyarı', info: 'Bilgi', fixed: 'Düzeltildi' };
 
 export default function IssuesPage() {
+  const canSettings = useCan('settings');
   const data = useStore();
   const engine = useEngine();
   const st = useStore.getState();
@@ -81,7 +83,7 @@ export default function IssuesPage() {
                     <td className="w-40 text-xs text-slate-500">{x.area}</td>
                     <td className="w-56 font-medium">{'to' in x ? <Link to={(x as Live).to} className="hover:underline">{x.item}</Link> : x.item}</td>
                     <td className="text-slate-600 dark:text-slate-300">{x.message}</td>
-                    <td className="w-10">{'idx' in x && <IconButton title="Gizle" onClick={() => st.dismissIssue((x as { idx: number }).idx)}><X className="h-3.5 w-3.5" /></IconButton>}</td>
+                    <td className="w-10">{'idx' in x && <IconButton title="Gizle" disabled={!canSettings} onClick={() => st.dismissIssue((x as { idx: number }).idx)}><X className="h-3.5 w-3.5" /></IconButton>}</td>
                   </tr>
                 );
               })}

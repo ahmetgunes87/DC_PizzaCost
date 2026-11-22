@@ -6,7 +6,7 @@ import type { LineType, RecipeLine } from '../types';
 import { CostEngine } from '../lib/calc';
 import { money, pct, qty as fmtQty, trIncludes, uid } from '../lib/format';
 import { useStore } from '../store';
-import { Badge, Button, IconButton, Modal, NumInput, SearchInput, Tabs, tableCls } from './ui';
+import { Badge, Button, IconButton, Modal, NumInput, SearchInput, Tabs, tableCls, useReadOnly } from './ui';
 
 export const typeMeta: Record<LineType, { label: string; icon: typeof Box; tone: 'slate' | 'blue' | 'purple' | 'amber' }> = {
   ingredient: { label: 'Hammadde', icon: Box, tone: 'slate' },
@@ -97,6 +97,7 @@ export function LineEditor({ lines, onChange, engine, excludeId, total, allowPro
   lines: RecipeLine[]; onChange: (l: RecipeLine[]) => void; engine: CostEngine; excludeId?: string; total: number; allowProducts?: boolean;
 }) {
   const [picker, setPicker] = useState<{ mode: 'add' } | { mode: 'replace'; id: string } | null>(null);
+  const readOnly = useReadOnly();
   const upd = (id: string, p: Partial<RecipeLine>) => onChange(lines.map((l) => (l.id === id ? { ...l, ...p } : l)));
   const move = (i: number, d: -1 | 1) => {
     const j = i + d;
@@ -157,7 +158,7 @@ export function LineEditor({ lines, onChange, engine, excludeId, total, allowPro
                       {link ? <Link to={link} className="font-medium hover:text-brand-700 hover:underline">{engine.lineRefName(l)}</Link>
                         : <span className="font-medium">{engine.lineRefName(l)}</span>}
                     </div>
-                    <input value={l.label} onChange={(e) => upd(l.id, { label: e.target.value })} placeholder="Satır adı / not"
+                    <input value={l.label} disabled={readOnly} onChange={(e) => upd(l.id, { label: e.target.value })} placeholder="Satır adı / not"
                       className="mt-0.5 w-full rounded border-0 bg-transparent px-0 py-0 text-xs text-slate-500 ring-0 placeholder:text-slate-300 hover:text-slate-700 focus:ring-1 focus:ring-brand-500 dark:hover:text-slate-300" />
                     {missing && <Badge tone="red">Kayıt silinmiş</Badge>}
                   </td>

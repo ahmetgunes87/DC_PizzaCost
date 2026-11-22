@@ -253,6 +253,31 @@ const OWNER_TYPE = { subRecipes: 'sub', products: 'product', toppings: 'topping'
 
 export const COLLECTIONS = Object.keys(writers);
 
+/** Kaydı verilen transaction içinde yazar (sürüm kontrolü ve değişiklik kaydı ile birlikte kullanılır) */
+export function writeEntityTx(tx, collection, entity, sortOrder = 0) {
+  const w = writers[collection];
+  if (!w) throw httpError(404, `Bilinmeyen koleksiyon: ${collection}`);
+  return w(tx, entity, sortOrder);
+}
+
+export async function deleteEntityTx(tx, collection, id) {
+  const table = DELETE_TABLE[collection];
+  if (!table) throw httpError(404, `Bilinmeyen koleksiyon: ${collection}`);
+  if (OWNER_TYPE[collection]) await del(tx, 'RecipeLines', 'OwnerType=@t AND OwnerId=@o', { t: [sql.NVarChar(10), OWNER_TYPE[collection]], o: [ID, id] });
+  await del(tx, table, 'Id=@id', { id: [ID, id] });
+}
+
+/** Tekil belgeler: settings | sales | importIssues */
+export function writeSingleTx(tx, key, value) {
+  if (key === 'settings') return writeSettings(tx, value);
+  if (key === 'sales') return writeSales(tx, value);
+  if (key === 'importIssues') {
+    if (!Array.isArray(value)) throw httpError(400, 'Dizi bekleniyor');
+    return writeIssues(tx, value);
+  }
+  throw httpError(404, `Bilinmeyen belge: ${key}`);
+}
+
 export function putEntity(collection, entity, sortOrder) {
   const w = writers[collection];
   if (!w) throw httpError(404, `Bilinmeyen koleksiyon: ${collection}`);
@@ -303,7 +328,9 @@ export const putIssues = (issues) => withTx((tx) => writeIssues(tx, issues));
 export function replaceAll(data) {
   need(data, 'ingredients', 'products', 'menus');
   return withTx(async (tx) => {
-    for (const t of [...TABLE_ORDER].reverse()) await req(tx).query(`DELETE FROM ${T(t)}`);
+    // kullanıcılar, oturumlar, değişiklik kaydı ve sürümler veri değildir; geri yükleme/sıfırlamada korunur
+    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions']);
+    for (const t of [...TABLE_ORDER].reverse().filter((x) => !KEEP.has(x))) await req(tx).query(`DELETE FROM ${T(t)}`);
     await writeSettings(tx, data.settings ?? {}, data.meta ?? { source: '', importedAt: '' });
     for (const x of data.ingredients) await writers.ingredients(tx, x);
     for (const x of data.subRecipes ?? []) await writers.subRecipes(tx, x);

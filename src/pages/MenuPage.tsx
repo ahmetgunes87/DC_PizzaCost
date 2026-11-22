@@ -58,8 +58,8 @@ export default function MenuPage() {
         actions={<>
           <Button icon={<Wand2 className="h-4 w-4" />} variant="primary" onClick={() => setBulkOpen(true)}>Toplu fiyatlandır{selected.size ? ` (${selected.size})` : ''}</Button>
           <Button icon={<FolderPlus className="h-4 w-4" />} onClick={() => { const n = prompt('Kategori adı'); if (n?.trim()) st.addCategory(menu.id, n.trim()); }}>Kategori</Button>
-          <Button icon={<Download className="h-4 w-4" />} onClick={() => exportMenuXlsx(useStore.getState(), menu.id)}>Excel</Button>
-          <Button icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>Yazdır</Button>
+          <Button keepEnabled icon={<Download className="h-4 w-4" />} onClick={() => exportMenuXlsx(useStore.getState(), menu.id)}>Excel</Button>
+          <Button keepEnabled icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>Yazdır</Button>
           <Button icon={<Copy className="h-4 w-4" />} onClick={() => setNewMenuOpen(true)}>Yeni menü</Button>
           {data.menus.length > 1 && (
             <IconButton title="Menüyü sil" className="hover:text-rose-600" onClick={async () => {
@@ -86,7 +86,7 @@ export default function MenuPage() {
           { value: 'none', label: `Fiyatsız (${rows.filter((r) => r.a.status === 'none').length})` },
           { value: 'good', label: 'Hedefte' },
         ]} />
-        {hiddenCount > 0 && <Toggle checked={showHidden} onChange={setShowHidden} label={`Gizli / pasif ürünleri göster (${hiddenCount})`} />}
+        {hiddenCount > 0 && <Toggle keepEnabled checked={showHidden} onChange={setShowHidden} label={`Gizli / pasif ürünleri göster (${hiddenCount})`} />}
         {selected.size > 0 && <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Seçimi temizle</Button>}
       </div>
 

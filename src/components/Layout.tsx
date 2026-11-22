@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
   AlertTriangle, Beaker, BookOpen, Box, ChefHat, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza,
@@ -8,7 +8,11 @@ import {
 import { useStore } from '../store';
 import { trIncludes } from '../lib/format';
 import { Modal } from './ui';
-import { useSync } from '../lib/sync';
+import { hasPending, useSync } from '../lib/sync';
+import { useAuth } from '../lib/auth';
+import { ROLES, homeFor, pageAllowed } from '../lib/perms';
+import { ChangePasswordForm } from './AuthGate';
+import { History, KeyRound, LogOut, UserCog } from 'lucide-react';
 import { Check, CircleDot, CloudOff, Loader2 } from 'lucide-react';
 import SaveBar from './SaveBar';
 
@@ -27,6 +31,8 @@ function useDark() {
 }
 
 function NavItem({ to, icon: Icon, children, end, badge }: { to: string; icon: typeof Box; children: React.ReactNode; end?: boolean; badge?: number }) {
+  const user = useAuth((s) => s.user);
+  if (!pageAllowed(user, to)) return null;
   return (
     <NavLink to={to} end={end}
       className={({ isActive }) => clsx('flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition',
@@ -77,6 +83,12 @@ export default function Layout() {
   const menus = useStore((s) => s.menus);
   const business = useStore((s) => s.settings.businessName);
   const issues = useStore((s) => s.importIssues.filter((i) => i.level === 'error').length);
+  const user = useAuth((s) => s.user);
+  const logout = useAuth((s) => s.logout);
+  const location = useLocation();
+  const [pwOpen, setPwOpen] = useState(false);
+  const cashier = user?.role === 'cashier';
+  const admin = user?.role === 'admin';
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -85,6 +97,14 @@ export default function Layout() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
+
+  // yetkisi olmayan sayfaya doğrudan adresle gelinirse ana sayfasına yönlendir
+  if (user && !pageAllowed(user, location.pathname)) return <Navigate to={homeFor(user)} replace />;
+
+  const doLogout = () => {
+    if (hasPending() && !confirm('Kaydedilmemiş değişiklikleriniz var. Çıkış yaparsanız kaybolacak. Devam edilsin mi?')) return;
+    void logout();
+  };
 
   const nav = (
     <nav className="flex h-full flex-col gap-1 p-3" onClick={() => setMobile(false)}>
@@ -95,26 +115,35 @@ export default function Layout() {
           <p className="text-xs text-slate-500">{business}</p>
         </div>
       </div>
-      <button onClick={(e) => { e.stopPropagation(); setPalette(true); }} className="mb-2 flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700">
+      {!cashier && <button onClick={(e) => { e.stopPropagation(); setPalette(true); }} className="mb-2 flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700">
         <Search className="h-4 w-4" /> <span className="flex-1 text-left">Ara</span><kbd className="rounded bg-white px-1.5 text-[10px] font-semibold text-slate-400 dark:bg-slate-900">⌘K</kbd>
-      </button>
-      <NavItem to="/" icon={LayoutDashboard} end>Genel Bakış</NavItem>
-      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menüler</p>
-      {menus.map((m) => <NavItem key={m.id} to={`/menuler/${m.id}`} icon={BookOpen}>{m.name}</NavItem>)}
-      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Reçeteler</p>
-      <NavItem to="/urunler" icon={ChefHat}>Ürünler</NavItem>
-      <NavItem to="/ara-receteler" icon={Beaker}>Ara Reçeteler</NavItem>
-      <NavItem to="/toppingler" icon={Pizza}>Toppingler</NavItem>
-      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satış & Stok</p>
-      <NavItem to="/satis-girisi" icon={ShoppingCart}>Satış Girişi</NavItem>
-      <NavItem to="/stok" icon={Warehouse}>Stok</NavItem>
-      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satın alma</p>
-      <NavItem to="/hammaddeler" icon={Box}>Hammaddeler</NavItem>
-      <NavItem to="/tedarikciler" icon={Truck}>Tedarikçiler</NavItem>
-      <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Analiz</p>
-      <NavItem to="/simulasyon" icon={FlaskConical}>Fiyat Simülasyonu</NavItem>
-      <NavItem to="/menu-muhendisligi" icon={Target}>Menü Mühendisliği</NavItem>
-      <NavItem to="/veri-kontrol" icon={AlertTriangle} badge={issues}>Veri Kontrolü</NavItem>
+      </button>}
+      {cashier ? (
+        <NavItem to="/satis-girisi" icon={ShoppingCart}>Satış Girişi</NavItem>
+      ) : (<>
+        <NavItem to="/" icon={LayoutDashboard} end>Genel Bakış</NavItem>
+        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menüler</p>
+        {menus.map((m) => <NavItem key={m.id} to={`/menuler/${m.id}`} icon={BookOpen}>{m.name}</NavItem>)}
+        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Reçeteler</p>
+        <NavItem to="/urunler" icon={ChefHat}>Ürünler</NavItem>
+        <NavItem to="/ara-receteler" icon={Beaker}>Ara Reçeteler</NavItem>
+        <NavItem to="/toppingler" icon={Pizza}>Toppingler</NavItem>
+        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satış & Stok</p>
+        <NavItem to="/satis-girisi" icon={ShoppingCart}>Satış Girişi</NavItem>
+        <NavItem to="/stok" icon={Warehouse}>Stok</NavItem>
+        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satın alma</p>
+        <NavItem to="/hammaddeler" icon={Box}>Hammaddeler</NavItem>
+        <NavItem to="/tedarikciler" icon={Truck}>Tedarikçiler</NavItem>
+        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Analiz</p>
+        <NavItem to="/simulasyon" icon={FlaskConical}>Fiyat Simülasyonu</NavItem>
+        <NavItem to="/menu-muhendisligi" icon={Target}>Menü Mühendisliği</NavItem>
+        <NavItem to="/veri-kontrol" icon={AlertTriangle} badge={issues}>Veri Kontrolü</NavItem>
+        {admin && <>
+          <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Yönetim</p>
+          <NavItem to="/kullanicilar" icon={UserCog}>Kullanıcılar</NavItem>
+          <NavItem to="/degisiklik-gecmisi" icon={History}>Değişiklik Geçmişi</NavItem>
+        </>}
+      </>)}
       <div className="mt-auto pt-3"><SyncBadge /></div>
       <div className="flex items-center gap-1 pt-1">
         <div className="flex-1"><NavItem to="/ayarlar" icon={Settings}>Ayarlar</NavItem></div>
@@ -122,6 +151,19 @@ export default function Layout() {
           {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
       </div>
+      {user && (
+        <div className="mt-2 flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60" onClick={(e) => e.stopPropagation()}>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700 dark:bg-brand-950 dark:text-brand-300">
+            {user.displayName.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toLocaleUpperCase('tr')}
+          </div>
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="truncate text-sm font-medium" title={user.username}>{user.displayName}</p>
+            <p className="text-xs text-slate-500">{ROLES[user.role].label}</p>
+          </div>
+          <button title="Şifre değiştir" onClick={() => setPwOpen(true)} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"><KeyRound className="h-4 w-4" /></button>
+          <button title="Çıkış yap" onClick={doLogout} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-slate-700"><LogOut className="h-4 w-4" /></button>
+        </div>
+      )}
     </nav>
   );
 
@@ -141,7 +183,10 @@ export default function Layout() {
         </header>
         <main className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 sm:px-6 lg:px-8"><Outlet /></main>
       </div>
-      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <CommandPalette open={palette && !cashier} onClose={() => setPalette(false)} />
+      <Modal open={pwOpen} onClose={() => setPwOpen(false)} title="Şifre değiştir" size="sm">
+        <ChangePasswordForm key={String(pwOpen)} />
+      </Modal>
       <SaveBar />
     </div>
   );

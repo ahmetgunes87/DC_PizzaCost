@@ -7,10 +7,12 @@ import { analyze, roundUp, usageIndex, productListings } from '../lib/calc';
 import { money, pct } from '../lib/format';
 import { LineEditor } from '../components/LineEditor';
 import {
-  Badge, Button, Card, EmptyState, FcBar, Field, FoodCostBadge, IconButton, Input, NumInput, Select, Textarea, Toggle, tableCls, useConfirm,
+  Badge, Button, Card, EmptyState, FcBar, Field, FoodCostBadge, IconButton, Input, NumInput, ReadOnly, Select, Textarea, Toggle, tableCls, useConfirm,
 } from '../components/ui';
 import { C, TooltipBox, axisProps } from '../components/charts';
 import { AddToMenuModal } from './ProductsPage';
+import { RecordHistory } from '../components/AuditList';
+import { useCan } from '../lib/auth';
 
 export default function ProductDetail() {
   const { id = '' } = useParams();
@@ -24,6 +26,7 @@ export default function ProductDetail() {
   const [calcPrice, setCalcPrice] = useState<number | null>(null);
   const [addMenu, setAddMenu] = useState({ menuId: data.menus[0]?.id ?? '', catId: '' });
   const [addOpen, setAddOpen] = useState(false);
+  const canMenus = useCan('menus');
 
   const usedIn = useMemo(() => usageIndex(data).get(`product:${id}`) ?? [], [data, id]);
   if (!p) return <EmptyState title="Ürün bulunamadı"><Link to="/urunler" className="text-brand-700 underline">Ürünlere dön</Link></EmptyState>;
@@ -45,7 +48,10 @@ export default function ProductDetail() {
           <Toggle checked={!p.archived} onChange={(v) => st.setProductFlags([p.id], { archived: !v })} label={p.archived ? 'Pasif' : 'Aktif'} />
           <span className={p.archived ? 'pointer-events-none opacity-40' : ''} title={p.archived ? 'Pasif ürünler menüde gösterilmez' : undefined}>
             <Toggle checked={!p.hideInMenu && !p.archived && listings.length > 0}
-              onChange={(v) => { if (v && !listings.length) setAddOpen(true); else st.setProductFlags([p.id], { hideInMenu: !v }); }}
+              onChange={(v) => {
+                if (v && !listings.length) { if (canMenus) setAddOpen(true); else alert('Ürünü menüye eklemek için menü fiyatı yetkisi gerekiyor (Yönetici).'); }
+                else st.setProductFlags([p.id], { hideInMenu: !v });
+              }}
               label="Menüde göster" />
           </span>
         </div>
@@ -111,7 +117,8 @@ export default function ProductDetail() {
             </div>
           </Card>
 
-          <Card title="Menülerdeki fiyatı" padded={false}>
+          <ReadOnly when={!canMenus}>
+          <Card title="Menülerdeki fiyatı" padded={false} actions={!canMenus ? <span className="text-xs text-slate-400">Fiyat yetkisi yok</span> : undefined}>
             <table className={tableCls}>
               <tbody>
                 {listings.map((l) => {
@@ -136,15 +143,19 @@ export default function ProductDetail() {
             </div>
           </Card>
 
+          </ReadOnly>
+
           <Card title="Fiyat hesaplayıcı">
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Hedef food cost %"><NumInput value={calcFc} onChange={setCalcFc} suffix="%" /></Field>
+              <Field label="Hedef food cost %"><NumInput keepEnabled value={calcFc} onChange={setCalcFc} suffix="%" /></Field>
               <Field label="Gereken fiyat"><div className="flex h-9 items-center justify-end rounded-lg bg-slate-50 px-3 font-semibold tabular-nums dark:bg-slate-800">{calcFc ? money(analyze(cost, null, { ...s, targetFoodCostPct: calcFc }).targetPrice) : '—'}</div></Field>
-              <Field label="Denenecek fiyat"><NumInput value={calcPrice} onChange={setCalcPrice} allowEmpty suffix="₺" /></Field>
+              <Field label="Denenecek fiyat"><NumInput keepEnabled value={calcPrice} onChange={setCalcPrice} allowEmpty suffix="₺" /></Field>
               <Field label="Food cost / kâr">{(() => { const a = analyze(cost, calcPrice, s); return <div className="flex h-9 items-center justify-end gap-2 rounded-lg bg-slate-50 px-3 text-sm tabular-nums dark:bg-slate-800"><FoodCostBadge fc={a.foodCostPct} status={a.status} />{money(a.profit)}</div>; })()}</Field>
             </div>
             {s.priceIncludesVat && <p className="mt-2 text-xs text-slate-500">Fiyatlar KDV dahil (%{s.salesVatPct}) kabul ediliyor; food cost net fiyat üzerinden hesaplanır.</p>}
           </Card>
+
+          <RecordHistory entity="products" entityId={p.id} />
 
           {usedIn.length > 0 && (
             <Card title="Bu ürünü kullanan reçeteler">
