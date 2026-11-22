@@ -11,6 +11,7 @@ import {
   compare, tableCls, useConfirm, useSort, useToast,
 } from '../components/ui';
 import type { Ingredient, MoveType, StockMovement, StockRow } from '../types';
+import { IngredientPicker } from '../components/IngredientPicker';
 
 export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme' };
 const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber' };
@@ -135,7 +136,7 @@ export default function StockPage() {
       )}
 
       {modal?.kind === 'purchase' || modal?.kind === 'waste' ? (
-        <MoveModal kind={modal.kind} initialIngredient={modal.ingredientId} onClose={() => setModal(null)} onSaved={load} />
+        <MoveModal kind={modal.kind} initialIngredient={modal.ingredientId} stock={stock} onClose={() => setModal(null)} onSaved={load} />
       ) : null}
       {modal?.kind === 'count' && <CountModal stock={stock ?? new Map()} groups={groups} onClose={() => setModal(null)} onSaved={load} />}
       {modal?.kind === 'history' && <HistoryModal ingredientId={modal.ingredientId} onClose={() => setModal(null)} onChanged={load} />}
@@ -155,10 +156,10 @@ function MinStockInput({ ing }: { ing: Ingredient }) {
 // ---------------------------------------------------------- mal girişi / fire
 interface MoveRow { key: string; ingredientId: string; qty: number | null; unitIdx: number; price: number | null }
 
-function MoveModal({ kind, initialIngredient, onClose, onSaved }: { kind: 'purchase' | 'waste'; initialIngredient?: string; onClose: () => void; onSaved: () => void }) {
+function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind: 'purchase' | 'waste'; initialIngredient?: string; stock: Map<string, StockRow> | null; onClose: () => void; onSaved: () => void }) {
   const ingredients = useStore((s) => s.ingredients);
   const toast = useToast();
-  const sorted = useMemo(() => [...ingredients].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [ingredients]);
+  const stockQty = useMemo(() => new Map([...(stock ?? new Map<string, StockRow>()).values()].map((r) => [r.ingredientId, r.qty])), [stock]);
   const newRow = (id = ''): MoveRow => ({ key: uid('m'), ingredientId: id, qty: null, unitIdx: 0, price: ingredients.find((i) => i.id === id)?.packagePrice ?? null });
   const [rows, setRows] = useState<MoveRow[]>([newRow(initialIngredient)]);
   const [date, setDate] = useState(today());
@@ -214,9 +215,11 @@ function MoveModal({ kind, initialIngredient, onClose, onSaved }: { kind: 'purch
             const units = ing ? inputUnits(ing) : [];
             return (
               <tr key={r.key}>
-                <td><Select className="h-8" value={r.ingredientId} onChange={(e) => upd(r.key, { ingredientId: e.target.value, unitIdx: 0, price: ingredients.find((i) => i.id === e.target.value)?.packagePrice ?? null })}>
-                  <option value="">Seçin…</option>{sorted.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-                </Select></td>
+                <td>
+                  <IngredientPicker value={r.ingredientId} ingredients={ingredients} stock={stockQty} autoFocus={!r.ingredientId}
+                    onChange={(id) => upd(r.key, { ingredientId: id, unitIdx: 0, price: ingredients.find((i) => i.id === id)?.packagePrice ?? null })} />
+                  {ing && <p className="mt-0.5 px-1 text-xs text-slate-500">Mevcut: {fmtStock(stockQty.get(ing.id) ?? 0, ing.unit)} · Paket: {fmtStock(ing.packageSize, ing.unit)}</p>}
+                </td>
                 <td><NumInput compact allowEmpty value={r.qty} digits={3} onChange={(v) => upd(r.key, { qty: v })} /></td>
                 <td><Select className="h-8" value={r.unitIdx} disabled={!ing} onChange={(e) => upd(r.key, { unitIdx: Number(e.target.value) })}>{units.map((u, k) => <option key={k} value={k}>{u.label}</option>)}</Select></td>
                 {purchase && <td><NumInput compact allowEmpty value={r.price} suffix="₺" onChange={(v) => upd(r.key, { price: v })} /></td>}
