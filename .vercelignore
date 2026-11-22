@@ -1,0 +1,4 @@
+*.xlsx
+tools
+node_modules
+dist
