@@ -61,7 +61,10 @@ export interface Product {
   portions: number;
   notes: string;
   imageUrl?: string;
+  /** Pasif ürün: menüde görünmez, analiz ve maliyet özetlerine dahil edilmez */
   archived?: boolean;
+  /** Menüde gösterilmez (menüdeki yeri ve fiyatı korunur) */
+  hideInMenu?: boolean;
 }
 
 export interface MenuItem {

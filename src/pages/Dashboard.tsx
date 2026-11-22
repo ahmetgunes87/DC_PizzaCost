@@ -69,7 +69,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Ortalama kâr oranı" value={pct(avgFc === null ? null : 100 - avgFc)} hint={`Ortalama food cost ${pct(avgFc)}`} tone={avgFc !== null ? (statusOf(avgFc, s) === 'good' ? 'good' : 'warn') : 'default'} icon={<Wallet className="h-4 w-4" />} />
         <Stat label="Ağırlıklı food cost" value={pct(weighted)} hint="Σ maliyet / Σ satış fiyatı" icon={<TrendingUp className="h-4 w-4" />} />
-        <Stat label="Menüdeki ürün" value={rows.length} hint={`${data.products.length} reçete · ${data.subRecipes.length} ara reçete`} icon={<ChefHat className="h-4 w-4" />} />
+        <Stat label="Menüdeki ürün" value={rows.length} hint={`${data.products.filter((p) => !p.archived).length} aktif reçete · ${data.products.filter((p) => p.archived).length} pasif`} icon={<ChefHat className="h-4 w-4" />} />
         <Stat label="Dikkat gereken" value={problems.length} tone={problems.length ? 'bad' : 'good'} hint={`Food cost %${s.warningFoodCostPct} üstü veya zarar`} icon={<AlertTriangle className="h-4 w-4" />} />
         <Stat label="Fiyatı eksik" value={noPrice.length} tone={noPrice.length ? 'warn' : 'good'} hint={`${data.ingredients.length} hammadde kayıtlı`} icon={<Box className="h-4 w-4" />} />
       </div>

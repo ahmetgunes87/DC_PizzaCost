@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowDown, ArrowUp, Copy, Download, FolderPlus, MoreHorizontal, Pencil, Plus, Printer, Tags, Trash2, Wand2,
+  ArrowDown, ArrowUp, Copy, Download, Eye, FolderPlus, MoreHorizontal, Pencil, Plus, Printer, Tags, Trash2, Wand2,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
@@ -31,8 +31,12 @@ export default function MenuPage() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [addTo, setAddTo] = useState<string | null>(null);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
 
-  const rows = useMemo(() => menuRows(data, engine, menuId), [data, engine, menuId]);
+  // tüm satırlar (gizli/pasif dahil); hesaplar ve ortalamalar yalnızca görünenlerle yapılır
+  const allRows = useMemo(() => menuRows(data, engine, menuId, { includeHidden: true }), [data, engine, menuId]);
+  const rows = useMemo(() => allRows.filter((r) => !r.hidden), [allRows]);
+  const hiddenCount = allRows.length - rows.length;
   if (!menu) return <EmptyState title="Menü bulunamadı" />;
 
   const visible = (r: MenuRow) =>
@@ -82,21 +86,25 @@ export default function MenuPage() {
           { value: 'none', label: `Fiyatsız (${rows.filter((r) => r.a.status === 'none').length})` },
           { value: 'good', label: 'Hedefte' },
         ]} />
+        {hiddenCount > 0 && <Toggle checked={showHidden} onChange={setShowHidden} label={`Gizli / pasif ürünleri göster (${hiddenCount})`} />}
         {selected.size > 0 && <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Seçimi temizle</Button>}
       </div>
 
       <div className="space-y-4">
         {menu.categories.map((c, ci) => {
-          const catRows = rows.filter((r) => r.categoryId === c.id && visible(r));
+          const catRows = (showHidden ? allRows : rows).filter((r) => r.categoryId === c.id && visible(r) && !(r.hidden && filter !== 'all'));
           const all = rows.filter((r) => r.categoryId === c.id);
           const fc = avg(all.map((r) => r.a.foodCostPct));
           if (!catRows.length && (q || filter !== 'all')) return null;
-          const allSel = catRows.length > 0 && catRows.every((r) => selected.has(key(r)));
+          const selectable = catRows.filter((r) => !r.hidden);
+          const allSel = selectable.length > 0 && selectable.every((r) => selected.has(key(r)));
+          const catHidden = allRows.filter((r) => r.categoryId === c.id && r.hidden).length;
           return (
             <Card key={c.id} padded={false}
               title={<span id={`cat-${c.id}`} className="flex items-center gap-2">
                 <TextInlineEdit value={c.name} onChange={(v) => st.renameCategory(menu.id, c.id, v)} className="w-auto font-semibold" />
                 <Badge>{all.length} ürün</Badge>
+                {catHidden > 0 && <Badge tone="amber">{catHidden} gizli</Badge>}
                 <Badge tone={fc === null ? 'slate' : fc > s.warningFoodCostPct ? 'red' : fc > s.targetFoodCostPct ? 'amber' : 'green'}>Ort. kâr {pct(fc === null ? null : 100 - fc)}</Badge>
               </span>}
               actions={<div className="flex items-center print:hidden">
@@ -112,7 +120,7 @@ export default function MenuPage() {
                 <table className={clsx(tableCls, 'min-w-[1000px]')}>
                   <thead>
                     <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      <th className="w-8 px-3 py-2 print:hidden"><input type="checkbox" checked={allSel} onChange={() => setSelected((p) => { const n = new Set(p); catRows.forEach((r) => allSel ? n.delete(key(r)) : n.add(key(r))); return n; })} /></th>
+                      <th className="w-8 px-3 py-2 print:hidden"><input type="checkbox" checked={allSel} onChange={() => setSelected((p) => { const n = new Set(p); selectable.forEach((r) => allSel ? n.delete(key(r)) : n.add(key(r))); return n; })} /></th>
                       <th className="px-3 py-2">Ürün</th>
                       <th className="px-3 py-2 text-right">Maliyet</th>
                       <th className="px-3 py-2 text-right" title={`Maliyet × ${s.recommendedMultiplier}`}>Tavsiye</th>
@@ -128,11 +136,19 @@ export default function MenuPage() {
                   </thead>
                   <tbody>
                     {catRows.map((r) => (
-                      <tr key={key(r)} className={clsx(selected.has(key(r)) && 'bg-brand-50/60 dark:bg-brand-950/30')}>
-                        <td className="print:hidden"><input type="checkbox" checked={selected.has(key(r))} onChange={() => toggleSel(key(r))} /></td>
+                      <tr key={key(r)} className={clsx(selected.has(key(r)) && 'bg-brand-50/60 dark:bg-brand-950/30', r.hidden && 'print:hidden [&>td:not(:nth-child(2))]:opacity-40 [&>td:nth-child(2)>a]:opacity-60')}>
+                        <td className="print:hidden">{!r.hidden && <input type="checkbox" checked={selected.has(key(r))} onChange={() => toggleSel(key(r))} />}</td>
                         <td>
                           <Link to={`/urunler/${r.product?.id}`} className="font-medium hover:text-brand-700 hover:underline">{r.product?.name ?? '— silinmiş ürün —'}</Link>
                           {r.product && !r.product.lines.length && <Badge tone="red" className="ml-2">Reçete yok</Badge>}
+                          {r.hidden && (
+                            <span className="ml-2 inline-flex items-center gap-1">
+                              <Badge tone="amber">{r.hidden === 'inactive' ? 'Pasif' : 'Menüde gizli'}</Badge>
+                              <button className="inline-flex items-center gap-0.5 text-xs text-brand-700 hover:underline" onClick={() => st.setProductFlags([r.item.productId], { archived: false, hideInMenu: false })}>
+                                <Eye className="h-3 w-3" />{r.hidden === 'inactive' ? 'Aktif yap ve göster' : 'Göster'}
+                              </button>
+                            </span>
+                          )}
                         </td>
                         <td className="text-right tabular-nums">{money(r.a.cost)}</td>
                         <td className="text-right tabular-nums text-slate-500">{money(r.a.recommended, s.currency, 0)}</td>
@@ -226,7 +242,7 @@ function AddItemModal({ menuId, catId, onClose }: { menuId: string; catId: strin
           <button key={p.id} disabled={inMenu.has(p.id)} onClick={() => catId && st.addMenuItem(menuId, catId, p.id, roundUp(engine.productCost(p.id) * st.settings.recommendedMultiplier, st.settings.roundTo))}
             className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-40 dark:hover:bg-slate-800">
             <span className="font-medium">{p.name}</span>
-            <span className="tabular-nums text-slate-500">{inMenu.has(p.id) ? 'Eklendi' : money(engine.productCost(p.id))}</span>
+            <span className="tabular-nums text-slate-500">{inMenu.has(p.id) ? (p.hideInMenu ? 'Eklendi (gizli)' : 'Eklendi') : money(engine.productCost(p.id))}</span>
           </button>
         ))}
       </div>

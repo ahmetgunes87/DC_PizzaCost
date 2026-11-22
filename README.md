@@ -85,6 +85,7 @@ Hesaplar Excel ile aynıdır: tavsiye fiyat = maliyet × 3,3, kâr oranı = 1 �
 - **Fiyat geçmişi** ve grafiği; Excel/CSV fiyat listesinden toplu fiyat güncelleme
 - **Çoklu menü / şube**: aynı reçete farklı menülerde farklı fiyatla
 - **Satış girişi ve stok takibi**: satışlar reçeteye göre hammadde stoğundan düşülür
+- **Aktif / pasif ve menüde göster**: pasif ürünler menüde görünmez ve analizlere (ortalamalar, simülasyon, menü mühendisliği) dahil edilmez; menüde gizlenen ürünün yeri ve fiyatı korunur
 - **Veri kontrolü**: zararına satılan, fiyatı eksik, reçetesi boş ürünler, silinmiş kayıtlara bağlı satırlar
 - Tüm veriyi Excel'e aktarma, yazdırılabilir menü fiyat listesi, karanlık tema, ⌘K / Ctrl+K hızlı arama
 - İsteğe bağlı: satış fiyatlarını KDV dahil kabul edip food cost'u net fiyattan hesaplama

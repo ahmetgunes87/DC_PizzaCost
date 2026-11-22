@@ -7,9 +7,10 @@ import { analyze, roundUp, usageIndex, productListings } from '../lib/calc';
 import { money, pct } from '../lib/format';
 import { LineEditor } from '../components/LineEditor';
 import {
-  Badge, Button, Card, EmptyState, FcBar, Field, FoodCostBadge, IconButton, Input, NumInput, Select, Textarea, tableCls, useConfirm,
+  Badge, Button, Card, EmptyState, FcBar, Field, FoodCostBadge, IconButton, Input, NumInput, Select, Textarea, Toggle, tableCls, useConfirm,
 } from '../components/ui';
 import { C, TooltipBox, axisProps } from '../components/charts';
+import { AddToMenuModal } from './ProductsPage';
 
 export default function ProductDetail() {
   const { id = '' } = useParams();
@@ -22,6 +23,7 @@ export default function ProductDetail() {
   const [calcFc, setCalcFc] = useState<number | null>(data.settings.targetFoodCostPct);
   const [calcPrice, setCalcPrice] = useState<number | null>(null);
   const [addMenu, setAddMenu] = useState({ menuId: data.menus[0]?.id ?? '', catId: '' });
+  const [addOpen, setAddOpen] = useState(false);
 
   const usedIn = useMemo(() => usageIndex(data).get(`product:${id}`) ?? [], [data, id]);
   if (!p) return <EmptyState title="Ürün bulunamadı"><Link to="/urunler" className="text-brand-700 underline">Ürünlere dön</Link></EmptyState>;
@@ -39,6 +41,14 @@ export default function ProductDetail() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <IconButton title="Geri" onClick={() => nav(-1)}><ArrowLeft className="h-4 w-4" /></IconButton>
         <Input value={p.name} onChange={(e) => st.updateProduct(p.id, { name: e.target.value })} className="h-11 max-w-md text-xl font-bold" />
+        <div className="flex items-center gap-4 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+          <Toggle checked={!p.archived} onChange={(v) => st.setProductFlags([p.id], { archived: !v })} label={p.archived ? 'Pasif' : 'Aktif'} />
+          <span className={p.archived ? 'pointer-events-none opacity-40' : ''} title={p.archived ? 'Pasif ürünler menüde gösterilmez' : undefined}>
+            <Toggle checked={!p.hideInMenu && !p.archived && listings.length > 0}
+              onChange={(v) => { if (v && !listings.length) setAddOpen(true); else st.setProductFlags([p.id], { hideInMenu: !v }); }}
+              label="Menüde göster" />
+          </span>
+        </div>
         <div className="ml-auto flex gap-2">
           <Button icon={<Copy className="h-4 w-4" />} onClick={() => nav(`/urunler/${st.duplicateProduct(p.id)}`)}>Kopyala</Button>
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={async () => {
@@ -49,6 +59,16 @@ export default function ProductDetail() {
         </div>
       </div>
 
+      {p.archived && (
+        <p className="mb-4 rounded-lg bg-amber-50 px-4 py-2.5 text-sm text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900">
+          Bu ürün <b>pasif</b>: menüde görünmez; Genel Bakış, menü ortalamaları, simülasyon ve menü mühendisliği hesaplarına dahil edilmez. Reçete ve maliyeti korunur.
+        </p>
+      )}
+      {!p.archived && p.hideInMenu && listings.length > 0 && (
+        <p className="mb-4 rounded-lg bg-slate-100 px-4 py-2.5 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          Bu ürün menüde <b>gizli</b>. Menüdeki yeri ve fiyatı korunuyor; "Menüde göster" ile tekrar görünür olur.
+        </p>
+      )}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
           <Card title="Reçete" actions={
@@ -133,6 +153,7 @@ export default function ProductDetail() {
           )}
         </div>
       </div>
+      {addOpen && <AddToMenuModal product={p} onClose={() => setAddOpen(false)} />}
       {dialog}
     </div>
   );

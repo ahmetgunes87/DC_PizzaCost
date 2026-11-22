@@ -161,6 +161,7 @@ const tables = [
 /** Sonradan eklenen sütunlar (mevcut tablolara ALTER ile eklenir) */
 const columns = [
   ['Ingredients', 'MinStock', 'DECIMAL(19,6) NULL'],
+  ['Products', 'HideInMenu', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_Products_HideInMenu DEFAULT 0`],
 ];
 
 const indexes = [

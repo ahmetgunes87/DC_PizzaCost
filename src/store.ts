@@ -40,6 +40,8 @@ interface Actions {
   addProduct: (p?: Partial<Product>) => string;
   updateProduct: (id: string, p: Partial<Product>) => void;
   deleteProduct: (id: string) => void;
+  /** Birden çok ürünün aktif/pasif ve menüde göster bayraklarını değiştirir */
+  setProductFlags: (ids: string[], p: Pick<Product, 'archived' | 'hideInMenu'>) => void;
   duplicateProduct: (id: string) => string;
   // satırlar (ürün, ara reçete)
   setLines: (owner: { kind: 'product' | 'sub'; id: string }, lines: RecipeLine[]) => void;
@@ -161,6 +163,15 @@ export const useStore = create<Store>()(
         set((s) => {
           const x = s.products.find((i) => i.id === id);
           if (x) Object.assign(x, p);
+        }),
+      setProductFlags: (ids, p) =>
+        set((s) => {
+          const set_ = new Set(ids);
+          s.products.forEach((x) => {
+            if (!set_.has(x.id)) return;
+            if (p.archived !== undefined) { if (p.archived) x.archived = true; else delete x.archived; }
+            if (p.hideInMenu !== undefined) { if (p.hideInMenu) x.hideInMenu = true; else delete x.hideInMenu; }
+          });
         }),
       deleteProduct: (id) =>
         set((s) => {

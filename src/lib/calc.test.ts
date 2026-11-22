@@ -70,3 +70,30 @@ describe('stoktan düşüm (reçete açılımı)', () => {
     }
   });
 });
+
+import { avg as avgOf, menuRows as rowsOf } from './calc';
+describe('aktif/pasif ve menüde göster', () => {
+  const withFlags = (patch: Record<string, { archived?: boolean; hideInMenu?: boolean }>): AppData => ({
+    ...data, products: data.products.map((p) => ({ ...p, ...(patch[p.id] ?? {}) })),
+  });
+  it('pasif ve gizli ürünler menü satırlarına ve ortalamalara girmez', () => {
+    const base = rowsOf(data, new CostEngine(data), 'm1');
+    const d = withFlags({ p5: { archived: true }, p1: { hideInMenu: true } }); // Bonfile pizza pasif, Margarita gizli
+    const e = new CostEngine(d);
+    const rows = rowsOf(d, e, 'm1');
+    expect(rows.length).toBe(base.length - 2);
+    expect(rows.some((r) => r.item.productId === 'p5' || r.item.productId === 'p1')).toBe(false);
+    const all = rowsOf(d, e, 'm1', { includeHidden: true });
+    expect(all.length).toBe(base.length);
+    expect(all.find((r) => r.item.productId === 'p5')!.hidden).toBe('inactive');
+    expect(all.find((r) => r.item.productId === 'p1')!.hidden).toBe('hidden');
+    // Bonfile pizza (FC %39) çıkınca pizza ortalama FC düşer
+    const pizzaFc = (rs: typeof rows) => avgOf(rs.filter((r) => r.categoryName === 'Pizzalar').map((r) => r.a.foodCostPct))!;
+    const withoutBoth = base.filter((r) => r.item.productId !== 'p5' && r.item.productId !== 'p1');
+    expect(pizzaFc(rows)).toBeCloseTo(pizzaFc(withoutBoth), 10);
+  });
+  it('pasif ürünün kendi maliyeti ve onu kullanan reçeteler değişmez', () => {
+    const d = withFlags({ p5: { archived: true } });
+    expect(new CostEngine(d).productCost('p5')).toBeCloseTo(new CostEngine(data).productCost('p5'), 10);
+  });
+});

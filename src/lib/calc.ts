@@ -257,15 +257,30 @@ export interface MenuRow {
   item: MenuItem;
   product: Product | undefined;
   a: PriceAnalysis;
+  /** Menüde görünmeme nedeni: pasif ürün veya menüde gizli */
+  hidden: 'inactive' | 'hidden' | null;
 }
 
-export function menuRows(data: AppData, engine: CostEngine, menuId: string): MenuRow[] {
+export function hiddenReason(p: Product | undefined): MenuRow['hidden'] {
+  if (!p) return null;
+  if (p.archived) return 'inactive';
+  if (p.hideInMenu) return 'hidden';
+  return null;
+}
+
+/**
+ * Menüdeki ürün satırları ve fiyat analizleri.
+ * Varsayılan olarak pasif ve menüde gizli ürünler dahil edilmez (ortalamalar, analizler, simülasyon).
+ */
+export function menuRows(data: AppData, engine: CostEngine, menuId: string, opts: { includeHidden?: boolean } = {}): MenuRow[] {
   const menu = data.menus.find((m) => m.id === menuId);
   if (!menu) return [];
   const rows: MenuRow[] = [];
   for (const c of menu.categories) {
     for (const it of c.items) {
       const product = engine.product(it.productId);
+      const hidden = hiddenReason(product);
+      if (hidden && !opts.includeHidden) continue;
       const cost = product ? engine.productCost(product.id) : 0;
       rows.push({
         categoryId: c.id,
@@ -273,6 +288,7 @@ export function menuRows(data: AppData, engine: CostEngine, menuId: string): Men
         item: it,
         product,
         a: analyze(cost, it.price, data.settings, { oldPrice: it.oldPrice }),
+        hidden,
       });
     }
   }

@@ -25,7 +25,7 @@ export default function IssuesPage() {
   const live = useMemo(() => {
     const out: Live[] = [];
     const usage = usageIndex(data);
-    data.products.forEach((p) => {
+    data.products.filter((p) => !p.archived).forEach((p) => {
       if (!p.lines.length) out.push({ level: 'error', area: 'Ürün', item: p.name, message: 'Reçetesi boş; maliyeti 0 görünüyor.', to: `/urunler/${p.id}` });
       p.lines.forEach((l) => {
         if (l.type !== 'fixed' && !(l.type === 'ingredient' ? engine.ingredient(l.refId) : l.type === 'sub' ? engine.sub(l.refId) : engine.product(l.refId)))

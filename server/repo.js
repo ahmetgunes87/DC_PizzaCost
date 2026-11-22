@@ -80,7 +80,7 @@ export async function loadAll() {
     })),
     products: prods.map((r) => ({
       id: r.Id, name: r.Name, portions: num(r.Portions), notes: r.Notes ?? '', lines: linesOf('product', r.Id),
-      ...(r.ImageUrl ? { imageUrl: r.ImageUrl } : {}), ...(r.Archived ? { archived: true } : {}),
+      ...(r.ImageUrl ? { imageUrl: r.ImageUrl } : {}), ...(r.Archived ? { archived: true } : {}), ...(r.HideInMenu ? { hideInMenu: true } : {}),
     })),
     menus: menus.map((m) => ({
       id: m.Id, name: m.Name,
@@ -186,7 +186,7 @@ const writers = {
     need(x, 'id', 'name');
     await upsert(tx, 'Products', x.id, {
       Name: [sql.NVarChar(200), str(x.name, 200)], Portions: [DEC, num(x.portions) ?? 1], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null],
-      ImageUrl: [sql.NVarChar(1000), str(x.imageUrl, 1000)], Archived: [sql.Bit, !!x.archived],
+      ImageUrl: [sql.NVarChar(1000), str(x.imageUrl, 1000)], Archived: [sql.Bit, !!x.archived], HideInMenu: [sql.Bit, !!x.hideInMenu],
     });
     await replaceLines(tx, 'product', x.id, x.lines);
   },

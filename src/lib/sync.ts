@@ -179,7 +179,9 @@ function describe(key: string, p: Pending, data: Store): ChangeSummary {
           ['vatPct', 'KDV %'], ['wastePct', 'Fire %'], ['group', 'Grup'], ['supplier', 'Tedarikçi'], ['minStock', 'Min. stok'], ['notes', 'Not']]);
         break;
       case 'products':
-        details = [...fieldDiffs(base, cur, [['name', 'Ad'], ['portions', 'Porsiyon'], ['notes', 'Not']]), ...linesNote(base as { lines?: unknown[] }, cur as { lines?: unknown[] })];
+        details = [...fieldDiffs(base, cur, [['name', 'Ad'], ['portions', 'Porsiyon'], ['notes', 'Not'],
+          ['archived', 'Durum', (v) => (v ? 'Pasif' : 'Aktif')], ['hideInMenu', 'Menüde', (v) => (v ? 'Gizli' : 'Gösteriliyor')]]),
+          ...linesNote(base as { lines?: unknown[] }, cur as { lines?: unknown[] })];
         break;
       case 'subRecipes':
         details = [...fieldDiffs(base, cur, [['name', 'Ad'], ['yieldQty', 'Çıkan miktar'], ['yieldUnit', 'Birim'], ['costFactor', 'Ek katsayı'], ['notes', 'Not']]),
