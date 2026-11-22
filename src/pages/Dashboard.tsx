@@ -16,6 +16,7 @@ import { fmtDate, money, pct, today } from '../lib/format';
 import { Badge, Button, Card, EmptyState, FoodCostBadge, PageHeader, Tabs, tableCls, useToast } from '../components/ui';
 import { exportSheetsXlsx, type SheetSpec } from '../lib/excel';
 import { C, TooltipBox, axisProps } from '../components/charts';
+import { buildVariance, countPeriods, type VarianceSummary } from '../lib/variance';
 import type { SalesOrder, StockRow } from '../types';
 
 type Period = '7' | '30' | '90';
@@ -43,6 +44,20 @@ export default function Dashboard() {
       .catch((e) => { if (alive) { setOrders([]); setStock([]); setLoadErr((e as Error).message); } });
     return () => { alive = false; };
   }, [period]);
+
+  // son sayım dönemindeki açıklanamayan kayıp
+  const [varLoss, setVarLoss] = useState<{ from: string; to: string; s: VarianceSummary } | null | undefined>(undefined);
+  const ingredients = data.ingredients;
+  useEffect(() => {
+    let alive = true;
+    api.countDates().then(async (d) => {
+      const p = countPeriods(d.map((x) => x.date), 1)[0];
+      if (!p) { if (alive) setVarLoss(null); return; }
+      const r = await api.variance(p[0], p[1]);
+      if (alive) setVarLoss({ from: p[0], to: p[1], s: buildVariance(r, ingredients) });
+    }).catch(() => alive && setVarLoss(null));
+    return () => { alive = false; };
+  }, [ingredients]);
 
   const rows = useMemo(() => menuRows(data, engine, menuId), [data, engine, menuId]);
   const priced = rows.filter((r) => r.a.foodCostPct !== null);
@@ -293,7 +308,7 @@ export default function Dashboard() {
       </div>
 
       {/* ---- KPI'lar */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
         <Kpi icon={<Wallet className="h-4 w-4" />} label={`Ciro (${period} gün)`} value={hasSales ? money(sales.revenue, s.currency, 0) : '—'}
           hint={hasSales ? `${sales.count} giriş · ${sales.qty.toLocaleString('tr-TR')} porsiyon` : <Link to="/satis-girisi" className="text-brand-700 hover:underline">Satış girişi yapın →</Link>} />
         <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Brüt kâr" value={hasSales ? money(sales.profit, s.currency, 0) : '—'}
@@ -307,6 +322,10 @@ export default function Dashboard() {
           hint={`Ort. kâr oranı ${pct(avgFc === null ? null : 100 - avgFc)} · ${rows.length} ürün`} />
         <Kpi icon={<Box className="h-4 w-4" />} label="Stok değeri" value={stock ? money(stockAlerts.value, s.currency, 0) : '…'}
           hint={stockAlerts.list.length ? <span className="text-amber-600">{stockAlerts.list.length} kritik kalem</span> : `${stockAlerts.tracked} kalem takipte`} />
+        <Kpi icon={<PackageX className="h-4 w-4" />} label="Açıklanamayan kayıp" value={varLoss ? money(varLoss.s.loss, s.currency, 0) : varLoss === null ? '—' : '…'}
+          tone={varLoss ? (varLoss.s.loss > 0 && (varLoss.s.lossPct ?? 0) > 3 ? 'bad' : 'good') : undefined}
+          hint={varLoss ? <Link to="/varyans" className="hover:underline">{shortDate(varLoss.from)}–{shortDate(varLoss.to)} sayımı{varLoss.s.lossPct !== null ? ` · teorik tüketimin ${pct(varLoss.s.lossPct)}'i` : ''} →</Link>
+            : varLoss === null ? <Link to="/stok" className="text-brand-700 hover:underline">İki sayım gerekli →</Link> : undefined} />
       </div>
 
       {/* ---- trend + dikkat */}

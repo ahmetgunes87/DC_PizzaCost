@@ -7,7 +7,7 @@ import { getPool } from './db.js';
 import { COLLECTIONS, httpError, loadAll, readSeed, replaceAll } from './repo.js';
 import {
   addMovements, createOrder, deleteMovement, deleteOrder, exportStock, listMovements, listOrders, stockCount, stockSummary,
-  deletePosMapping, deletePosTemplate, importPos, posConfig, posOrdersOn, savePosMappings, savePosTemplate,
+  countDates, variance, deletePosMapping, deletePosTemplate, importPos, posConfig, posOrdersOn, savePosMappings, savePosTemplate,
 } from './stock.js';
 import {
   authenticate, checkRateLimit, checkSetupCode, clearFailures, createSession, createUser, destroySession, finishSetup, listUsers,
@@ -210,6 +210,11 @@ export function createApp() {
     await audit(null, { user: req.user, action: 'delete', entity: 'orders', entityId: req.params.id, entityName: 'Satış girişi silindi (stok geri alındı)' });
     res.json({ ok: true });
   }));
+
+  // ---- varyans (okuma; kasa dışındaki herkes)
+  const notCashier = (req, _res, next) => next(req.user.role === 'cashier' ? httpError(403, 'Bu rapor için yetkiniz yok') : undefined);
+  app.get('/api/stock/count-dates', notCashier, wrap(async (_req, res) => res.json(await countDates())));
+  app.get('/api/stock/variance', notCashier, wrap(async (req, res) => res.json(await variance(req.query))));
 
   // ---- POS aktarımı
   app.get('/api/pos/config', wrap(async (_req, res) => res.json(await posConfig())));

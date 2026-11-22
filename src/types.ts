@@ -166,6 +166,26 @@ export interface StockRow {
   purchasedQty: number;
 }
 
+/** Dönem varyansı (temel birimde): /api/stock/variance */
+export interface VarianceRow {
+  ingredientId: string;
+  opening: number;
+  closing: number;
+  purchased: number;
+  adjusted: number;
+  /** Teorik tüketim (satışlardan reçeteyle) */
+  sold: number;
+  /** Kayıtlı fire */
+  wasted: number;
+  /** Sayım farklarından çıkan açıklanamayan kayıp (+ kayıp, − fazla) */
+  unexplained: number;
+  /** Dönem içinde sayıldı mı */
+  counted: boolean;
+  /** Açılıştan önce hiç sayılmış mı */
+  countedBefore: boolean;
+  lastCount: string | null;
+}
+
 export interface StockMovement {
   id: string;
   date: string;

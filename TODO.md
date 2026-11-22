@@ -61,17 +61,17 @@ Elle satış girişini ortadan kaldırmak.
 
 ---
 
-## 3. Varyans raporu (teorik ve gerçek tüketim) — **Öncelik: Yüksek** · Efor: M
+## 3. Varyans raporu (teorik ve gerçek tüketim) — **Öncelik: Yüksek** · Efor: M · ✅ Tamamlandı
 
 Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve satış verisi (madde 2).
 
-- [ ] İki sayım tarihi arasında hesaplanacaklar:
+- [x] İki sayım tarihi arasında hesaplanacaklar:
   - açılış stoğu + mal girişleri − kapanış stoğu = **gerçek tüketim**
   - satışlardan reçeteyle hesaplanan = **teorik tüketim**
-- [ ] Hammadde bazında fark (miktar ve ₺), farkın büyüklüğüne göre sıralama
-- [ ] Kayıtlı fire hareketlerinin ayrı gösterilmesi (açıklanan ve açıklanamayan kayıp)
-- [ ] Dönemsel karşılaştırma ve Genel Bakış'a "açıklanamayan kayıp ₺" göstergesi
-- [ ] Excel'e aktarma
+- [x] Hammadde bazında fark (miktar ve ₺), farkın büyüklüğüne göre sıralama
+- [x] Kayıtlı fire hareketlerinin ayrı gösterilmesi (açıklanan ve açıklanamayan kayıp)
+- [x] Dönemsel karşılaştırma ve Genel Bakış'a "açıklanamayan kayıp ₺" göstergesi
+- [x] Excel'e aktarma
 
 **Kabul:** Seçilen dönem için en çok kayıp veren 10 hammadde ₺ olarak listelenir.
 
@@ -214,6 +214,7 @@ Gereksinim: yeterli satış ve stok geçmişi.
 - [x] Satış girişi ve stok takibi (`f722859`)
 - [x] Kullanıcı girişi, roller, değişiklik geçmişi ve eşzamanlı düzenleme uyarısı (madde 1)
 - [x] POS Z raporu içe aktarma (madde 2a)
+- [x] Varyans raporu ve Genel Bakış'ta açıklanamayan kayıp göstergesi (madde 3)
 - [x] Aranabilir hammadde seçici: mal girişi (`afb58c0`), tedarikçi (`5f34da6`)
 - [x] Onaylı kaydetme (otomatik kayıt yerine) (`ea7dd8d`)
 - [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)

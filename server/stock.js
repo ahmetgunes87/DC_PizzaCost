@@ -105,7 +105,8 @@ export function stockCount({ date, note, counts }) {
       const counted = Number(c.counted);
       if (!Number.isFinite(counted) || counted < 0) throw httpError(400, 'Sayılan miktar geçersiz');
       const diff = Math.round((counted - (cur.get(c.ingredientId) ?? 0)) * 1e6) / 1e6;
-      if (diff !== 0) rows.push([randomUUID(), d, 'count', c.ingredientId, diff, null, null, str(note || 'Sayım', 500)]);
+      // fark 0 olsa da kaydedilir: varyans raporu hangi hammaddenin hangi gün sayıldığını buradan bilir
+      rows.push([randomUUID(), d, 'count', c.ingredientId, diff, null, null, str(note || 'Sayım', 500)]);
     }
     await insertMany(tx, 'StockMovements', MOVE_COLS, rows);
     return rows.length;
@@ -118,6 +119,45 @@ export async function deleteMovement(id) {
   if (!r.recordset.length) throw httpError(404, 'Hareket bulunamadı');
   if (r.recordset[0].OrderId) throw httpError(400, 'Satış hareketleri satış girişi silinerek geri alınır');
   await pool.request().input('id', ID, id).query(`DELETE FROM ${T('StockMovements')} WHERE Id=@id`);
+}
+
+// ------------------------------------------------------------- varyans
+/** Sayım yapılan günler (son 60) ve o gün sayılan hammadde sayısı */
+export async function countDates() {
+  const pool = await getPool();
+  const r = await pool.request().query(`
+    SELECT TOP 60 MoveDate, COUNT(DISTINCT IngredientId) AS Items
+    FROM ${T('StockMovements')} WHERE MoveType='count' GROUP BY MoveDate ORDER BY MoveDate DESC`);
+  return r.recordset.map((x) => ({ date: isoDate(x.MoveDate), items: x.Items }));
+}
+
+/**
+ * Dönem varyansı: açılış = `from` günü sonundaki stok, kapanış = `to` günü sonundaki stok.
+ * Gerçek tüketim = açılış + giriş + düzeltme − kapanış; teorik = satışlardan reçeteyle düşülen; fire = kayıtlı fire.
+ * Açıklanamayan kayıp = gerçek − teorik − fire = dönemdeki sayım farklarının eksisi.
+ */
+export async function variance({ from, to } = {}) {
+  const f = toDate(from), t = toDate(to);
+  if (f >= t) throw httpError(400, 'Kapanış tarihi açılıştan sonra olmalı');
+  const pool = await getPool();
+  const r = await pool.request().input('f', sql.Date, f).input('t', sql.Date, t).query(`
+    SELECT IngredientId,
+      SUM(CASE WHEN MoveDate<=@f THEN Qty ELSE 0 END) AS Opening,
+      SUM(CASE WHEN MoveDate<=@t THEN Qty ELSE 0 END) AS Closing,
+      SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='purchase' THEN Qty ELSE 0 END) AS Purchased,
+      SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='adjust' THEN Qty ELSE 0 END) AS Adjusted,
+      -SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='sale' THEN Qty ELSE 0 END) AS Sold,
+      -SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='waste' THEN Qty ELSE 0 END) AS Wasted,
+      -SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='count' THEN Qty ELSE 0 END) AS Unexplained,
+      SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='count' THEN 1 ELSE 0 END) AS CountRows,
+      SUM(CASE WHEN MoveDate<=@f AND MoveType='count' THEN 1 ELSE 0 END) AS CountedBefore,
+      MAX(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='count' THEN MoveDate END) AS LastCount
+    FROM ${T('StockMovements')} WHERE MoveDate<=@t GROUP BY IngredientId`);
+  return r.recordset.map((x) => ({
+    ingredientId: x.IngredientId, opening: num(x.Opening), closing: num(x.Closing), purchased: num(x.Purchased), adjusted: num(x.Adjusted),
+    sold: num(x.Sold), wasted: num(x.Wasted), unexplained: num(x.Unexplained),
+    counted: x.CountRows > 0, countedBefore: x.CountedBefore > 0, lastCount: x.LastCount ? isoDate(x.LastCount) : null,
+  }));
 }
 
 // --------------------------------------------------------- satış girişleri

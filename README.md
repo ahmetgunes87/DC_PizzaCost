@@ -72,6 +72,10 @@ topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppl
 - Stok miktarları hammaddenin temel biriminde (g, ml, adet) tutulur; ekranda kg/lt olarak gösterilir.
 - İlk kullanımda **Stok → Sayım gir** ile eldeki mevcut stokları girin.
 - Satış girişleri **Menü Mühendisliği**'ne aylık adet olarak aktarılabilir.
+- **Varyans Raporu** (Analiz): iki sayım arasında gerçek tüketim (açılış + giriş − kapanış), satışlardan
+  hesaplanan teorik tüketim, kayıtlı fire ve açıklanamayan kayıp (₺, alış fiyatı + KDV ile). En çok kayıp veren
+  10 hammadde, sayım dönemlerine göre karşılaştırma ve Excel. Genel Bakış'ta son sayım dönemindeki kayıp görünür.
+  Sayımda farkı 0 olan kalemler de kaydedilir (hangi kalemin sayıldığı bilinsin diye).
 - **POS Aktarımı**: kasanın günlük ürün satış raporu (Excel/CSV, Z raporu) yüklenir. Sütunlar otomatik
   tahmin edilir ve şablon olarak saklanabilir; POS ürün adları reçetelerle bir kez eşleştirilir (öneri sunulur,
   içecek gibi reçetesizler "yok say" ile geçilir) ve sonraki aktarımlarda hatırlanır. Tarih sütunu varsa çok

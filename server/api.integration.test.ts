@@ -228,6 +228,30 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('DELETE', `/api/orders/${orders[0].id}`, undefined, { cookie: admin });
   });
 
+  it('varyans: açılış + giriş − kapanış, teorik, fire ve açıklanamayan kayıp', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const a = data.ingredients[5].id, b = data.ingredients[6].id;
+    const c = (date: string, counts: any[]) => call('POST', '/api/stock/count', { date, note: 'Test sayımı', counts }, { cookie: admin });
+    expect((await c('2026-11-21', [{ ingredientId: a, counted: 1000 }, { ingredientId: b, counted: 50 }])).status).toBe(200);
+    expect((await call('POST', '/api/stock/movements', [
+      { date: '2026-11-22', type: 'purchase', ingredientId: a, qty: 5000, unitPrice: null, note: '' },
+      { date: '2026-11-22', type: 'waste', ingredientId: a, qty: -200, unitPrice: null, note: 'yandı' },
+    ], { cookie: admin })).status).toBe(200);
+    const o = await call('POST', '/api/orders', { date: '2026-11-22', note: '', items: [{ productId: 'p1', productName: 'Margarita', qty: 10, unitCost: 1, unitPrice: 1 }], consumption: [{ ingredientId: a, qty: 4000 }] }, { cookie: admin });
+    expect((await c('2026-11-22', [{ ingredientId: a, counted: 1500 }, { ingredientId: b, counted: 50 }])).status).toBe(200);
+
+    const dates = (await call('GET', '/api/stock/count-dates', undefined, { cookie: viewer })).body;
+    expect(dates.slice(0, 2)).toEqual([{ date: '2026-11-22', items: 2 }, { date: '2026-11-21', items: 2 }]);
+    const v = (await call('GET', '/api/stock/variance?from=2026-11-21&to=2026-11-22', undefined, { cookie: viewer })).body;
+    const ra = v.find((x: any) => x.ingredientId === a);
+    expect(ra).toMatchObject({ opening: 1000, purchased: 5000, sold: 4000, wasted: 200, closing: 1500, unexplained: 300, counted: true, countedBefore: true });
+    // fark 0 olan sayım da "sayıldı" olarak görünür
+    expect(v.find((x: any) => x.ingredientId === b)).toMatchObject({ counted: true, unexplained: 0 });
+    expect((await call('GET', '/api/stock/variance?from=2026-11-22&to=2026-11-21', undefined, { cookie: admin })).status).toBe(400);
+    expect((await call('GET', '/api/stock/variance?from=2026-11-21&to=2026-11-22', undefined, { cookie: cashier })).status).toBe(403);
+    await call('DELETE', `/api/orders/${o.body.id}`, undefined, { cookie: admin });
+  });
+
   it('izleyici hiçbir şeyi değiştiremez', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: viewer })).body;
     expect((await call('PUT', '/api/products/p2', data.products[1], { cookie: viewer })).status).toBe(403);

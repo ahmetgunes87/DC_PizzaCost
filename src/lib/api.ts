@@ -1,4 +1,4 @@
-import type { AppData, PosMapping, PosTemplate, SalesOrder, StockMovement, StockRow } from '../types';
+import type { AppData, PosMapping, PosTemplate, SalesOrder, StockMovement, StockRow, VarianceRow } from '../types';
 import type { Role, User } from './perms';
 
 export class ApiError extends Error {
@@ -77,6 +77,9 @@ export const api = {
   orders: (q: { from?: string; to?: string; limit?: number } = {}) => request<SalesOrder[]>('GET', `/api/orders?${qs(q)}`),
   createOrder: (o: Omit<SalesOrder, 'id' | 'createdAt'> & { id?: string }) => request<{ id: string; movements: number }>('POST', '/api/orders', o),
   deleteOrder: (id: string) => request<{ ok: boolean }>('DELETE', `/api/orders/${encodeURIComponent(id)}`),
+
+  countDates: () => request<{ date: string; items: number }[]>('GET', '/api/stock/count-dates'),
+  variance: (from: string, to: string) => request<VarianceRow[]>('GET', `/api/stock/variance?${qs({ from, to })}`),
 
   // ---- POS aktarımı
   posConfig: () => request<{ mappings: PosMapping[]; templates: PosTemplate[] }>('GET', '/api/pos/config'),

@@ -12,7 +12,7 @@ import { hasPending, useSync } from '../lib/sync';
 import { useAuth } from '../lib/auth';
 import { ROLES, homeFor, pageAllowed } from '../lib/perms';
 import { ChangePasswordForm } from './AuthGate';
-import { FileUp, History, KeyRound, LogOut, UserCog } from 'lucide-react';
+import { FileUp, History, KeyRound, LogOut, Scale, UserCog } from 'lucide-react';
 import { Check, CircleDot, CloudOff, Loader2 } from 'lucide-react';
 import SaveBar from './SaveBar';
 
@@ -139,6 +139,7 @@ export default function Layout() {
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Analiz</p>
         <NavItem to="/simulasyon" icon={FlaskConical}>Fiyat Simülasyonu</NavItem>
         <NavItem to="/menu-muhendisligi" icon={Target}>Menü Mühendisliği</NavItem>
+        <NavItem to="/varyans" icon={Scale}>Varyans Raporu</NavItem>
         <NavItem to="/veri-kontrol" icon={AlertTriangle} badge={issues}>Veri Kontrolü</NavItem>
         {admin && <>
           <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Yönetim</p>
