@@ -1,8 +1,6 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
 import { immer } from 'zustand/middleware/immer';
 import { useMemo } from 'react';
-import seedJson from './data/seed.json';
 import type {
   AppData, Ingredient, Menu, MenuItem, Product, RecipeLine, Scenario, Settings, SubRecipe, Supplier,
   SupplierItem, Topping,
@@ -10,13 +8,23 @@ import type {
 import { CostEngine } from './lib/calc';
 import { today, uid } from './lib/format';
 
-export const SEED = seedJson as unknown as AppData;
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+
+export const DEFAULT_SETTINGS: Settings = {
+  recommendedMultiplier: 3.3, toppingMultiplier: 3, targetFoodCostPct: 30, warningFoodCostPct: 35, currency: '₺',
+  defaultVatPct: 8, salesVatPct: 10, priceIncludesVat: false, roundTo: 10, businessName: 'Restoran',
+};
+
+/** Sunucudan veri gelene kadarki boş durum */
+export const EMPTY_DATA: AppData = {
+  version: 1, meta: { source: '', importedAt: '' }, settings: DEFAULT_SETTINGS, ingredients: [], subRecipes: [], products: [],
+  menus: [], toppings: [], suppliers: [], supplierItems: [], sales: {}, importIssues: [], scenarios: [],
+};
 
 interface Actions {
   // genel
-  replaceAll: (d: AppData) => void;
-  resetToSeed: () => void;
+  /** Tüm veriyi yerel durumda değiştirir (sunucudan yükleme). Senkronizasyonu tetiklemez; bkz. lib/sync.ts */
+  hydrate: (d: AppData) => void;
   updateSettings: (p: Partial<Settings>) => void;
   // hammadde
   addIngredient: (p?: Partial<Ingredient>) => string;
@@ -85,13 +93,12 @@ function pushPrice(ing: Ingredient, price: number, note?: string, date = today()
 }
 
 export const useStore = create<Store>()(
-  persist(
     immer((set, get) => ({
-      ...clone(SEED),
-      scenarios: [],
+      ...clone(EMPTY_DATA),
 
-      replaceAll: (d) => set(() => ({ ...clone(d), scenarios: d.scenarios ?? [] })),
-      resetToSeed: () => set(() => ({ ...clone(SEED), scenarios: [] })),
+      hydrate: (d) => set(() => ({
+        ...clone(EMPTY_DATA), ...clone(d), settings: { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) }, scenarios: d.scenarios ?? [],
+      })),
       updateSettings: (p) => set((s) => void Object.assign(s.settings, p)),
 
       addIngredient: (p = {}) => {
@@ -288,17 +295,6 @@ export const useStore = create<Store>()(
         }),
       dismissIssue: (index) => set((s) => void s.importIssues.splice(index, 1)),
     })),
-    {
-      name: 'cost-app-data-v1',
-      storage: createJSONStorage(() => localStorage),
-      version: 1,
-      partialize: (s) => {
-        const out: Partial<Store> = {};
-        for (const [k, v] of Object.entries(s)) if (typeof v !== 'function') (out as Record<string, unknown>)[k] = v;
-        return out;
-      },
-    },
-  ),
 );
 
 /** Güncel verilerden hesap motoru (veri değişince yeniden oluşturulur) */

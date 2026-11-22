@@ -1,6 +1,8 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DatabaseBackup, Download, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
-import { SEED, getData, useStore } from '../store';
+import { getData, useStore } from '../store';
+import { api } from '../lib/api';
+import { flush, hydrate, useSync } from '../lib/sync';
 import { exportAllXlsx } from '../lib/excel';
 import { today } from '../lib/format';
 import { Button, Card, Field, Input, NumInput, PageHeader, Toggle, useConfirm, useToast } from '../components/ui';
@@ -47,7 +49,8 @@ export default function SettingsPage() {
         </Card>
 
         <Card title="Yedekleme ve aktarım">
-          <p className="mb-3 text-sm text-slate-500">Veriler bu tarayıcıda saklanır. Düzenli olarak JSON yedeği alın; başka bilgisayarda "Yedeği geri yükle" ile açabilirsiniz.</p>
+          <p className="mb-3 text-sm text-slate-500">Veriler MS SQL veritabanında saklanır ve tüm kullanıcılar aynı veriyi görür. JSON yedeği, veritabanının o anki tam kopyasıdır; "Yedeği geri yükle" veritabanındaki tüm veriyi yedektekiyle değiştirir.</p>
+          <DbStatus />
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" icon={<DatabaseBackup className="h-4 w-4" />} onClick={backup}>JSON yedeği indir</Button>
             <Button icon={<Upload className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>Yedeği geri yükle</Button>
@@ -59,11 +62,12 @@ export default function SettingsPage() {
               try {
                 const d = JSON.parse(await f.text()) as AppData;
                 if (!Array.isArray(d.ingredients) || !Array.isArray(d.products) || !Array.isArray(d.menus)) throw new Error('format');
-                if (await confirm(`Yedek yüklensin mi? Mevcut veriler (${st.products.length} ürün, ${st.ingredients.length} hammadde) yedekteki verilerle (${d.products.length} ürün, ${d.ingredients.length} hammadde) değiştirilecek.`)) {
-                  st.replaceAll({ ...SEED, ...d, settings: { ...SEED.settings, ...d.settings } });
-                  toast('Yedek geri yüklendi');
+                if (await confirm(`Yedek yüklensin mi? Veritabanındaki mevcut veriler (${st.products.length} ürün, ${st.ingredients.length} hammadde) yedekteki verilerle (${d.products.length} ürün, ${d.ingredients.length} hammadde) değiştirilecek.`)) {
+                  await flush();
+                  hydrate(await api.importAll(d));
+                  toast('Yedek veritabanına geri yüklendi');
                 }
-              } catch { toast('Geçersiz yedek dosyası', 'err'); }
+              } catch (err) { toast(err instanceof SyntaxError || (err as Error).message === 'format' ? 'Geçersiz yedek dosyası' : (err as Error).message, 'err'); }
             }} />
           </div>
         </Card>
@@ -73,12 +77,28 @@ export default function SettingsPage() {
           <div className="flex gap-2">
             <Button icon={<Download className="h-4 w-4" />} onClick={backup}>Önce yedek al</Button>
             <Button variant="danger" icon={<RotateCcw className="h-4 w-4" />} onClick={async () => {
-              if (await confirm('Tüm değişiklikler silinip Excel verisine dönülsün mü? Bu işlem geri alınamaz.')) { st.resetToSeed(); toast('Veriler sıfırlandı'); }
+              if (await confirm('Veritabanındaki tüm veriler silinip Excel verisine dönülsün mü? Bu işlem herkes için geçerlidir ve geri alınamaz.')) {
+                try { await flush(); hydrate(await api.reset()); toast('Veriler sıfırlandı'); } catch (err) { toast((err as Error).message, 'err'); }
+              }
             }}>Excel verisine sıfırla</Button>
           </div>
         </Card>
       </div>
       {dialog}
+    </div>
+  );
+}
+
+function DbStatus() {
+  const [info, setInfo] = useState<string>('Kontrol ediliyor…');
+  const sync = useSync();
+  useEffect(() => {
+    api.health().then((h) => setInfo(`Bağlı: ${h.database} · ${h.server}`)).catch((e) => setInfo(`Bağlantı hatası: ${(e as Error).message}`));
+  }, []);
+  return (
+    <div className="mb-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+      <p>{info}</p>
+      <p className="mt-1">Kayıt durumu: {sync.status === 'error' ? `Hata — ${sync.error}` : sync.status === 'saving' || sync.pending ? `Kaydediliyor (${sync.pending})` : sync.lastSaved ? `Kaydedildi ${sync.lastSaved.toLocaleTimeString('tr-TR')}` : 'Güncel'}</p>
     </div>
   );
 }

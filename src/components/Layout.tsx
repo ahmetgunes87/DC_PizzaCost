@@ -8,6 +8,8 @@ import {
 import { useStore } from '../store';
 import { trIncludes } from '../lib/format';
 import { Modal } from './ui';
+import { discardAndReload, retry, useSync } from '../lib/sync';
+import { Check, CloudOff, Loader2, RotateCw } from 'lucide-react';
 
 function useDark() {
   const [dark, setDark] = useState(() => {
@@ -109,7 +111,8 @@ export default function Layout() {
       <NavItem to="/simulasyon" icon={FlaskConical}>Fiyat Simülasyonu</NavItem>
       <NavItem to="/menu-muhendisligi" icon={Target}>Menü Mühendisliği</NavItem>
       <NavItem to="/veri-kontrol" icon={AlertTriangle} badge={issues}>Veri Kontrolü</NavItem>
-      <div className="mt-auto flex items-center gap-1 pt-3">
+      <div className="mt-auto pt-3"><SyncBadge /></div>
+      <div className="flex items-center gap-1 pt-1">
         <div className="flex-1"><NavItem to="/ayarlar" icon={Settings}>Ayarlar</NavItem></div>
         <button onClick={(e) => { e.stopPropagation(); setDark(!dark); }} title="Tema" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
           {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -136,5 +139,27 @@ export default function Layout() {
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
     </div>
+  );
+}
+
+function SyncBadge() {
+  const { status, error, pending, lastSaved } = useSync();
+  if (status === 'error')
+    return (
+      <div className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" onClick={(e) => e.stopPropagation()}>
+        <p className="flex items-center gap-1.5 font-semibold"><CloudOff className="h-3.5 w-3.5" /> Kaydedilemedi ({pending})</p>
+        <p className="mt-0.5 line-clamp-2" title={error ?? ''}>{error}</p>
+        <div className="mt-1.5 flex gap-2">
+          <button className="inline-flex items-center gap-1 font-medium underline" onClick={() => void retry()}><RotateCw className="h-3 w-3" />Tekrar dene</button>
+          <button className="underline" onClick={() => { if (confirm('Kaydedilemeyen değişiklikler silinip veritabanındaki güncel veri yüklensin mi?')) void discardAndReload(); }}>Vazgeç ve yenile</button>
+        </div>
+      </div>
+    );
+  const saving = status === 'saving' || pending > 0;
+  return (
+    <p className="flex items-center gap-1.5 px-3 text-xs text-slate-500">
+      {saving ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Kaydediliyor…</>
+        : <><Check className="h-3.5 w-3.5 text-emerald-600" /> {lastSaved ? `Kaydedildi ${lastSaved.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}` : 'Veritabanına bağlı'}</>}
+    </p>
   );
 }

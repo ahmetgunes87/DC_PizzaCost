@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore, getData } from './store';
+import seed from './data/seed.json';
+import type { AppData } from './types';
 import { CostEngine, menuRows } from './lib/calc';
 
 const S = () => useStore.getState();
 const cost = (pid: string) => new CostEngine(getData()).productCost(pid);
 
 describe('store işlemleri', () => {
-  beforeEach(() => S().resetToSeed());
+  beforeEach(() => S().hydrate(seed as unknown as AppData));
 
   it('hammadde fiyatı değişince ürün maliyeti güncellenir ve geçmiş tutulur', () => {
     const moz = S().ingredients.find((i) => i.name === 'Mozzerella Rende')!;

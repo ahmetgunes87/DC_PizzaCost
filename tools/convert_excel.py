@@ -864,10 +864,10 @@ for p in prod_out:
 menus = [
     {"id": "m1", "name": "Ana Menü", "categories": [
         {"id": f"c{i + 1}", "name": cat, "items": items} for i, (cat, items) in enumerate(main_categories)]},
-    {"id": "m2", "name": "Mest", "categories": [
-        {"id": f"c{100 + i}", "name": cat, "items": mest_categories[cat]} for i, cat in enumerate(mest_order)
-        if mest_categories[cat]]},
+    # "Mest" fiyat listesi ayrı menü olarak aktarılmıyor (kullanıcı kararı); Mest'e özgü reçeteler
+    # ürün olarak korunur ve gerektiğinde Ana Menü'ye eklenebilir.
 ]
+issues = [i for i in issues if i["area"] != "Mest Menü"]
 
 top_out = [{"id": f"t{i + 1}", "name": t["name"], "line": finalize(t["line"]), "price": t["price"]}
            for i, t in enumerate(toppings)]

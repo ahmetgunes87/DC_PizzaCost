@@ -2,17 +2,53 @@
 
 `12 EYLÜL 2026 COST.xlsx` dosyasındaki maliyet hesap cetvelinin web uygulaması.
 
+## Mimari
+
+```
+Tarayıcı (React)  ──/api──►  Node.js API (server/)  ──►  MS SQL Server  (şema: cost)
+```
+
+- Veriler **MS SQL Server**'da, mevcut veritabanınızın içinde ayrı bir `cost` şemasında tutulur.
+  Mevcut tablolarınıza dokunulmaz. Şema adı `.env` içindeki `DB_SCHEMA` ile değiştirilebilir.
+- Tablolar ilk çalıştırmada otomatik oluşturulur. Veritabanı boşsa Excel'den aktarılan başlangıç verisi yüklenir.
+- Arayüzde yapılan her değişiklik yarım saniye içinde veritabanına kaydedilir. Kayıt durumu sol menünün altında görünür.
+
+## Kurulum
+
+1. Bağımlılıkları kurun: `npm install` (Node.js 16 veya üstü)
+2. `.env.example` dosyasını `.env` olarak kopyalayıp veritabanı bilgilerini girin.
+   SQL kullanıcısının ilk kurulumda `CREATE SCHEMA` ve `CREATE TABLE` yetkisi olmalı.
+   Sonrasında okuma/yazma (`SELECT/INSERT/UPDATE/DELETE`) yetkisi yeterlidir.
+3. Bağlantıyı test edin: `npm run db:check`
+4. Tabloları oluşturup başlangıç verisini yükleyin: `npm run db:seed`
+
 ## Çalıştırma
 
 ```bash
-npm install        # ilk seferde
-npm run dev        # http://localhost:5173
-npm run build      # dist/ klasörüne statik site üretir (herhangi bir web sunucusunda çalışır)
-npm test           # hesap motoru ve veri işlemleri testleri
+npm run dev        # geliştirme: API (3001) + arayüz (http://localhost:5173)
+
+npm run build      # canlı ortam: arayüzü derler
+npm start          # API + derlenmiş arayüz aynı porttan: http://sunucu:3001
+npm test           # testler
 ```
 
-Veriler tarayıcıda (localStorage) saklanır. **Ayarlar → JSON yedeği indir** ile düzenli yedek alın;
-başka bir bilgisayarda **Yedeği geri yükle** ile açabilirsiniz.
+Veritabanı komutları:
+
+| Komut | Ne yapar |
+|---|---|
+| `npm run db:check` | Bağlantıyı test eder |
+| `npm run db:migrate` | Eksik tabloları oluşturur (veriye dokunmaz) |
+| `npm run db:seed` | Veritabanı boşsa Excel başlangıç verisini yükler |
+| `npm run db:seed -- --force` | **Tüm veriyi silip** başlangıç verisini yükler |
+
+Uçtan uca veritabanı testi (yalnızca test veritabanında çalıştırın, şemadaki veriyi siler):
+`DB_INTEGRATION=1 npx vitest run server/db.integration.test.ts`
+
+### Tablolar (`cost` şeması)
+
+`Ingredients`, `IngredientPrices` (fiyat geçmişi), `SubRecipes`, `Products`, `RecipeLines` (ürün, ara reçete ve
+topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppliers`, `SupplierItems`,
+`SupplierPrices`, `Sales`, `Scenarios`, `ImportIssues`, `Settings`.
 
 ## Excel'den gelenler
 
@@ -20,8 +56,8 @@ başka bir bilgisayarda **Yedeği geri yükle** ile açabilirsiniz.
 |---|---|
 | Hammadde listesi (ÜRÜN FİYATI, + KDV) | **Hammaddeler**: paket fiyatı, KDV, fire %, birim maliyet, fiyat geçmişi |
 | Domates sos, pizza hamuru vb. reçeteler | **Ara Reçeteler**: çıkan miktar, ek katsayı (×1,35 gibi), birim maliyet |
-| Pizzalar, Salatalar… reçete blokları | **Ürünler**: satır satır reçete, verim %, porsiyon |
-| Ürün / Maliyet / Tavsiye / Eski / Satış / Kâr Oranı tabloları | **Menüler** (Ana Menü, Mest): kategori bazında fiyat tablosu |
+| Pizzalar, Salatalar… reçete blokları | **Ürünler**: satır satır reçete, verim %, porsiyon (Mest'e özgü reçeteler de burada) |
+| Ürün / Maliyet / Tavsiye / Eski / Satış / Kâr Oranı tabloları | **Ana Menü**: kategori bazında fiyat tablosu |
 | COST KAR ORANI ORTALAMASI | Menü sayfası üstündeki kategori ortalamaları ve **Genel Bakış** |
 | Toppingler (×3 tavsiye) | **Toppingler** |
 | Fiyat Karşılaştırma (Be-Sa / Metro / Sapori) | **Tedarikçiler** |
@@ -46,8 +82,9 @@ Excel dosyası güncellenirse başlangıç verisi yeniden üretilebilir:
 
 ```bash
 pip install openpyxl
-npm run seed     # tools/convert_excel.py → src/data/seed.json
+npm run seed                 # tools/convert_excel.py → src/data/seed.json
 npm test
+npm run db:seed -- --force   # veritabanına yükle (mevcut veriyi siler!)
 ```
 
 Dönüştürücü, Excel'de bulunan formül hatalarını düzeltir ve hepsini uygulamadaki
