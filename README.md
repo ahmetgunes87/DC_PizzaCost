@@ -49,7 +49,7 @@ Uçtan uca veritabanı testi (yalnızca test veritabanında çalıştırın, şe
 `Ingredients`, `IngredientPrices` (fiyat geçmişi), `SubRecipes`, `Products`, `RecipeLines` (ürün, ara reçete ve
 topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppliers`, `SupplierItems`,
 `SupplierPrices`, `Sales`, `Scenarios`, `ImportIssues`, `Settings`, `SalesOrders`, `SalesOrderItems`,
-`StockMovements` (stok hareketleri), `Users`, `Sessions`, `AuditLog` (değişiklik geçmişi), `EntityVersions`
+`StockMovements` (stok hareketleri), `PosMappings`, `PosTemplates`, `Users`, `Sessions`, `AuditLog` (değişiklik geçmişi), `EntityVersions`
 (eşzamanlı düzenleme kontrolü).
 
 ## Kullanıcılar ve yetkiler
@@ -72,6 +72,11 @@ topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppl
 - Stok miktarları hammaddenin temel biriminde (g, ml, adet) tutulur; ekranda kg/lt olarak gösterilir.
 - İlk kullanımda **Stok → Sayım gir** ile eldeki mevcut stokları girin.
 - Satış girişleri **Menü Mühendisliği**'ne aylık adet olarak aktarılabilir.
+- **POS Aktarımı**: kasanın günlük ürün satış raporu (Excel/CSV, Z raporu) yüklenir. Sütunlar otomatik
+  tahmin edilir ve şablon olarak saklanabilir; POS ürün adları reçetelerle bir kez eşleştirilir (öneri sunulur,
+  içecek gibi reçetesizler "yok say" ile geçilir) ve sonraki aktarımlarda hatırlanır. Tarih sütunu varsa çok
+  günlü dosyalar gün gün aktarılır. Aynı gün daha önce aktarıldıysa uyarı verilir; eski aktarım silinip yenisiyle
+  değiştirilebilir. Gerçek satış tutarı, menü fiyatı, indirim ve ikram adedi ayrı saklanır.
 
 ## Excel'den gelenler
 

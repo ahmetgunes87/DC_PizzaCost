@@ -24,6 +24,12 @@ const ITEM_COLS = [
   { name: 'OrderId', type: ID }, { name: 'SortOrder', type: sql.Int }, { name: 'ProductId', type: ID },
   { name: 'ProductName', type: sql.NVarChar(200) }, { name: 'Qty', type: sql.Decimal(19, 4) },
   { name: 'UnitCost', type: DEC }, { name: 'UnitPrice', type: sql.Decimal(19, 4) },
+  { name: 'ListPrice', type: sql.Decimal(19, 4) }, { name: 'Discount', type: sql.Decimal(19, 4) }, { name: 'CompQty', type: sql.Decimal(19, 4) },
+];
+const SOURCES = ['manual', 'pos'];
+const itemRow = (orderId, it, k) => [
+  orderId, k, String(it.productId).slice(0, 64), str(it.productName, 200) ?? '?', Number(it.qty), num(it.unitCost), num(it.unitPrice),
+  num(it.listPrice), num(it.discount), num(it.compQty),
 ];
 
 async function existingIngredients(tx) {
@@ -129,8 +135,12 @@ export async function listOrders({ from, to, limit = 200 } = {}) {
   const moves = await inList(pool, `SELECT OrderId, IngredientId, Qty FROM ${T('StockMovements')} WHERE OrderId IN (%IDS%)`, ids);
   return orders.map((o) => ({
     id: o.Id, date: isoDate(o.OrderDate), note: o.Note ?? '', createdAt: o.CreatedAt?.toISOString?.() ?? '',
+    source: o.Source ?? 'manual', sourceRef: o.SourceRef ?? '',
     items: items.filter((i) => i.OrderId === o.Id).map((i) => ({
       productId: i.ProductId, productName: i.ProductName, qty: num(i.Qty), unitCost: num(i.UnitCost), unitPrice: num(i.UnitPrice),
+      ...(i.ListPrice !== null && i.ListPrice !== undefined ? { listPrice: num(i.ListPrice) } : {}),
+      ...(i.Discount ? { discount: num(i.Discount) } : {}),
+      ...(i.CompQty ? { compQty: num(i.CompQty) } : {}),
     })),
     consumption: moves.filter((m) => m.OrderId === o.Id).map((m) => ({ ingredientId: m.IngredientId, qty: -num(m.Qty) })),
   }));
@@ -152,24 +162,127 @@ async function inList(pool, query, ids) {
  * consumption: [{ ingredientId, qty }]  (pozitif; reçetelerden istemcide hesaplanır)
  */
 export function createOrder(o) {
+  validateOrder(o);
+  return withTx(async (tx) => createOrderTx(tx, o, await existingIngredients(tx)));
+}
+
+function validateOrder(o) {
   if (!o || !Array.isArray(o.items) || !o.items.length) throw httpError(400, 'Satış girişinde ürün yok');
-  const id = typeof o.id === 'string' && o.id.length <= 64 ? o.id : randomUUID();
+  toDate(o.date);
+  for (const it of o.items) {
+    const q = Number(it.qty);
+    if (!Number.isFinite(q) || q <= 0) throw httpError(400, 'Ürün adedi pozitif olmalı');
+  }
+}
+
+async function createOrderTx(tx, o, ings) {
+  const id = typeof o.id === 'string' && o.id && o.id.length <= 64 ? o.id : randomUUID();
   const d = toDate(o.date);
+  const source = SOURCES.includes(o.source) ? o.source : 'manual';
+  await new sql.Request(tx).input('id', ID, id).input('d', sql.Date, d).input('n', sql.NVarChar(500), str(o.note, 500))
+    .input('s', sql.NVarChar(20), source).input('r', sql.NVarChar(200), str(o.sourceRef, 200))
+    .query(`INSERT INTO ${T('SalesOrders')} (Id, OrderDate, Note, Source, SourceRef) VALUES (@id, @d, @n, @s, @r)`);
+  await insertMany(tx, 'SalesOrderItems', ITEM_COLS, o.items.map((it, k) => itemRow(id, it, k)));
+  const rows = (o.consumption ?? [])
+    .filter((c) => ings.has(c.ingredientId) && Number(c.qty) > 0)
+    .map((c, k) => [`${id}_${k}`.slice(0, 64), d, 'sale', c.ingredientId, -Number(c.qty), null, id, null]);
+  await insertMany(tx, 'StockMovements', MOVE_COLS, rows);
+  return { id, movements: rows.length };
+}
+
+// ------------------------------------------------------------- POS aktarımı
+/** Verilen günlerde daha önce POS'tan aktarılmış satış girişleri */
+export async function posOrdersOn(dates) {
+  const list = [...new Set((dates ?? []).filter((d) => DATE_RE.test(d)))].slice(0, 400);
+  if (!list.length) return [];
+  const pool = await getPool();
+  const rq = pool.request();
+  list.forEach((d, k) => rq.input(`d${k}`, sql.Date, toDate(d)));
+  const r = await rq.query(`
+    SELECT o.Id, o.OrderDate, o.SourceRef, o.CreatedAt, COUNT(i.RowId) AS Items, SUM(i.Qty) AS Qty
+    FROM ${T('SalesOrders')} o LEFT JOIN ${T('SalesOrderItems')} i ON i.OrderId = o.Id
+    WHERE o.Source = 'pos' AND o.OrderDate IN (${list.map((_, k) => `@d${k}`).join(',')})
+    GROUP BY o.Id, o.OrderDate, o.SourceRef, o.CreatedAt ORDER BY o.OrderDate`);
+  return r.recordset.map((x) => ({
+    id: x.Id, date: isoDate(x.OrderDate), sourceRef: x.SourceRef ?? '', createdAt: x.CreatedAt?.toISOString?.() ?? '', items: x.Items, qty: num(x.Qty),
+  }));
+}
+
+/**
+ * POS aktarımı: tek transaction'da (isteğe bağlı) aynı günün eski POS girişlerini siler,
+ * yeni girişleri oluşturur ve ürün eşleştirmelerini kaydeder.
+ */
+export function importPos({ orders = [], replaceIds = [], mappings = [] } = {}, userName) {
+  if (!Array.isArray(orders) || !orders.length) throw httpError(400, 'Aktarılacak satış yok');
+  if (orders.length > 400) throw httpError(400, 'Tek seferde en çok 400 gün aktarılabilir');
+  orders.forEach(validateOrder);
   return withTx(async (tx) => {
-    await new sql.Request(tx).input('id', ID, id).input('d', sql.Date, d).input('n', sql.NVarChar(500), str(o.note, 500))
-      .query(`INSERT INTO ${T('SalesOrders')} (Id, OrderDate, Note) VALUES (@id, @d, @n)`);
-    await insertMany(tx, 'SalesOrderItems', ITEM_COLS, o.items.map((it, k) => {
-      const q = Number(it.qty);
-      if (!Number.isFinite(q) || q <= 0) throw httpError(400, 'Ürün adedi pozitif olmalı');
-      return [id, k, String(it.productId).slice(0, 64), str(it.productName, 200) ?? '?', q, num(it.unitCost), num(it.unitPrice)];
-    }));
+    let removed = 0;
+    for (const id of replaceIds.slice(0, 400)) {
+      const r = await new sql.Request(tx).input('id', ID, String(id))
+        .query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id AND Source='pos'; SELECT @@ROWCOUNT AS n`);
+      removed += r.recordset[0].n;
+    }
     const ings = await existingIngredients(tx);
-    const rows = (o.consumption ?? [])
-      .filter((c) => ings.has(c.ingredientId) && Number(c.qty) > 0)
-      .map((c, k) => [`${id}_${k}`.slice(0, 64), d, 'sale', c.ingredientId, -Number(c.qty), null, id, null]);
-    await insertMany(tx, 'StockMovements', MOVE_COLS, rows);
-    return { id, movements: rows.length };
+    const created = [];
+    for (const o of orders) created.push(await createOrderTx(tx, { ...o, id: undefined, source: 'pos' }, ings));
+    await saveMappingsTx(tx, mappings, userName);
+    return { created, removed };
   });
+}
+
+async function saveMappingsTx(tx, mappings, userName) {
+  for (const m of (mappings ?? []).slice(0, 5000)) {
+    const key = str(m.posKey, 200);
+    if (!key) continue;
+    await new sql.Request(tx).input('k', sql.NVarChar(200), key).input('n', sql.NVarChar(200), str(m.posName, 200) ?? key)
+      .input('p', ID, m.ignored ? null : str(m.productId, 64)).input('i', sql.Bit, !!m.ignored).input('u', sql.NVarChar(200), str(userName, 200))
+      .query(`
+        UPDATE ${T('PosMappings')} SET PosName=@n, ProductId=@p, Ignored=@i, UpdatedAt=SYSUTCDATETIME(), UpdatedBy=@u WHERE PosKey=@k;
+        IF @@ROWCOUNT = 0 INSERT INTO ${T('PosMappings')} (PosKey, PosName, ProductId, Ignored, UpdatedBy) VALUES (@k, @n, @p, @i, @u);`);
+  }
+}
+
+export function savePosMappings(mappings, userName) {
+  return withTx((tx) => saveMappingsTx(tx, mappings, userName));
+}
+
+export async function deletePosMapping(key) {
+  const pool = await getPool();
+  await pool.request().input('k', sql.NVarChar(200), String(key)).query(`DELETE FROM ${T('PosMappings')} WHERE PosKey=@k`);
+}
+
+export async function posConfig() {
+  const pool = await getPool();
+  const m = (await pool.request().query(`SELECT * FROM ${T('PosMappings')} ORDER BY PosName`)).recordset;
+  const t = (await pool.request().query(`SELECT * FROM ${T('PosTemplates')} ORDER BY Name`)).recordset;
+  return {
+    mappings: m.map((x) => ({
+      posKey: x.PosKey, posName: x.PosName, productId: x.ProductId ?? null, ignored: !!x.Ignored,
+      updatedAt: x.UpdatedAt?.toISOString?.() ?? '', updatedBy: x.UpdatedBy ?? '',
+    })),
+    templates: t.map((x) => {
+      let config = {};
+      try { config = JSON.parse(x.Config); } catch { /* bozuk şablon yok sayılır */ }
+      return { id: x.Id, name: x.Name, config, updatedAt: x.UpdatedAt?.toISOString?.() ?? '' };
+    }),
+  };
+}
+
+export async function savePosTemplate(id, { name, config }) {
+  if (!str(name, 200)) throw httpError(400, 'Şablon adı gerekli');
+  const json = JSON.stringify(config ?? {});
+  if (json.length > 20000) throw httpError(400, 'Şablon çok büyük');
+  const pool = await getPool();
+  await pool.request().input('id', ID, String(id).slice(0, 64)).input('n', sql.NVarChar(200), str(name, 200)).input('c', sql.NVarChar(sql.MAX), json)
+    .query(`
+      UPDATE ${T('PosTemplates')} SET Name=@n, Config=@c, UpdatedAt=SYSUTCDATETIME() WHERE Id=@id;
+      IF @@ROWCOUNT = 0 INSERT INTO ${T('PosTemplates')} (Id, Name, Config) VALUES (@id, @n, @c);`);
+}
+
+export async function deletePosTemplate(id) {
+  const pool = await getPool();
+  await pool.request().input('id', ID, String(id)).query(`DELETE FROM ${T('PosTemplates')} WHERE Id=@id`);
 }
 
 export async function deleteOrder(id) {
@@ -196,8 +309,9 @@ export async function importStock(tx, { salesOrders = [], stockMovements = [] } 
   const ings = await existingIngredients(tx);
   for (const o of salesOrders) {
     await new sql.Request(tx).input('id', ID, o.id).input('d', sql.Date, toDate(o.date)).input('n', sql.NVarChar(500), str(o.note, 500))
-      .query(`INSERT INTO ${T('SalesOrders')} (Id, OrderDate, Note) VALUES (@id, @d, @n)`);
-    await insertMany(tx, 'SalesOrderItems', ITEM_COLS, (o.items ?? []).map((it, k) => [o.id, k, it.productId, it.productName ?? '?', num(it.qty), num(it.unitCost), num(it.unitPrice)]));
+      .input('s', sql.NVarChar(20), SOURCES.includes(o.source) ? o.source : 'manual').input('r', sql.NVarChar(200), str(o.sourceRef, 200))
+      .query(`INSERT INTO ${T('SalesOrders')} (Id, OrderDate, Note, Source, SourceRef) VALUES (@id, @d, @n, @s, @r)`);
+    await insertMany(tx, 'SalesOrderItems', ITEM_COLS, (o.items ?? []).map((it, k) => itemRow(o.id, it, k)));
     await insertMany(tx, 'StockMovements', MOVE_COLS, (o.consumption ?? []).filter((c) => ings.has(c.ingredientId))
       .map((c, k) => [`${o.id}_${k}`.slice(0, 64), toDate(o.date), 'sale', c.ingredientId, -num(c.qty), null, o.id, null]));
   }

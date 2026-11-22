@@ -59,7 +59,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const { createApp } = await import('./app.js');
     await migrate(() => {});
     const pool = await getPool();
-    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')};`);
+    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')}; DELETE FROM ${T('PosMappings')}; DELETE FROM ${T('PosTemplates')};`);
     await replaceAll(seed);
     await rebuildVersions();
     await prepareSetup();
@@ -174,6 +174,58 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     expect((await call('DELETE', `/api/orders/${o.body.id}`, undefined, { cookie: admin })).status).toBe(200);
     const data = (await call('GET', '/api/data', undefined, { cookie: cashier })).body;
     expect((await call('PUT', `/api/ingredients/${data.ingredients[0].id}`, data.ingredients[0], { cookie: cashier })).status).toBe(403);
+  });
+
+  it('POS aktarımı: kasa aktarır, eşleştirme hatırlanır, aynı gün uyarısı ve değiştirme', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: cashier })).body;
+    const ing = data.ingredients[0].id;
+    const order = (qty: number) => ({
+      date: '2026-11-19', note: 'POS: z.xlsx', sourceRef: 'z.xlsx',
+      items: [{ productId: 'p1', productName: 'Margarita', qty, unitCost: 131, unitPrice: 790, listPrice: 830, discount: 40, compQty: 1 }],
+      consumption: [{ ingredientId: ing, qty: 100 * qty }],
+    });
+    const mapping = { posKey: 'margarita pizza', posName: 'MARGARİTA PİZZA', productId: 'p1', ignored: false };
+    const ignored = { posKey: 'kola', posName: 'Kola', productId: null, ignored: true };
+
+    expect((await call('GET', '/api/pos/existing?dates=2026-11-19', undefined, { cookie: cashier })).body).toEqual([]);
+    const r1 = await call('POST', '/api/pos/import', { orders: [order(3)], replaceIds: [], mappings: [mapping, ignored] }, { cookie: cashier });
+    expect(r1.status).toBe(200);
+    expect(r1.body.created).toHaveLength(1);
+
+    const cfg = (await call('GET', '/api/pos/config', undefined, { cookie: cashier })).body;
+    expect(cfg.mappings.map((m: any) => [m.posKey, m.productId, m.ignored])).toEqual([['kola', null, true], ['margarita pizza', 'p1', false]]);
+    expect(cfg.mappings[1].updatedBy).toBe('KASA');
+
+    const ex = (await call('GET', '/api/pos/existing?dates=2026-11-19,2026-11-18', undefined, { cookie: cashier })).body;
+    expect(ex).toHaveLength(1);
+    expect(ex[0]).toMatchObject({ date: '2026-11-19', sourceRef: 'z.xlsx', items: 1, qty: 3 });
+
+    // değiştirmek silme yetkisi ister
+    expect((await call('POST', '/api/pos/import', { orders: [order(5)], replaceIds: [ex[0].id], mappings: [] }, { cookie: cashier })).status).toBe(403);
+    const r2 = await call('POST', '/api/pos/import', { orders: [order(5)], replaceIds: [ex[0].id], mappings: [] }, { cookie: admin });
+    expect(r2.body.removed).toBe(1);
+
+    const orders = (await call('GET', '/api/orders?from=2026-11-19&to=2026-11-19', undefined, { cookie: admin })).body;
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({ source: 'pos', sourceRef: 'z.xlsx' });
+    expect(orders[0].items[0]).toMatchObject({ qty: 5, unitPrice: 790, listPrice: 830, discount: 40, compQty: 1 });
+    // stok: yalnızca yeni aktarımın tüketimi kalır
+    const moves = (await call('GET', `/api/stock/movements?ingredientId=${ing}&from=2026-11-19&to=2026-11-19`, undefined, { cookie: admin })).body;
+    expect(moves.filter((m: any) => m.type === 'sale').map((m: any) => m.qty)).toEqual([-500]);
+
+    const log = (await call('GET', '/api/audit?entity=orders', undefined, { cookie: admin })).body;
+    expect(log.some((l: any) => /^POS aktarımı 2026-11-19/.test(l.entityName))).toBe(true);
+    expect(log.some((l: any) => /eski POS aktarımı yenisiyle değiştirildi/.test(l.entityName))).toBe(true);
+
+    // izleyici aktaramaz; şablon kaydı/silme
+    expect((await call('POST', '/api/pos/import', { orders: [order(1)] }, { cookie: viewer })).status).toBe(403);
+    const tpl = { name: 'Kasa Z', config: { headers: ['Ürün', 'Adet'], columns: { name: 'Ürün', qty: 'Adet' } } };
+    expect((await call('PUT', '/api/pos/templates/t1', tpl, { cookie: cashier })).status).toBe(200);
+    expect((await call('GET', '/api/pos/config', undefined, { cookie: admin })).body.templates).toEqual([expect.objectContaining({ id: 't1', name: 'Kasa Z', config: tpl.config })]);
+    expect((await call('DELETE', '/api/pos/templates/t1', undefined, { cookie: cashier })).status).toBe(200);
+    expect((await call('DELETE', '/api/pos/mappings/kola', undefined, { cookie: cashier })).status).toBe(200);
+    expect((await call('GET', '/api/pos/config', undefined, { cookie: admin })).body.mappings).toHaveLength(1);
+    await call('DELETE', `/api/orders/${orders[0].id}`, undefined, { cookie: admin });
   });
 
   it('izleyici hiçbir şeyi değiştiremez', async () => {

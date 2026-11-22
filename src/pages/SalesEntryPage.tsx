@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, ChevronRight, Minus, PackageMinus, Plus, Save, Send, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileUp, Minus, PackageMinus, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
@@ -126,7 +126,8 @@ export default function SalesEntryPage() {
 
   return (
     <div>
-      <PageHeader title="Satış Girişi" subtitle="Satılan ürünleri girin; reçetelerdeki hammadde miktarları (ara reçeteler ve fire dahil) stoktan otomatik düşülür." />
+      <PageHeader title="Satış Girişi" subtitle="Satılan ürünleri girin; reçetelerdeki hammadde miktarları (ara reçeteler ve fire dahil) stoktan otomatik düşülür."
+        actions={<Link to="/pos-aktarim"><Button keepEnabled icon={<FileUp className="h-4 w-4" />}>POS raporu aktar</Button></Link>} />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <ReadOnly when={!canOrders}>
@@ -239,7 +240,7 @@ export default function SalesEntryPage() {
                   <Fragment key={o.id}>
                     <tr className="cursor-pointer" onClick={() => setOpen(isOpen ? null : o.id)}>
                       <td className="w-8">{isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
-                      <td className="w-28 tabular-nums">{fmtDate(o.date)}</td>
+                      <td className="w-32 whitespace-nowrap tabular-nums">{fmtDate(o.date)}{o.source === 'pos' && <Badge tone="blue" className="ml-1.5">POS</Badge>}</td>
                       <td className="w-full max-w-0"><p className="truncate" title={o.items.map((i) => `${i.qty}× ${i.productName}`).join(', ')}>{o.items.map((i) => `${i.qty}× ${i.productName}`).join(', ')}</p>{o.note && <p className="text-xs text-slate-500">{o.note}</p>}</td>
                       <td className="text-right tabular-nums">{money(rev, '₺', 0)}</td>
                       <td className="text-right tabular-nums text-slate-500">{money(cst)}</td>
@@ -258,7 +259,16 @@ export default function SalesEntryPage() {
                           <div className="grid gap-4 py-2 md:grid-cols-2">
                             <div>
                               <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Ürünler</p>
-                              {o.items.map((i, k) => <p key={k} className="flex justify-between text-sm"><span>{i.qty}× {i.productName}</span><span className="tabular-nums text-slate-500">{money((i.unitPrice ?? 0) * i.qty, '₺', 0)}</span></p>)}
+                              {o.items.map((i, k) => (
+                                <p key={k} className="flex justify-between gap-2 text-sm">
+                                  <span>{i.qty}× {i.productName}
+                                    {!!i.compQty && <span className="ml-1 text-xs text-slate-500">({i.compQty} ikram)</span>}
+                                    {!!i.discount && <span className="ml-1 text-xs text-slate-500">(indirim {money(i.discount, '₺', 0)})</span>}
+                                  </span>
+                                  <span className="tabular-nums text-slate-500">{money((i.unitPrice ?? 0) * i.qty, '₺', 0)}</span>
+                                </p>
+                              ))}
+                              {o.sourceRef && <p className="mt-1 text-xs text-slate-400">Dosya: {o.sourceRef}</p>}
                             </div>
                             <div>
                               <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Stoktan düşülen ({o.consumption.length})</p>

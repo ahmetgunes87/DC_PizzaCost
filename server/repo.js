@@ -329,7 +329,7 @@ export function replaceAll(data) {
   need(data, 'ingredients', 'products', 'menus');
   return withTx(async (tx) => {
     // kullanıcılar, oturumlar, değişiklik kaydı ve sürümler veri değildir; geri yükleme/sıfırlamada korunur
-    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions']);
+    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates']);
     for (const t of [...TABLE_ORDER].reverse().filter((x) => !KEEP.has(x))) await req(tx).query(`DELETE FROM ${T(t)}`);
     await writeSettings(tx, data.settings ?? {}, data.meta ?? { source: '', importedAt: '' });
     for (const x of data.ingredients) await writers.ingredients(tx, x);

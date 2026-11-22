@@ -7,6 +7,7 @@ import { getPool } from './db.js';
 import { COLLECTIONS, httpError, loadAll, readSeed, replaceAll } from './repo.js';
 import {
   addMovements, createOrder, deleteMovement, deleteOrder, exportStock, listMovements, listOrders, stockCount, stockSummary,
+  deletePosMapping, deletePosTemplate, importPos, posConfig, posOrdersOn, savePosMappings, savePosTemplate,
 } from './stock.js';
 import {
   authenticate, checkRateLimit, checkSetupCode, clearFailures, createSession, createUser, destroySession, finishSetup, listUsers,
@@ -208,6 +209,40 @@ export function createApp() {
     await deleteOrder(req.params.id);
     await audit(null, { user: req.user, action: 'delete', entity: 'orders', entityId: req.params.id, entityName: 'Satış girişi silindi (stok geri alındı)' });
     res.json({ ok: true });
+  }));
+
+  // ---- POS aktarımı
+  app.get('/api/pos/config', wrap(async (_req, res) => res.json(await posConfig())));
+  app.get('/api/pos/existing', wrap(async (req, res) => res.json(await posOrdersOn(String(req.query.dates ?? '').split(',')))));
+  app.put('/api/pos/mappings', requirePerm('orders'), wrap(async (req, res) => {
+    await savePosMappings(Array.isArray(req.body) ? req.body : [], req.user.displayName);
+    res.json({ ok: true });
+  }));
+  app.delete('/api/pos/mappings/:key', requirePerm('orders'), wrap(async (req, res) => {
+    await deletePosMapping(req.params.key);
+    res.json({ ok: true });
+  }));
+  app.put('/api/pos/templates/:id', requirePerm('orders'), wrap(async (req, res) => {
+    await savePosTemplate(req.params.id, req.body ?? {});
+    res.json({ ok: true });
+  }));
+  app.delete('/api/pos/templates/:id', requirePerm('orders'), wrap(async (req, res) => {
+    await deletePosTemplate(req.params.id);
+    res.json({ ok: true });
+  }));
+  app.post('/api/pos/import', requirePerm('orders'), wrap(async (req, res) => {
+    const body = req.body ?? {};
+    if (body.replaceIds?.length && !can(req.user, 'ordersDelete')) throw httpError(403, 'Aynı günün eski aktarımını silmek için satış silme yetkisi gerekiyor');
+    const r = await importPos(body, req.user.displayName);
+    const orders = body.orders ?? [];
+    for (let k = 0; k < orders.length; k++) {
+      const o = orders[k];
+      await audit(null, { user: req.user, action: 'create', entity: 'orders', entityId: r.created[k].id,
+        entityName: `POS aktarımı ${o.date} · ${o.items.length} ürün, ${o.items.reduce((a, i) => a + Number(i.qty || 0), 0)} adet${o.sourceRef ? ` (${o.sourceRef})` : ''}`,
+        changes: o.items.slice(0, 60).map((i) => ({ f: i.productName, to: i.qty })) });
+    }
+    if (r.removed) await audit(null, { user: req.user, action: 'delete', entity: 'orders', entityName: `${r.removed} eski POS aktarımı yenisiyle değiştirildi (stok geri alındı)` });
+    res.json(r);
   }));
 
   // ---- kayıtlar (sürüm kontrollü)

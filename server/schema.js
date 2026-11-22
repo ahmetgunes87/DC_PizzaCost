@@ -193,6 +193,22 @@ const tables = [
     Snapshot     NVARCHAR(MAX) NULL,
     CONSTRAINT PK_${SCHEMA}_EntityVersions PRIMARY KEY (Collection, EntityId)`],
 
+  // POS ürün adı → reçete eşleştirmesi (bir kez yapılır, sonraki aktarımlarda hatırlanır)
+  ['PosMappings', `
+    PosKey       NVARCHAR(200) NOT NULL PRIMARY KEY,
+    PosName      NVARCHAR(200) NOT NULL,
+    ProductId    NVARCHAR(64)  NULL,
+    Ignored      BIT           NOT NULL DEFAULT 0,
+    UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    UpdatedBy    NVARCHAR(200) NULL`],
+
+  // POS rapor şablonları (sütun eşleştirmesi)
+  ['PosTemplates', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    Name         NVARCHAR(200) NOT NULL,
+    Config       NVARCHAR(MAX) NOT NULL,
+    UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
   ['ImportIssues', `
     RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     SortOrder    INT           NOT NULL,
@@ -206,6 +222,12 @@ const tables = [
 const columns = [
   ['Ingredients', 'MinStock', 'DECIMAL(19,6) NULL'],
   ['Products', 'HideInMenu', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_Products_HideInMenu DEFAULT 0`],
+  // POS aktarımı: kaynak (manual | pos), dosya adı; kalemde menü fiyatı, indirim ve ikram adedi
+  ['SalesOrders', 'Source', 'NVARCHAR(20) NULL'],
+  ['SalesOrders', 'SourceRef', 'NVARCHAR(200) NULL'],
+  ['SalesOrderItems', 'ListPrice', 'DECIMAL(19,4) NULL'],
+  ['SalesOrderItems', 'Discount', 'DECIMAL(19,4) NULL'],
+  ['SalesOrderItems', 'CompQty', 'DECIMAL(19,4) NULL'],
 ];
 
 const indexes = [

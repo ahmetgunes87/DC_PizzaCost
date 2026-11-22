@@ -42,7 +42,7 @@ export const canUser = (user: User | null | undefined, perm: Perm) => !!user && 
 /** Rolün göremeyeceği sayfalar (diğer sayfalar herkes için açık, düzenleme yetkiye bağlı) */
 export function pageAllowed(user: User | null | undefined, path: string) {
   if (!user) return false;
-  if (user.role === 'cashier') return path.startsWith('/satis-girisi');
+  if (user.role === 'cashier') return path.startsWith('/satis-girisi') || path.startsWith('/pos-aktarim');
   if (path.startsWith('/kullanicilar') || path.startsWith('/degisiklik-gecmisi')) return canUser(user, 'users');
   if (path.startsWith('/ayarlar')) return canUser(user, 'settings') || canUser(user, 'data');
   return true;

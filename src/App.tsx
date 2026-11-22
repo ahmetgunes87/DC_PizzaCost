@@ -18,6 +18,7 @@ import EngineeringPage from './pages/EngineeringPage';
 import IssuesPage from './pages/IssuesPage';
 import SettingsPage from './pages/SettingsPage';
 import SalesEntryPage from './pages/SalesEntryPage';
+import PosImportPage from './pages/PosImportPage';
 import StockPage from './pages/StockPage';
 import UsersPage from './pages/UsersPage';
 import AuditPage from './pages/AuditPage';
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="veri-kontrol" element={<IssuesPage />} />
         <Route path="ayarlar" element={<SettingsPage />} />
         <Route path="satis-girisi" element={<SalesEntryPage />} />
+        <Route path="pos-aktarim" element={<PosImportPage />} />
         <Route path="stok" element={<Guard perm="stock"><StockPage /></Guard>} />
         <Route path="kullanicilar" element={<UsersPage />} />
         <Route path="degisiklik-gecmisi" element={<AuditPage />} />

@@ -12,7 +12,7 @@ import { hasPending, useSync } from '../lib/sync';
 import { useAuth } from '../lib/auth';
 import { ROLES, homeFor, pageAllowed } from '../lib/perms';
 import { ChangePasswordForm } from './AuthGate';
-import { History, KeyRound, LogOut, UserCog } from 'lucide-react';
+import { FileUp, History, KeyRound, LogOut, UserCog } from 'lucide-react';
 import { Check, CircleDot, CloudOff, Loader2 } from 'lucide-react';
 import SaveBar from './SaveBar';
 
@@ -118,9 +118,10 @@ export default function Layout() {
       {!cashier && <button onClick={(e) => { e.stopPropagation(); setPalette(true); }} className="mb-2 flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700">
         <Search className="h-4 w-4" /> <span className="flex-1 text-left">Ara</span><kbd className="rounded bg-white px-1.5 text-[10px] font-semibold text-slate-400 dark:bg-slate-900">⌘K</kbd>
       </button>}
-      {cashier ? (
+      {cashier ? (<>
         <NavItem to="/satis-girisi" icon={ShoppingCart}>Satış Girişi</NavItem>
-      ) : (<>
+        <NavItem to="/pos-aktarim" icon={FileUp}>POS Aktarımı</NavItem>
+      </>) : (<>
         <NavItem to="/" icon={LayoutDashboard} end>Genel Bakış</NavItem>
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menüler</p>
         {menus.map((m) => <NavItem key={m.id} to={`/menuler/${m.id}`} icon={BookOpen}>{m.name}</NavItem>)}
@@ -130,6 +131,7 @@ export default function Layout() {
         <NavItem to="/toppingler" icon={Pizza}>Toppingler</NavItem>
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satış & Stok</p>
         <NavItem to="/satis-girisi" icon={ShoppingCart}>Satış Girişi</NavItem>
+        <NavItem to="/pos-aktarim" icon={FileUp}>POS Aktarımı</NavItem>
         <NavItem to="/stok" icon={Warehouse}>Stok</NavItem>
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satın alma</p>
         <NavItem to="/hammaddeler" icon={Box}>Hammaddeler</NavItem>

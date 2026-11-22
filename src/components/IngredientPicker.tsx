@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
-import type { Ingredient } from '../types';
 import { fmtStock } from '../lib/stock';
 import { useReadOnly } from './ui';
 
@@ -15,10 +14,13 @@ export function searchKey(s: string) {
 }
 
 /** Sorgudaki her kelime adda (veya grupta) geçmeli; adı sorguyla başlayanlar önce gelir */
-export function filterIngredients(list: Ingredient[], query: string, limit = 60) {
+/** Seçicide listelenebilen her şey: hammadde, ürün… (`group` ikinci satırda gösterilir) */
+export interface PickItem { id: string; name: string; group: string; unit?: string }
+
+export function filterIngredients<T extends { name: string; group: string }>(list: T[], query: string, limit = 60): T[] {
   const q = searchKey(query).split(/\s+/).filter(Boolean);
   if (!q.length) return [...list].sort((a, b) => a.name.localeCompare(b.name, 'tr')).slice(0, limit);
-  const scored: { i: Ingredient; score: number }[] = [];
+  const scored: { i: T; score: number }[] = [];
   for (const i of list) {
     const name = searchKey(i.name);
     const hay = `${name} ${searchKey(i.group)}`;
@@ -38,9 +40,9 @@ export function filterIngredients(list: Ingredient[], query: string, limit = 60)
  * Aranabilir hammadde seçici. Yazdıkça filtreler; ↑/↓ ile gezinir, Enter veya Tab ile seçer, Esc ile kapanır.
  * Liste, modal içinde kesilmesin diye body'ye (portal) çizilir.
  */
-export function IngredientPicker({ value, onChange, ingredients, stock, placeholder = 'Hammadde ara…', autoFocus, className }: {
-  value: string; onChange: (id: string) => void; ingredients: Ingredient[]; stock?: Map<string, number>;
-  placeholder?: string; autoFocus?: boolean; className?: string;
+export function IngredientPicker({ value, onChange, ingredients, stock, placeholder = 'Hammadde ara…', autoFocus, className, noun = 'hammadde' }: {
+  value: string; onChange: (id: string) => void; ingredients: PickItem[]; stock?: Map<string, number>;
+  placeholder?: string; autoFocus?: boolean; className?: string; noun?: string;
 }) {
   const selected = ingredients.find((i) => i.id === value);
   const readOnly = useReadOnly();
@@ -68,7 +70,7 @@ export function IngredientPicker({ value, onChange, ingredients, stock, placehol
     listRef.current?.querySelector<HTMLElement>(`[data-idx="${hi}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [hi, open]);
 
-  const pick = (i: Ingredient | undefined) => {
+  const pick = (i: PickItem | undefined) => {
     if (!i) return;
     onChange(i.id);
     setOpen(false);
@@ -138,10 +140,10 @@ export function IngredientPicker({ value, onChange, ingredients, stock, placehol
                 <span className="block truncate">{i.name}</span>
                 <span className="block text-xs text-slate-500">{i.group}</span>
               </span>
-              {stock && <span className="shrink-0 text-xs tabular-nums text-slate-500">{fmtStock(stock.get(i.id) ?? 0, i.unit)}</span>}
+              {stock && <span className="shrink-0 text-xs tabular-nums text-slate-500">{fmtStock(stock.get(i.id) ?? 0, i.unit ?? '')}</span>}
             </button>
           ))}
-          {!results.length && <p className="px-3 py-4 text-center text-slate-500">"{query}" ile eşleşen hammadde yok</p>}
+          {!results.length && <p className="px-3 py-4 text-center text-slate-500">"{query}" ile eşleşen {noun} yok</p>}
         </div>,
         document.body,
       )}
@@ -171,11 +173,11 @@ function wordMatch(a: string, b: string) {
  * Tedarikçi ürün adına en çok benzeyen hammaddeyi önerir (kelime/önek eşleşmesi).
  * Örn. "Toz Şekeri" → "Toz Şeker", "Nutella (750gr)" → "Nutella 750 gr". Eşleşme yoksa undefined.
  */
-export function suggestIngredient(list: Ingredient[], name: string): Ingredient | undefined {
+export function suggestIngredient<T extends { name: string }>(list: T[], name: string): T | undefined {
   const t = words(name);
   if (!t.length) return undefined;
   const hasSpecific = t.some((x) => !GENERIC.has(x));
-  let best: { i: Ingredient; score: number; extra: number } | undefined;
+  let best: { i: T; score: number; extra: number } | undefined;
   for (const i of list) {
     const w = words(i.name);
     if (!w.length) continue;

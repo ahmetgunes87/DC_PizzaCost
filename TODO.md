@@ -45,17 +45,17 @@ Uygulamayı birden fazla kişiye açmadan önce şart.
 
 ---
 
-## 2. POS satış aktarımı — **Öncelik: Kritik** · Efor: M → L
+## 2. POS satış aktarımı — **Öncelik: Kritik** · Efor: M → L · ✅ 2a tamamlandı
 
 Elle satış girişini ortadan kaldırmak.
 
-- [ ] **2a. Z raporu içe aktarma (M):** POS'un günlük satış raporunu (Excel/CSV) yükleme
-  - [ ] Sütun eşleştirme (ürün adı, adet, tutar) ve şablonun kaydedilmesi
-  - [ ] POS ürün adı ↔ reçete eşleştirmesi (bir kez yapılır, hatırlanır; aranabilir seçici ve öneri)
-  - [ ] Eşleşmeyen ürünlerin listelenmesi; içe aktarma önizlemesi ve onay
-  - [ ] Aynı günün iki kez aktarılmasına karşı uyarı
+- [x] **2a. Z raporu içe aktarma (M):** POS'un günlük satış raporunu (Excel/CSV) yükleme
+  - [x] Sütun eşleştirme (ürün adı, adet, tutar) ve şablonun kaydedilmesi
+  - [x] POS ürün adı ↔ reçete eşleştirmesi (bir kez yapılır, hatırlanır; aranabilir seçici ve öneri)
+  - [x] Eşleşmeyen ürünlerin listelenmesi; içe aktarma önizlemesi ve onay
+  - [x] Aynı günün iki kez aktarılmasına karşı uyarı (eskisini değiştir seçeneğiyle)
 - [ ] **2b. Doğrudan entegrasyon (L):** kullanılan POS'un API'si varsa otomatik günlük çekme (POS markası netleşince)
-- [ ] Satış tutarının POS'tan gelen gerçek fiyatla kaydedilmesi (indirim ve ikramların ayrı görünmesi)
+- [x] Satış tutarının POS'tan gelen gerçek fiyatla kaydedilmesi (indirim ve ikramların ayrı görünmesi)
 
 **Kabul:** Bir günlük Z raporu 1 dakikada aktarılır; stok otomatik düşer, Genel Bakış güncellenir.
 
@@ -213,6 +213,7 @@ Gereksinim: yeterli satış ve stok geçmişi.
 - [x] MS SQL veritabanı desteği (`5826bcf`)
 - [x] Satış girişi ve stok takibi (`f722859`)
 - [x] Kullanıcı girişi, roller, değişiklik geçmişi ve eşzamanlı düzenleme uyarısı (madde 1)
+- [x] POS Z raporu içe aktarma (madde 2a)
 - [x] Aranabilir hammadde seçici: mal girişi (`afb58c0`), tedarikçi (`5f34da6`)
 - [x] Onaylı kaydetme (otomatik kayıt yerine) (`ea7dd8d`)
 - [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)

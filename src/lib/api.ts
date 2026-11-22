@@ -1,4 +1,4 @@
-import type { AppData, SalesOrder, StockMovement, StockRow } from '../types';
+import type { AppData, PosMapping, PosTemplate, SalesOrder, StockMovement, StockRow } from '../types';
 import type { Role, User } from './perms';
 
 export class ApiError extends Error {
@@ -77,6 +77,16 @@ export const api = {
   orders: (q: { from?: string; to?: string; limit?: number } = {}) => request<SalesOrder[]>('GET', `/api/orders?${qs(q)}`),
   createOrder: (o: Omit<SalesOrder, 'id' | 'createdAt'> & { id?: string }) => request<{ id: string; movements: number }>('POST', '/api/orders', o),
   deleteOrder: (id: string) => request<{ ok: boolean }>('DELETE', `/api/orders/${encodeURIComponent(id)}`),
+
+  // ---- POS aktarımı
+  posConfig: () => request<{ mappings: PosMapping[]; templates: PosTemplate[] }>('GET', '/api/pos/config'),
+  posExisting: (dates: string[]) => request<{ id: string; date: string; sourceRef: string; createdAt: string; items: number; qty: number }[]>('GET', `/api/pos/existing?dates=${dates.join(',')}`),
+  savePosMappings: (list: PosMapping[]) => request<{ ok: boolean }>('PUT', '/api/pos/mappings', list),
+  deletePosMapping: (key: string) => request<{ ok: boolean }>('DELETE', `/api/pos/mappings/${encodeURIComponent(key)}`),
+  savePosTemplate: (t: PosTemplate) => request<{ ok: boolean }>('PUT', `/api/pos/templates/${encodeURIComponent(t.id)}`, { name: t.name, config: t.config }),
+  deletePosTemplate: (id: string) => request<{ ok: boolean }>('DELETE', `/api/pos/templates/${encodeURIComponent(id)}`),
+  posImport: (b: { orders: (Omit<SalesOrder, 'id' | 'createdAt'>)[]; replaceIds: string[]; mappings: PosMapping[] }) =>
+    request<{ created: { id: string; movements: number }[]; removed: number }>('POST', '/api/pos/import', b),
 
   // ---- oturum ve kullanıcılar
   authStatus: () => request<{ setupRequired: boolean; user: User | null; roles: Record<Role, string> }>('GET', '/api/auth/status'),

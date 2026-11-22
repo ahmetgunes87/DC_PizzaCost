@@ -182,7 +182,24 @@ export interface SalesOrderItem {
   productName: string;
   qty: number;
   unitCost: number | null;
+  /** Gerçekleşen birim satış fiyatı (POS'tan gelen tutar / adet) */
   unitPrice: number | null;
+  /** Menüdeki liste fiyatı (POS aktarımında; indirim hesabı için) */
+  listPrice?: number | null;
+  /** Toplam indirim (₺) */
+  discount?: number | null;
+  /** İkram edilen adet (tutarı 0 olan satırlar) */
+  compQty?: number | null;
+}
+
+export interface PosMapping { posKey: string; posName: string; productId: string | null; ignored: boolean; updatedAt?: string; updatedBy?: string }
+export interface PosTemplate { id: string; name: string; config: PosTemplateConfig; updatedAt?: string }
+export type PosField = 'name' | 'qty' | 'amount' | 'unitPrice' | 'discount' | 'date';
+export interface PosTemplateConfig {
+  /** Başlık satırındaki sütun adları (şablonun hangi dosyaya uyduğunu bulmak için) */
+  headers: string[];
+  /** alan → başlık adı */
+  columns: Partial<Record<PosField, string>>;
 }
 
 export interface SalesOrder {
@@ -190,6 +207,8 @@ export interface SalesOrder {
   date: string;
   note: string;
   createdAt?: string;
+  source?: 'manual' | 'pos';
+  sourceRef?: string;
   items: SalesOrderItem[];
   consumption: { ingredientId: string; qty: number }[];
 }
