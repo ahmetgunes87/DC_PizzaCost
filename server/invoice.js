@@ -106,6 +106,9 @@ export async function extractInvoice({ mimeType, data }) {
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw httpError(503, 'Yapay zeka anahtarı geçersiz veya yetkisiz (ANTHROPIC_API_KEY)');
     if (e instanceof Anthropic.RateLimitError) throw httpError(429, 'Yapay zeka şu an yoğun; birkaç saniye sonra tekrar deneyin');
+    if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message)) {
+      throw httpError(402, 'Yapay zeka hesabında kredi yok. console.anthropic.com → Plans & Billing bölümünden kredi yükleyin; yüklenince fatura okuma hemen çalışır.');
+    }
     if (e instanceof Anthropic.BadRequestError) throw httpError(400, `Dosya okunamadı: ${e.message}`);
     if (e instanceof Anthropic.APIError) throw httpError(502, `Yapay zeka hatası (${e.status ?? 'bağlantı'}): ${e.message}`);
     throw e;
