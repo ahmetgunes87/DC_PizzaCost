@@ -233,7 +233,7 @@ export default function SalesEntryPage() {
                     <tr className="cursor-pointer" onClick={() => setOpen(isOpen ? null : o.id)}>
                       <td className="w-8">{isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
                       <td className="w-28 tabular-nums">{fmtDate(o.date)}</td>
-                      <td><p className="truncate">{o.items.map((i) => `${i.qty}× ${i.productName}`).join(', ')}</p>{o.note && <p className="text-xs text-slate-500">{o.note}</p>}</td>
+                      <td className="w-full max-w-0"><p className="truncate" title={o.items.map((i) => `${i.qty}× ${i.productName}`).join(', ')}>{o.items.map((i) => `${i.qty}× ${i.productName}`).join(', ')}</p>{o.note && <p className="text-xs text-slate-500">{o.note}</p>}</td>
                       <td className="text-right tabular-nums">{money(rev, '₺', 0)}</td>
                       <td className="text-right tabular-nums text-slate-500">{money(cst)}</td>
                       <td className="w-10" onClick={(e) => e.stopPropagation()}>

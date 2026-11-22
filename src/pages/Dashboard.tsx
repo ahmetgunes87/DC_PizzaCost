@@ -1,178 +1,494 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { AlertTriangle, Box, ChefHat, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
+import {
+  Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts';
+import {
+  AlertTriangle, ArrowRight, Box, ChefHat, CircleDollarSign, ClipboardList, Gauge, PackagePlus, PackageX, Percent, ShoppingCart,
+  Sparkles, TrendingDown, TrendingUp, Wallet, Wand2,
+} from 'lucide-react';
+import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
-import { avg, menuRows, statusOf } from '../lib/calc';
-import { fmtDate, money, pct } from '../lib/format';
-import { Badge, Card, FoodCostBadge, PageHeader, Stat, Tabs, tableCls } from '../components/ui';
+import { affectedProducts, avg, menuRows, roundUp, type MenuRow } from '../lib/calc';
+import { consumptionOf, fmtStock } from '../lib/stock';
+import { api } from '../lib/api';
+import { fmtDate, money, pct, today } from '../lib/format';
+import { Badge, Card, EmptyState, FoodCostBadge, PageHeader, Tabs, tableCls } from '../components/ui';
 import { C, TooltipBox, axisProps } from '../components/charts';
+import type { SalesOrder, StockRow } from '../types';
+
+type Period = '7' | '30' | '90';
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+const shortDate = (iso: string) => { const [, m, d] = iso.split('-'); return `${d}.${m}`; };
+
+// Durum renkleri (yalnızca iyi/sınırda/yüksek anlamında; her zaman etiketle birlikte)
+const STATUS_COLORS = { good: '#16a34a', warn: '#d97706', bad: '#dc2626', none: '#94a3b8' };
 
 export default function Dashboard() {
   const data = useStore();
   const engine = useEngine();
-  const [menuId, setMenuId] = useState(data.menus[0]?.id ?? '');
   const s = data.settings;
+  const [menuId, setMenuId] = useState(data.menus[0]?.id ?? '');
+  const [period, setPeriod] = useState<Period>('30');
+  const [orders, setOrders] = useState<SalesOrder[] | null>(null);
+  const [stock, setStock] = useState<StockRow[] | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setOrders(null);
+    Promise.all([api.orders({ from: daysAgo(Number(period) - 1), to: today(), limit: 2000 }), api.stock()])
+      .then(([o, st]) => { if (alive) { setOrders(o); setStock(st); setLoadErr(null); } })
+      .catch((e) => { if (alive) { setOrders([]); setStock([]); setLoadErr((e as Error).message); } });
+    return () => { alive = false; };
+  }, [period]);
+
   const rows = useMemo(() => menuRows(data, engine, menuId), [data, engine, menuId]);
   const priced = rows.filter((r) => r.a.foodCostPct !== null);
 
-  const avgFc = avg(priced.map((r) => r.a.foodCostPct));
-  const weighted = useMemo(() => {
-    const c = priced.reduce((a, r) => a + r.a.cost, 0);
-    const p = priced.reduce((a, r) => a + (r.a.netPrice ?? 0), 0);
+  // ------------------------------------------------------------ satışlar
+  const sales = useMemo(() => {
+    const byProduct = new Map<string, { name: string; qty: number; revenue: number; cost: number }>();
+    const byDay = new Map<string, { revenue: number; cost: number }>();
+    let revenue = 0, cost = 0, qty = 0;
+    for (const o of orders ?? []) {
+      for (const i of o.items) {
+        const r = (i.unitPrice ?? 0) * i.qty, c = (i.unitCost ?? 0) * i.qty;
+        revenue += r; cost += c; qty += i.qty;
+        const p = byProduct.get(i.productId) ?? { name: i.productName, qty: 0, revenue: 0, cost: 0 };
+        p.qty += i.qty; p.revenue += r; p.cost += c;
+        byProduct.set(i.productId, p);
+        const d = byDay.get(o.date) ?? { revenue: 0, cost: 0 };
+        d.revenue += r; d.cost += c;
+        byDay.set(o.date, d);
+      }
+    }
+    const n = Number(period);
+    const trend = Array.from({ length: n }, (_, k) => {
+      const date = daysAgo(n - 1 - k);
+      const d = byDay.get(date) ?? { revenue: 0, cost: 0 };
+      return { date, label: shortDate(date), revenue: Math.round(d.revenue), cost: Math.round(d.cost), profit: Math.round(d.revenue - d.cost) };
+    });
+    return { revenue, cost, qty, profit: revenue - cost, fc: revenue ? (cost / revenue) * 100 : null, byProduct, trend, count: orders?.length ?? 0 };
+  }, [orders, period]);
+  const hasSales = sales.count > 0;
+
+  // teorik (reçete) food cost: satış karmasıyla ağırlıklı, satış yoksa menü ortalaması
+  const theoretical = useMemo(() => {
+    if (hasSales) {
+      let c = 0, r = 0;
+      for (const row of priced) {
+        const q = sales.byProduct.get(row.item.productId)?.qty ?? 0;
+        c += row.a.cost * q; r += (row.a.netPrice ?? 0) * q;
+      }
+      if (r) return (c / r) * 100;
+    }
+    const c = priced.reduce((a, r) => a + r.a.cost, 0), p = priced.reduce((a, r) => a + (r.a.netPrice ?? 0), 0);
     return p ? (c / p) * 100 : null;
-  }, [priced]);
-  const problems = rows.filter((r) => r.a.status === 'bad' || r.a.status === 'loss');
-  const noPrice = rows.filter((r) => r.a.status === 'none');
+  }, [priced, sales, hasSales]);
+
+  // ------------------------------------------------------------ menü sağlığı
+  const health = priced.length ? (priced.filter((r) => r.a.status === 'good').length / priced.length) * 100 : null;
+  const avgFc = avg(priced.map((r) => r.a.foodCostPct));
 
   const byCat = useMemo(() => {
-    const m = new Map<string, { name: string; fc: number[]; n: number }>();
-    rows.forEach((r) => {
-      const x = m.get(r.categoryId) ?? { name: r.categoryName, fc: [], n: 0 };
-      x.n++;
-      if (r.a.foodCostPct !== null) x.fc.push(r.a.foodCostPct);
-      m.set(r.categoryId, x);
+    const m = new Map<string, { name: string; rows: MenuRow[] }>();
+    rows.forEach((r) => { const x = m.get(r.categoryId) ?? { name: r.categoryName, rows: [] }; x.rows.push(r); m.set(r.categoryId, x); });
+    return [...m.values()].map(({ name, rows: rs }) => {
+      const pr = rs.filter((r) => r.a.foodCostPct !== null);
+      const sold = rs.reduce((a, r) => a + (sales.byProduct.get(r.item.productId)?.qty ?? 0), 0);
+      const rev = rs.reduce((a, r) => a + (sales.byProduct.get(r.item.productId)?.revenue ?? 0), 0);
+      return {
+        name, n: rs.length,
+        good: rs.filter((r) => r.a.status === 'good').length,
+        warn: rs.filter((r) => r.a.status === 'warn').length,
+        bad: rs.filter((r) => r.a.status === 'bad' || r.a.status === 'loss').length,
+        none: rs.filter((r) => r.a.status === 'none').length,
+        avgCost: avg(rs.map((r) => r.a.cost)), avgPrice: avg(pr.map((r) => r.a.price)), fc: avg(pr.map((r) => r.a.foodCostPct)),
+        profit: avg(pr.map((r) => r.a.profit)), sold, rev,
+      };
     });
-    return [...m.values()].map((x) => ({ name: x.name, fc: avg(x.fc) ?? 0, margin: 100 - (avg(x.fc) ?? 0), n: x.n }));
-  }, [rows]);
+  }, [rows, sales]);
 
-  const hist = useMemo(() => {
-    const bins = [0, 10, 15, 20, 25, 30, 35, 40, 50, 1000];
-    return bins.slice(0, -1).map((b, i) => {
-      const hi = bins[i + 1];
-      const items = priced.filter((r) => r.a.foodCostPct! >= b && r.a.foodCostPct! < hi);
-      return { label: hi >= 1000 ? `%${b}+` : `%${b}–${hi}`, n: items.length, names: items.map((r) => r.product?.name ?? '') };
-    });
-  }, [priced]);
+  // ------------------------------------------------------------ maliyet sürücüleri
+  const drivers = useMemo(() => {
+    const acc = new Map<string, { cost: number; products: Set<string> }>();
+    let total = 0;
+    for (const r of rows) {
+      if (!r.product) continue;
+      const w = hasSales ? sales.byProduct.get(r.item.productId)?.qty ?? 0 : 1;
+      if (!w) continue;
+      consumptionOf(engine, r.product.id, w).forEach((q, id) => {
+        const c = q * engine.ingredientUnitCost(id);
+        const x = acc.get(id) ?? { cost: 0, products: new Set<string>() };
+        x.cost += c; x.products.add(r.product!.id); acc.set(id, x);
+        total += c;
+      });
+    }
+    return [...acc.entries()]
+      .map(([id, x]) => ({ id, name: engine.ingredient(id)?.name ?? '?', cost: x.cost, share: total ? (x.cost / total) * 100 : 0, products: x.products.size }))
+      .sort((a, b) => b.cost - a.cost).slice(0, 10);
+  }, [rows, engine, sales, hasSales]);
 
+  // ------------------------------------------------------------ fiyat fırsatları
+  const opportunities = useMemo(() => {
+    const days = Number(period);
+    return rows
+      .filter((r) => r.a.price && (r.a.status === 'warn' || r.a.status === 'bad' || r.a.status === 'loss'))
+      .map((r) => {
+        const target = roundUp(r.a.targetPrice, s.roundTo);
+        const gap = target - (r.a.price ?? 0);
+        const q = sales.byProduct.get(r.item.productId)?.qty ?? 0;
+        return { r, target, gap, monthly: hasSales ? (gap * q * 30) / days : null };
+      })
+      .filter((x) => x.gap > 0)
+      .sort((a, b) => (hasSales ? (b.monthly ?? 0) - (a.monthly ?? 0) : b.gap - a.gap))
+      .slice(0, 8);
+  }, [rows, s.roundTo, sales, hasSales, period]);
+  const oppTotal = opportunities.reduce((a, x) => a + (x.monthly ?? 0), 0);
+
+  // ------------------------------------------------------------ stok
+  const stockAlerts = useMemo(() => {
+    const out: { id: string; name: string; qty: number; unit: string; min: number | null; kind: 'neg' | 'low' }[] = [];
+    let value = 0;
+    for (const r of stock ?? []) {
+      const ing = engine.ingredient(r.ingredientId);
+      if (!ing) continue;
+      value += Math.max(0, r.qty) * engine.ingredientUnitCost(ing.id);
+      if (r.qty < -1e-9) out.push({ id: ing.id, name: ing.name, qty: r.qty, unit: ing.unit, min: ing.minStock ?? null, kind: 'neg' });
+      else if (ing.minStock !== null && ing.minStock !== undefined && r.qty < ing.minStock) out.push({ id: ing.id, name: ing.name, qty: r.qty, unit: ing.unit, min: ing.minStock, kind: 'low' });
+    }
+    // hiç hareketi olmayan ama min. stoğu tanımlı kalemler de az sayılır
+    for (const ing of data.ingredients) {
+      if (ing.minStock && !(stock ?? []).some((x) => x.ingredientId === ing.id)) out.push({ id: ing.id, name: ing.name, qty: 0, unit: ing.unit, min: ing.minStock, kind: 'low' });
+    }
+    return { list: out.sort((a, b) => (a.kind === b.kind ? a.qty - b.qty : a.kind === 'neg' ? -1 : 1)), value, tracked: (stock ?? []).length };
+  }, [stock, engine, data.ingredients]);
+
+  // ------------------------------------------------------------ fiyat değişiklikleri
   const priceChanges = useMemo(() => data.ingredients
     .filter((i) => i.priceHistory.length > 1)
     .map((i) => {
-      const h = i.priceHistory;
+      const h = [...i.priceHistory].sort((a, b) => a.date.localeCompare(b.date));
       const a = h[h.length - 2].price, b = h[h.length - 1].price;
-      return { ing: i, from: a, to: b, pct: a ? ((b - a) / a) * 100 : 0, date: h[h.length - 1].date };
+      return { ing: i, from: a, to: b, pct: a ? ((b - a) / a) * 100 : 0, date: h[h.length - 1].date, affected: affectedProducts(data, new Set([i.id])).size };
     })
     .sort((x, y) => y.date.localeCompare(x.date) || Math.abs(y.pct) - Math.abs(x.pct))
-    .slice(0, 8), [data.ingredients]);
+    .slice(0, 6), [data]);
 
-  const worst = [...priced].sort((a, b) => b.a.foodCostPct! - a.a.foodCostPct!).slice(0, 8);
-  const best = [...priced].sort((a, b) => (b.a.profit ?? 0) - (a.a.profit ?? 0)).slice(0, 8);
+  // ------------------------------------------------------------ dikkat listesi
+  const loss = rows.filter((r) => r.a.status === 'loss');
+  const bad = rows.filter((r) => r.a.status === 'bad');
+  const noPrice = rows.filter((r) => r.a.status === 'none');
+  const noRecipe = rows.filter((r) => r.product && !r.product.lines.length);
+  const errors = data.importIssues.filter((i) => i.level === 'error').length;
+  const alerts: { n: number; label: string; to: string; tone: 'red' | 'amber' | 'slate'; icon: ReactNode }[] = [
+    { n: loss.length, label: 'ürün zararına satılıyor', to: `/menuler/${menuId}`, tone: 'red' as const, icon: <TrendingDown className="h-4 w-4" /> },
+    { n: bad.length, label: `ürünün food cost'u %${s.warningFoodCostPct} üstünde`, to: `/menuler/${menuId}`, tone: 'red' as const, icon: <Percent className="h-4 w-4" /> },
+    { n: stockAlerts.list.filter((x) => x.kind === 'neg').length, label: 'hammadde stoğu eksiye düşmüş', to: '/stok', tone: 'red' as const, icon: <PackageX className="h-4 w-4" /> },
+    { n: stockAlerts.list.filter((x) => x.kind === 'low').length, label: 'hammadde minimum stoğun altında', to: '/stok', tone: 'amber' as const, icon: <Box className="h-4 w-4" /> },
+    { n: noPrice.length, label: 'menü ürününün satış fiyatı yok', to: `/menuler/${menuId}`, tone: 'amber' as const, icon: <CircleDollarSign className="h-4 w-4" /> },
+    { n: noRecipe.length, label: 'menü ürününün reçetesi boş', to: '/urunler', tone: 'amber' as const, icon: <ChefHat className="h-4 w-4" /> },
+    { n: errors, label: 'veri hatası (Excel aktarımı)', to: '/veri-kontrol', tone: 'slate' as const, icon: <AlertTriangle className="h-4 w-4" /> },
+  ].filter((a) => a.n > 0);
+
+  const bestSellers = [...sales.byProduct.entries()].sort((a, b) => b[1].qty - a[1].qty).slice(0, 8);
+  const topProfit = [...priced].sort((a, b) => (b.a.profit ?? 0) - (a.a.profit ?? 0)).slice(0, 6);
+  const fcGap = sales.fc !== null && theoretical !== null ? sales.fc - theoretical : null;
 
   return (
     <div>
       <PageHeader
         title="Genel Bakış"
-        subtitle={`Hedef food cost %${s.targetFoodCostPct} · Uyarı eşiği %${s.warningFoodCostPct} · Tavsiye çarpanı ×${s.recommendedMultiplier}`}
-        actions={<Tabs value={menuId} onChange={setMenuId} items={data.menus.map((m) => ({ value: m.id, label: m.name }))} />}
+        subtitle={`${s.businessName} · ${fmtDate(today())} · hedef food cost %${s.targetFoodCostPct}, uyarı eşiği %${s.warningFoodCostPct}`}
+        actions={<>
+          {data.menus.length > 1 && <Tabs value={menuId} onChange={setMenuId} items={data.menus.map((m) => ({ value: m.id, label: m.name }))} />}
+          <Tabs value={period} onChange={setPeriod} items={[{ value: '7', label: '7 gün' }, { value: '30', label: '30 gün' }, { value: '90', label: '90 gün' }]} />
+        </>}
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Stat label="Ortalama kâr oranı" value={pct(avgFc === null ? null : 100 - avgFc)} hint={`Ortalama food cost ${pct(avgFc)}`} tone={avgFc !== null ? (statusOf(avgFc, s) === 'good' ? 'good' : 'warn') : 'default'} icon={<Wallet className="h-4 w-4" />} />
-        <Stat label="Ağırlıklı food cost" value={pct(weighted)} hint="Σ maliyet / Σ satış fiyatı" icon={<TrendingUp className="h-4 w-4" />} />
-        <Stat label="Menüdeki ürün" value={rows.length} hint={`${data.products.filter((p) => !p.archived).length} aktif reçete · ${data.products.filter((p) => p.archived).length} pasif`} icon={<ChefHat className="h-4 w-4" />} />
-        <Stat label="Dikkat gereken" value={problems.length} tone={problems.length ? 'bad' : 'good'} hint={`Food cost %${s.warningFoodCostPct} üstü veya zarar`} icon={<AlertTriangle className="h-4 w-4" />} />
-        <Stat label="Fiyatı eksik" value={noPrice.length} tone={noPrice.length ? 'warn' : 'good'} hint={`${data.ingredients.length} hammadde kayıtlı`} icon={<Box className="h-4 w-4" />} />
+      {loadErr && <p className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">Satış/stok verisi alınamadı: {loadErr}</p>}
+
+      {/* ---- hızlı işlemler */}
+      <div className="mb-4 flex flex-wrap gap-2">
+        <QuickLink to="/satis-girisi" icon={<ShoppingCart className="h-4 w-4" />}>Satış gir</QuickLink>
+        <QuickLink to="/stok" icon={<PackagePlus className="h-4 w-4" />}>Mal girişi / sayım</QuickLink>
+        <QuickLink to={`/menuler/${menuId}`} icon={<Wand2 className="h-4 w-4" />}>Fiyatları güncelle</QuickLink>
+        <QuickLink to="/simulasyon" icon={<Sparkles className="h-4 w-4" />}>Zam simülasyonu</QuickLink>
+        <QuickLink to="/veri-kontrol" icon={<ClipboardList className="h-4 w-4" />}>Veri kontrolü</QuickLink>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card title="Kategori bazında ortalama food cost">
-          <div style={{ height: Math.max(220, byCat.length * 34) }}>
-            <ResponsiveContainer>
-              <BarChart data={byCat} layout="vertical" margin={{ left: 8, right: 24, top: 4, bottom: 4 }} barCategoryGap={6}>
-                <CartesianGrid horizontal={false} stroke={C.grid} />
-                <XAxis type="number" {...axisProps} tickFormatter={(v) => `%${v}`} domain={[0, (max: number) => Math.max(40, Math.ceil(max / 5) * 5)]} />
-                <YAxis type="category" dataKey="name" {...axisProps} width={110} />
-                <ReferenceLine x={s.targetFoodCostPct} stroke={C.text} strokeDasharray="4 4" label={{ value: `Hedef %${s.targetFoodCostPct}`, position: 'top', fill: C.text, fontSize: 11 }} />
-                <Tooltip cursor={{ fill: 'rgba(148,163,184,0.12)' }} content={({ active, payload }) => active && payload?.[0] ? (
-                  <TooltipBox title={payload[0].payload.name} rows={[
-                    { label: 'Ortalama food cost', value: pct(payload[0].payload.fc) },
-                    { label: 'Kâr oranı', value: pct(payload[0].payload.margin) },
-                    { label: 'Ürün sayısı', value: payload[0].payload.n },
-                  ]} />) : null} />
-                <Bar isAnimationActive={false} dataKey="fc" fill={C.s1} radius={[0, 4, 4, 0]} maxBarSize={18} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+      {/* ---- KPI'lar */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <Kpi icon={<Wallet className="h-4 w-4" />} label={`Ciro (${period} gün)`} value={hasSales ? money(sales.revenue, s.currency, 0) : '—'}
+          hint={hasSales ? `${sales.count} giriş · ${sales.qty.toLocaleString('tr-TR')} porsiyon` : <Link to="/satis-girisi" className="text-brand-700 hover:underline">Satış girişi yapın →</Link>} />
+        <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Brüt kâr" value={hasSales ? money(sales.profit, s.currency, 0) : '—'}
+          hint={hasSales ? `Günlük ort. ${money(sales.profit / Number(period), s.currency, 0)}` : 'Satışlardan hesaplanır'} tone={hasSales ? 'good' : undefined} />
+        <Kpi icon={<Percent className="h-4 w-4" />} label="Gerçekleşen food cost" value={pct(sales.fc)}
+          hint={fcGap !== null ? <span className={clsx(fcGap > 1 ? 'text-rose-600' : 'text-emerald-600')}>Teorik %{theoretical!.toFixed(1).replace('.', ',')} · {fcGap > 0 ? '+' : ''}{fcGap.toFixed(1).replace('.', ',')} puan</span> : 'Satış girişlerinden'}
+          tone={sales.fc === null ? undefined : sales.fc > s.warningFoodCostPct ? 'bad' : sales.fc > s.targetFoodCostPct ? 'warn' : 'good'} />
+        <Kpi icon={<Gauge className="h-4 w-4" />} label="Menü sağlığı" value={pct(health, 0)}
+          hint={`${priced.filter((r) => r.a.status === 'good').length}/${priced.length} ürün hedefte`} tone={health === null ? undefined : health >= 80 ? 'good' : health >= 60 ? 'warn' : 'bad'} />
+        <Kpi icon={<ChefHat className="h-4 w-4" />} label="Teorik food cost" value={pct(theoretical)}
+          hint={`Ort. kâr oranı ${pct(avgFc === null ? null : 100 - avgFc)} · ${rows.length} ürün`} />
+        <Kpi icon={<Box className="h-4 w-4" />} label="Stok değeri" value={stock ? money(stockAlerts.value, s.currency, 0) : '…'}
+          hint={stockAlerts.list.length ? <span className="text-amber-600">{stockAlerts.list.length} kritik kalem</span> : `${stockAlerts.tracked} kalem takipte`} />
+      </div>
+
+      {/* ---- trend + dikkat */}
+      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+        <Card className="xl:col-span-2" title={`Ciro ve maliyet — son ${period} gün`}
+          actions={hasSales ? <Legend items={[{ c: C.s1, l: 'Ciro' }, { c: C.s2, l: 'Maliyet' }]} /> : undefined}>
+          {orders === null ? <p className="py-16 text-center text-sm text-slate-500">Yükleniyor…</p> : hasSales ? (
+            <div className="h-[260px]">
+              <ResponsiveContainer>
+                <AreaChart data={sales.trend} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+                  <CartesianGrid vertical={false} stroke={C.grid} />
+                  <XAxis dataKey="label" {...axisProps} interval="preserveStartEnd" minTickGap={24} />
+                  <YAxis {...axisProps} width={56} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}b` : v)} />
+                  <Tooltip cursor={{ stroke: C.text, strokeDasharray: '3 3' }} content={({ active, payload }) => active && payload?.[0] ? (
+                    <TooltipBox title={fmtDate(payload[0].payload.date)} rows={[
+                      { label: 'Ciro', value: money(payload[0].payload.revenue, s.currency, 0), swatch: C.s1 },
+                      { label: 'Maliyet', value: money(payload[0].payload.cost, s.currency, 0), swatch: C.s2 },
+                      { label: 'Brüt kâr', value: money(payload[0].payload.profit, s.currency, 0) },
+                      { label: 'Food cost', value: payload[0].payload.revenue ? pct((payload[0].payload.cost / payload[0].payload.revenue) * 100) : '—' },
+                    ]} />) : null} />
+                  <Area isAnimationActive={false} type="monotone" dataKey="revenue" stroke={C.s1} strokeWidth={2} fill={C.s1} fillOpacity={0.12} />
+                  <Area isAnimationActive={false} type="monotone" dataKey="cost" stroke={C.s2} strokeWidth={2} fill={C.s2} fillOpacity={0.1} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <EmptyState title="Bu dönemde satış girişi yok" icon={<ShoppingCart className="h-8 w-8" />}>
+              Satış girişi yaptığınızda günlük ciro, maliyet ve gerçekleşen food cost burada görünür; maliyet analizleri satış karmanıza göre ağırlıklanır.
+              <div className="mt-3"><Link to="/satis-girisi" className="font-medium text-brand-700 hover:underline">Satış Girişi'ne git →</Link></div>
+            </EmptyState>
+          )}
         </Card>
-        <Card title="Food cost dağılımı (ürün sayısı)">
-          <div className="h-[260px]">
-            <ResponsiveContainer>
-              <BarChart data={hist} margin={{ left: -16, right: 8, top: 8, bottom: 4 }} barCategoryGap={2}>
-                <CartesianGrid vertical={false} stroke={C.grid} />
-                <XAxis dataKey="label" {...axisProps} interval={0} fontSize={10} />
-                <YAxis allowDecimals={false} {...axisProps} />
-                <Tooltip cursor={{ fill: 'rgba(148,163,184,0.12)' }} content={({ active, payload }) => active && payload?.[0] ? (
-                  <TooltipBox title={`Food cost ${payload[0].payload.label}`} rows={[
-                    { label: 'Ürün', value: payload[0].payload.n },
-                    ...payload[0].payload.names.slice(0, 6).map((n: string) => ({ label: n, value: '' })),
-                  ]} />) : null} />
-                <Bar isAnimationActive={false} dataKey="n" fill={C.s1} radius={[4, 4, 0, 0]} maxBarSize={44} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+
+        <Card title={<span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" /> Dikkat gerekenler</span>} padded={false}>
+          {alerts.length ? (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {alerts.map((a) => (
+                <li key={a.label}>
+                  <Link to={a.to} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <span className={clsx('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                      a.tone === 'red' ? 'bg-rose-50 text-rose-600 dark:bg-rose-950' : a.tone === 'amber' ? 'bg-amber-50 text-amber-600 dark:bg-amber-950' : 'bg-slate-100 text-slate-500 dark:bg-slate-800')}>{a.icon}</span>
+                    <span className="flex-1"><b className="tabular-nums">{a.n}</b> {a.label}</span>
+                    <ArrowRight className="h-4 w-4 text-slate-300" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState title="Her şey yolunda">Zarar eden, fiyatı eksik veya kritik stokta ürün yok.</EmptyState>}
         </Card>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card title={<span className="flex items-center gap-2"><TrendingDown className="h-4 w-4 text-rose-500" /> En yüksek food cost</span>} padded={false}>
-          <ProductTable rows={worst.map((r) => ({ id: r.product?.id, name: r.product?.name, cat: r.categoryName, cost: r.a.cost, price: r.a.price, fc: r.a.foodCostPct, status: r.a.status, extra: money(r.a.recommended, s.currency, 0) }))} extraLabel="Tavsiye" />
-        </Card>
-        <Card title={<span className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-emerald-500" /> Porsiyon başı en çok kazandıranlar</span>} padded={false}>
-          <ProductTable rows={best.map((r) => ({ id: r.product?.id, name: r.product?.name, cat: r.categoryName, cost: r.a.cost, price: r.a.price, fc: r.a.foodCostPct, status: r.a.status, extra: money(r.a.profit, s.currency) }))} extraLabel="Brüt kâr" />
-        </Card>
-      </div>
+      {/* ---- kategori performansı */}
+      <Card className="mt-4" padded={false} title="Kategori performansı"
+        actions={<Legend items={[{ c: STATUS_COLORS.good, l: 'Hedefte' }, { c: STATUS_COLORS.warn, l: 'Sınırda' }, { c: STATUS_COLORS.bad, l: 'Yüksek / zarar' }, { c: STATUS_COLORS.none, l: 'Fiyatsız' }]} />}>
+        <div className="overflow-x-auto">
+          <table className={clsx(tableCls, 'min-w-[900px]')}>
+            <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <th className="px-3 py-2">Kategori</th><th className="px-3 py-2 text-right">Ürün</th><th className="w-56 px-3 py-2">Food cost durumu</th>
+              <th className="px-3 py-2 text-right">Ort. maliyet</th><th className="px-3 py-2 text-right">Ort. fiyat</th><th className="px-3 py-2 text-right">Ort. FC</th>
+              <th className="px-3 py-2 text-right">Porsiyon kârı</th><th className="px-3 py-2 text-right">Satış ({period} g)</th><th className="px-3 py-2 text-right">Ciro payı</th>
+            </tr></thead>
+            <tbody>
+              {byCat.map((c) => (
+                <tr key={c.name}>
+                  <td className="font-medium">{c.name}</td>
+                  <td className="text-right tabular-nums">{c.n}</td>
+                  <td><StatusBar c={c} /></td>
+                  <td className="text-right tabular-nums">{money(c.avgCost)}</td>
+                  <td className="text-right tabular-nums">{money(c.avgPrice, s.currency, 0)}</td>
+                  <td className="text-right"><FoodCostBadge fc={c.fc} status={c.fc === null ? 'none' : c.fc > s.warningFoodCostPct ? 'bad' : c.fc > s.targetFoodCostPct ? 'warn' : 'good'} /></td>
+                  <td className="text-right tabular-nums">{money(c.profit)}</td>
+                  <td className="text-right tabular-nums">{hasSales ? c.sold.toLocaleString('tr-TR') : '—'}</td>
+                  <td className="text-right tabular-nums">{hasSales && sales.revenue ? pct((c.rev / sales.revenue) * 100) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card title="Son hammadde fiyat değişiklikleri" padded={false}>
-          {priceChanges.length ? (
+      {/* ---- maliyet sürücüleri + fiyat fırsatları */}
+      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+        <Card title="Maliyetin en büyük kalemleri" actions={<span className="text-xs text-slate-500">{hasSales ? 'Satış adetlerine göre ağırlıklı' : 'Menüdeki her üründen 1 porsiyon'}</span>}>
+          {drivers.length ? (
+            <div style={{ height: drivers.length * 30 + 30 }}>
+              <ResponsiveContainer>
+                <BarChart data={drivers} layout="vertical" margin={{ left: 8, right: 40, top: 0, bottom: 0 }} barCategoryGap={6}>
+                  <XAxis type="number" hide />
+                  <YAxis type="category" dataKey="name" {...axisProps} width={150} />
+                  <Tooltip cursor={{ fill: 'rgba(148,163,184,0.12)' }} content={({ active, payload }) => active && payload?.[0] ? (
+                    <TooltipBox title={payload[0].payload.name} rows={[
+                      { label: 'Maliyet payı', value: pct(payload[0].payload.share) },
+                      { label: hasSales ? `Tutar (${period} gün)` : 'Tutar (menü toplamı)', value: money(payload[0].payload.cost, s.currency, 0) },
+                      { label: 'Kullanan ürün', value: payload[0].payload.products },
+                    ]} />) : null} />
+                  <Bar isAnimationActive={false} dataKey="share" fill={C.s1} radius={[0, 4, 4, 0]} maxBarSize={16}
+                    label={{ position: 'right', fill: C.text, fontSize: 11, formatter: (v: number) => pct(v, 0) }} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <EmptyState title="Veri yok" />}
+          <p className="mt-2 text-xs text-slate-500">Bu kalemlerdeki zamlar menü maliyetinizi en çok etkiler; tedarikçi pazarlığı ve porsiyon kontrolü için öncelik listesi. <Link to="/simulasyon" className="text-brand-700 hover:underline">Zam etkisini simüle et →</Link></p>
+        </Card>
+
+        <Card title="Fiyat fırsatları" padded={false}
+          actions={hasSales && oppTotal > 0 ? <Badge tone="green">Aylık +{money(oppTotal, s.currency, 0)} potansiyel</Badge> : undefined}>
+          {opportunities.length ? (
+            <div className="overflow-x-auto">
             <table className={tableCls}>
+              <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <th className="px-3 py-2">Ürün</th><th className="px-3 py-2 text-right">FC</th><th className="px-3 py-2 text-right">Fiyat → hedef</th>
+                <th className="px-3 py-2 text-right">Porsiyon başı</th><th className="px-3 py-2 text-right">{hasSales ? 'Aylık etki' : ''}</th>
+              </tr></thead>
               <tbody>
-                {priceChanges.map((c) => (
-                  <tr key={c.ing.id}>
-                    <td><Link to={`/hammaddeler?id=${c.ing.id}`} className="font-medium hover:underline">{c.ing.name}</Link><p className="text-xs text-slate-500">{fmtDate(c.date)}</p></td>
-                    <td className="text-right tabular-nums text-slate-500">{money(c.from)} → <span className="text-slate-900 dark:text-white">{money(c.to)}</span></td>
-                    <td className="text-right"><Badge tone={c.pct > 0 ? 'red' : 'green'}>{c.pct > 0 ? '▲' : '▼'} {pct(Math.abs(c.pct))}</Badge></td>
+                {opportunities.map(({ r, target, gap, monthly }) => (
+                  <tr key={r.item.productId}>
+                    <td><Link to={`/urunler/${r.product?.id}`} className="font-medium hover:underline">{r.product?.name}</Link><p className="text-xs text-slate-500">{r.categoryName}</p></td>
+                    <td className="text-right"><FoodCostBadge fc={r.a.foodCostPct} status={r.a.status} /></td>
+                    <td className="text-right tabular-nums">{money(r.a.price, s.currency, 0)} → <b>{money(target, s.currency, 0)}</b></td>
+                    <td className="text-right tabular-nums text-emerald-600">+{money(gap, s.currency, 0)}</td>
+                    <td className="text-right tabular-nums">{monthly !== null ? (monthly > 0 ? `+${money(monthly, s.currency, 0)}` : <span className="text-xs text-slate-400">satış yok</span>) : ''}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          ) : <p className="p-6 text-center text-sm text-slate-500">Henüz fiyat değişikliği yok. Hammaddeler sayfasından fiyat güncellediğinizde burada görünür ve geçmişi saklanır.</p>}
+            </div>
+          ) : <EmptyState title="Tüm ürünler hedef food cost'ta" />}
+          {opportunities.length > 0 && <p className="border-t border-slate-100 p-3 text-xs text-slate-500 dark:border-slate-800">Hedef fiyat: food cost %{s.targetFoodCostPct} için gereken, {s.roundTo} ₺'ye yuvarlanmış fiyat. <Link to={`/menuler/${menuId}`} className="text-brand-700 hover:underline">Toplu fiyatlandırma →</Link></p>}
         </Card>
-        <Card title="Fiyatı girilmemiş ürünler" padded={false}>
-          {noPrice.length ? (
+      </div>
+
+      {/* ---- satanlar / kârlılar / satış girişleri */}
+      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+        <Card title={`En çok satanlar (${period} gün)`} padded={false}>
+          {bestSellers.length ? (
             <table className={tableCls}><tbody>
-              {noPrice.map((r) => (
-                <tr key={r.categoryId + r.item.productId}>
-                  <td><Link to={`/urunler/${r.product?.id}`} className="font-medium hover:underline">{r.product?.name}</Link><p className="text-xs text-slate-500">{r.categoryName}</p></td>
-                  <td className="text-right tabular-nums">{money(r.a.cost)}</td>
-                  <td className="text-right text-xs text-slate-500">Tavsiye {money(r.a.recommended, s.currency, 0)}</td>
+              {bestSellers.map(([pid, x], k) => (
+                <tr key={pid}>
+                  <td className="w-6 text-xs text-slate-400">{k + 1}</td>
+                  <td><Link to={`/urunler/${pid}`} className="font-medium hover:underline">{x.name}</Link><p className="text-xs text-slate-500">{money(x.revenue, s.currency, 0)} ciro · FC {pct(x.revenue ? (x.cost / x.revenue) * 100 : null)}</p></td>
+                  <td className="text-right font-semibold tabular-nums">{x.qty.toLocaleString('tr-TR')}</td>
                 </tr>
               ))}
             </tbody></table>
-          ) : <p className="p-6 text-center text-sm text-slate-500">Tüm ürünlerin fiyatı girilmiş.</p>}
+          ) : <EmptyState title="Satış verisi yok" />}
+        </Card>
+
+        <Card title="Porsiyon başı en çok kazandıranlar" padded={false}>
+          <table className={tableCls}><tbody>
+            {topProfit.map((r) => (
+              <tr key={r.item.productId}>
+                <td><Link to={`/urunler/${r.product?.id}`} className="font-medium hover:underline">{r.product?.name}</Link><p className="text-xs text-slate-500">{r.categoryName} · {money(r.a.price, s.currency, 0)}</p></td>
+                <td className="text-right"><FoodCostBadge fc={r.a.foodCostPct} status={r.a.status} /></td>
+                <td className="text-right font-semibold tabular-nums">{money(r.a.profit, s.currency, 0)}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        </Card>
+
+        <Card title="Son satış girişleri" padded={false} actions={<Link to="/satis-girisi" className="text-xs text-brand-700 hover:underline">Tümü →</Link>}>
+          {orders?.length ? (
+            <table className={tableCls}><tbody>
+              {orders.slice(0, 6).map((o) => {
+                const rev = o.items.reduce((a, i) => a + (i.unitPrice ?? 0) * i.qty, 0);
+                return (
+                  <tr key={o.id}>
+                    <td className="w-16 text-xs tabular-nums text-slate-500">{shortDate(o.date)}</td>
+                    <td className="w-full max-w-0"><p className="truncate" title={o.items.map((i) => `${i.qty}× ${i.productName}`).join(', ')}>{o.items.map((i) => `${i.qty}× ${i.productName}`).join(', ')}</p>{o.note && <p className="text-xs text-slate-500">{o.note}</p>}</td>
+                    <td className="text-right tabular-nums">{money(rev, s.currency, 0)}</td>
+                  </tr>
+                );
+              })}
+            </tbody></table>
+          ) : <EmptyState title="Satış girişi yok" />}
+        </Card>
+      </div>
+
+      {/* ---- fiyat değişiklikleri / stok */}
+      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+        <Card title="Son hammadde fiyat değişiklikleri" padded={false}>
+          {priceChanges.length ? (
+            <table className={tableCls}><tbody>
+              {priceChanges.map((c) => (
+                <tr key={c.ing.id}>
+                  <td><Link to={`/hammaddeler?id=${c.ing.id}`} className="font-medium hover:underline">{c.ing.name}</Link><p className="text-xs text-slate-500">{fmtDate(c.date)} · {c.affected} ürünü etkiliyor</p></td>
+                  <td className="text-right tabular-nums text-slate-500">{money(c.from)} → <span className="text-slate-900 dark:text-white">{money(c.to)}</span></td>
+                  <td className="text-right"><Badge tone={c.pct > 0 ? 'red' : 'green'}>{c.pct > 0 ? '▲' : '▼'} {pct(Math.abs(c.pct))}</Badge></td>
+                </tr>
+              ))}
+            </tbody></table>
+          ) : <EmptyState title="Henüz fiyat değişikliği yok">Hammadde fiyatı güncellendiğinde burada görünür ve etkilediği ürün sayısı gösterilir.</EmptyState>}
+        </Card>
+
+        <Card title="Kritik stok" padded={false} actions={<Link to="/stok" className="text-xs text-brand-700 hover:underline">Stok →</Link>}>
+          {stockAlerts.list.length ? (
+            <table className={tableCls}><tbody>
+              {stockAlerts.list.slice(0, 8).map((x) => (
+                <tr key={x.id}>
+                  <td className="font-medium">{x.name}</td>
+                  <td className={clsx('text-right tabular-nums', x.kind === 'neg' ? 'font-semibold text-rose-600' : 'text-amber-600')}>{fmtStock(x.qty, x.unit)}</td>
+                  <td className="text-right text-xs text-slate-500">{x.min !== null ? `min ${fmtStock(x.min, x.unit)}` : ''}</td>
+                  <td className="text-right"><Badge tone={x.kind === 'neg' ? 'red' : 'amber'}>{x.kind === 'neg' ? 'Eksi' : 'Az'}</Badge></td>
+                </tr>
+              ))}
+            </tbody></table>
+          ) : (
+            <EmptyState title={stockAlerts.tracked ? 'Kritik stok yok' : 'Stok takibi başlamadı'}>
+              {stockAlerts.tracked ? 'Tüm kalemler minimum seviyenin üstünde.' : <>İlk sayımı girerek stok takibine başlayın. <Link to="/stok" className="text-brand-700 hover:underline">Stok →</Link></>}
+            </EmptyState>
+          )}
         </Card>
       </div>
     </div>
   );
 }
 
-function ProductTable({ rows, extraLabel }: { rows: { id?: string; name?: string; cat: string; cost: number; price: number | null; fc: number | null; status: ReturnType<typeof statusOf>; extra: string }[]; extraLabel: string }) {
+function Kpi({ label, value, hint, tone, icon }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'good' | 'warn' | 'bad'; icon?: ReactNode }) {
   return (
-    <table className={tableCls}>
-      <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-500">
-        <th className="px-3 py-2">Ürün</th><th className="px-3 py-2 text-right">Maliyet</th><th className="px-3 py-2 text-right">Satış</th><th className="px-3 py-2 text-right">FC</th><th className="px-3 py-2 text-right">{extraLabel}</th>
-      </tr></thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id + r.cat}>
-            <td><Link to={`/urunler/${r.id}`} className="font-medium hover:underline">{r.name}</Link><p className="text-xs text-slate-500">{r.cat}</p></td>
-            <td className="text-right tabular-nums">{money(r.cost)}</td>
-            <td className="text-right tabular-nums">{money(r.price, '₺', 0)}</td>
-            <td className="text-right"><FoodCostBadge fc={r.fc} status={r.status} /></td>
-            <td className="text-right tabular-nums">{r.extra}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="rounded-xl bg-white p-4 ring-1 ring-slate-200 shadow-sm dark:bg-slate-900 dark:ring-slate-800">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
+        {icon && <span className="text-slate-400">{icon}</span>}
+      </div>
+      <p className={clsx('mt-2 text-2xl font-bold tabular-nums', tone === 'good' && 'text-emerald-600', tone === 'warn' && 'text-amber-600', tone === 'bad' && 'text-rose-600')}>{value}</p>
+      {hint && <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</div>}
+    </div>
+  );
+}
+
+function QuickLink({ to, icon, children }: { to: string; icon: ReactNode; children: ReactNode }) {
+  return (
+    <Link to={to} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 hover:ring-brand-300 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-800 dark:hover:bg-slate-800">
+      <span className="text-brand-600">{icon}</span>{children}
+    </Link>
+  );
+}
+
+function Legend({ items }: { items: { c: string; l: string }[] }) {
+  return (
+    <div className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-300">
+      {items.map((i) => <span key={i.l} className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: i.c }} />{i.l}</span>)}
+    </div>
+  );
+}
+
+/** Kategorideki ürünlerin food cost durumu dağılımı (tek yatay segmentli çubuk, segmentler arası 2px boşluk) */
+function StatusBar({ c }: { c: { n: number; good: number; warn: number; bad: number; none: number } }) {
+  const parts = [
+    { k: 'good', v: c.good, l: 'Hedefte' }, { k: 'warn', v: c.warn, l: 'Sınırda' }, { k: 'bad', v: c.bad, l: 'Yüksek / zarar' }, { k: 'none', v: c.none, l: 'Fiyatsız' },
+  ].filter((p) => p.v > 0);
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex h-2.5 flex-1 gap-0.5 overflow-hidden rounded-full" title={parts.map((p) => `${p.l}: ${p.v}`).join(' · ')}>
+        {parts.map((p) => <div key={p.k} style={{ flexGrow: p.v, background: STATUS_COLORS[p.k as keyof typeof STATUS_COLORS] }} />)}
+      </div>
+      <span className="w-20 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-slate-500">{c.good}/{c.n} hedefte</span>
+    </div>
   );
 }
