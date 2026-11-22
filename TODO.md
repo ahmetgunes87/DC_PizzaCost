@@ -1,0 +1,215 @@
+# Yol Haritası / Yapılacaklar
+
+Maliyet Yönetimi uygulaması için planlanan geliştirmeler, öncelik sırasıyla.
+Maddeler sırayla tek tek yapılacak. Tamamlanan madde `[x]` ile işaretlenir ve
+yanına commit numarası yazılır.
+
+**Efor:** S = birkaç saat · M = 1–2 gün · L = 3+ gün
+
+---
+
+## 0. Hazırlık ve açık konular (sürekli)
+
+Yeni özelliklerden bağımsız, fırsat buldukça kapatılacak işler.
+
+- [ ] Gerçek MS SQL sunucusuna bağlanma: `.env` bilgilerini girmek, `npm run db:check` ve `npm run db:seed`
+- [ ] Uygulamanın sunucuya kurulumu (`npm run build` ve `npm start`, Windows servis veya IIS arkasında)
+- [ ] Docker'daki test veritabanının (`costapp-mssql-test`) gerçek sunucuya geçince kaldırılması
+- [ ] Excel'den gelen veri sorunlarının gözden geçirilmesi (**Veri Kontrolü** sayfası):
+  - [ ] Keçi Peynirli Salata zararına satılıyor (maliyet 323 ₺, fiyat 310 ₺)
+  - [ ] Beef Stroganoff (Ana Menü) reçetesi boş
+  - [ ] Tartar Sos ve Salsa Sos reçetelerde Sweet Chilli fiyatıyla hesaplanıyor
+  - [ ] Fiyatı girilmemiş 6 menü ürünü
+- [ ] Tedarikçi önerilerinin gözden geçirilip bağlanması (77/108 bağlanabilir)
+- [ ] Node.js'in 18+ sürümüne yükseltilmesi (şu an 16; bazı araçlar 18 istiyor)
+
+---
+
+## 1. Kullanıcı girişi ve yetkiler — **Öncelik: Kritik** · Efor: L
+
+Uygulamayı birden fazla kişiye açmadan önce şart.
+
+- [ ] Kullanıcı tablosu, güvenli parola saklama (bcrypt), giriş/çıkış ekranı, oturum (cookie)
+- [ ] Roller: **Yönetici** (her şey), **Şef** (reçete, ara reçete), **Satın alma** (hammadde fiyatı, mal girişi, sayım, tedarikçi), **Kasa / Servis** (yalnızca satış girişi), **İzleyici** (salt okuma)
+- [ ] Yetkilerin hem API'de hem arayüzde uygulanması (yetkisiz düğmeler gizli veya pasif)
+- [ ] Değişiklik kaydı (audit log): kim, ne zaman, hangi kaydı, eski değer → yeni değer
+- [ ] "Değişiklik geçmişi" ekranı (ürün ve hammadde bazında filtre)
+- [ ] Kullanıcı yönetimi ekranı (ekle, rol ver, pasif yap, parola sıfırla)
+- [ ] Aynı kaydı iki kişi aynı anda düzenlerse uyarı (sürüm kontrolü)
+
+**Kabul:** Rolü "Kasa" olan kullanıcı fiyat değiştiremez, API de reddeder; her kayıt değişikliği audit log'da görünür.
+
+---
+
+## 2. POS satış aktarımı — **Öncelik: Kritik** · Efor: M → L
+
+Elle satış girişini ortadan kaldırmak.
+
+- [ ] **2a. Z raporu içe aktarma (M):** POS'un günlük satış raporunu (Excel/CSV) yükleme
+  - [ ] Sütun eşleştirme (ürün adı, adet, tutar) ve şablonun kaydedilmesi
+  - [ ] POS ürün adı ↔ reçete eşleştirmesi (bir kez yapılır, hatırlanır; aranabilir seçici ve öneri)
+  - [ ] Eşleşmeyen ürünlerin listelenmesi; içe aktarma önizlemesi ve onay
+  - [ ] Aynı günün iki kez aktarılmasına karşı uyarı
+- [ ] **2b. Doğrudan entegrasyon (L):** kullanılan POS'un API'si varsa otomatik günlük çekme (POS markası netleşince)
+- [ ] Satış tutarının POS'tan gelen gerçek fiyatla kaydedilmesi (indirim ve ikramların ayrı görünmesi)
+
+**Kabul:** Bir günlük Z raporu 1 dakikada aktarılır; stok otomatik düşer, Genel Bakış güncellenir.
+
+---
+
+## 3. Varyans raporu (teorik ve gerçek tüketim) — **Öncelik: Yüksek** · Efor: M
+
+Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve satış verisi (madde 2).
+
+- [ ] İki sayım tarihi arasında hesaplanacaklar:
+  - açılış stoğu + mal girişleri − kapanış stoğu = **gerçek tüketim**
+  - satışlardan reçeteyle hesaplanan = **teorik tüketim**
+- [ ] Hammadde bazında fark (miktar ve ₺), farkın büyüklüğüne göre sıralama
+- [ ] Kayıtlı fire hareketlerinin ayrı gösterilmesi (açıklanan ve açıklanamayan kayıp)
+- [ ] Dönemsel karşılaştırma ve Genel Bakış'a "açıklanamayan kayıp ₺" göstergesi
+- [ ] Excel'e aktarma
+
+**Kabul:** Seçilen dönem için en çok kayıp veren 10 hammadde ₺ olarak listelenir.
+
+---
+
+## 4. Otomatik sipariş önerisi — **Öncelik: Yüksek** · Efor: M
+
+- [ ] Hammadde başına tüketim hızı (son 7/14/28 gün ortalaması)
+- [ ] Minimum stok ve tedarik süresine göre "sipariş verilmesi gereken" listesi ve önerilen miktar (paket olarak)
+- [ ] Önerinin en ucuz / tercih edilen tedarikçiye göre gruplanması
+- [ ] Sipariş formu: düzenle → PDF/Excel/WhatsApp metni olarak gönder
+- [ ] Sipariş durumu (verildi → teslim alındı); teslim alınınca tek tıkla mal girişine dönüşmesi
+
+**Kabul:** Stok sayfasından tek tıkla, tedarikçi bazında hazırlanmış sipariş listesi alınır.
+
+---
+
+## 5. Fatura okuma — **Öncelik: Orta-Yüksek** · Efor: L
+
+- [ ] Fatura fotoğrafı veya PDF yükleme; yapay zeka ile kalem, miktar ve fiyat çıkarma
+- [ ] e-Fatura (UBL-XML) dosyasından doğrudan okuma
+- [ ] Fatura kalemi ↔ hammadde eşleştirmesi (öneri ve hatırlama, tedarikçi eşleştirmesiyle ortak)
+- [ ] Önizleme → onay → mal girişi ve fiyat güncellemesi (fiyat geçmişine fatura no ile)
+- [ ] Faturanın arşivlenmesi (dosya ekli mal girişi)
+
+**Kabul:** Bir fatura yüklenip onaylanınca stok ve hammadde fiyatları güncellenir.
+
+---
+
+## 6. Fiyat ve maliyet alarmları — **Öncelik: Orta-Yüksek** · Efor: S → M
+
+- [ ] Kurallar: hammadde zammı %X üstü · ürün food cost'u eşik üstü · stok minimumun altı · varyans eşik üstü
+- [ ] Uygulama içi bildirim merkezi (zil simgesi, okundu işareti)
+- [ ] E-posta bildirimi (SMTP ayarı) ve günlük/haftalık özet e-postası
+- [ ] Kullanıcı bazında bildirim tercihleri (madde 1'e bağlı)
+
+**Kabul:** Mozzarella %10 zamlanınca ilgili kişiye etkilenen ürünlerle birlikte bildirim gider.
+
+---
+
+## 7. Alerjen ve besin değerleri — **Öncelik: Orta** · Efor: M
+
+- [ ] Hammaddeye 14 yasal alerjen işareti ve 100 g başına kalori, protein, yağ ve karbonhidrat
+- [ ] Ara reçete ve ürünlerde otomatik toplama (reçete açılımı mevcut)
+- [ ] Ürün sayfasında alerjen rozetleri ve porsiyon besin değeri
+- [ ] Menü çıktısında ve QR menüde alerjen gösterimi (madde 10 ile)
+
+**Kabul:** Margarita'nın alerjenleri (gluten, süt) ve kalorisi otomatik görünür.
+
+---
+
+## 8. Reçete kartı ve fotoğraf — **Öncelik: Orta** · Efor: S → M
+
+- [ ] Ürün ve ara reçeteye fotoğraf yükleme
+- [ ] Hazırlanış adımları (sıralı, isteğe bağlı adım fotoğrafı), pişirme süresi, servis notu
+- [ ] Yazdırılabilir A4/A5 mutfak reçete kartı (maliyetsiz sürüm de)
+- [ ] Reçete sürüm geçmişi (eski reçeteye bakma ve geri alma)
+
+**Kabul:** Her ürün için mutfağa asılabilecek reçete kartı tek tıkla yazdırılır.
+
+---
+
+## 9. Hazırlık (prep) planı — **Öncelik: Orta** · Efor: M
+
+Gereksinim: satış geçmişi (madde 2).
+
+- [ ] Gün ve hafta günü bazında beklenen satış tahmini (geçmiş haftaların ortalaması)
+- [ ] Beklenen satışa göre gereken ara reçete miktarı (domates sos, hamur vb.) ve mevcut hazırlık stoğu
+- [ ] Günlük hazırlık listesi (yazdırılabilir; mutfak tableti görünümü)
+- [ ] Ara reçete üretim kaydı (üretilen miktar stoğa girer, hammaddeler düşer)
+
+**Kabul:** Her sabah "bugün 3 kg domates sos, 45 top hamur hazırla" listesi oluşur.
+
+---
+
+## 10. Dijital / QR menü — **Öncelik: Orta** · Efor: M
+
+- [ ] "Menüde göster" işaretli aktif ürünlerden herkese açık menü sayfası (maliyet bilgisi olmadan)
+- [ ] Kategori sırası, ürün fotoğrafı, açıklama, alerjen ve fiyat
+- [ ] QR kod üretimi (masa veya şube bazında)
+- [ ] Çoklu dil (TR/EN) ve tema/logo ayarı
+- [ ] Fiyat değişince menünün kendiliğinden güncellenmesi
+
+**Kabul:** Telefonla QR okutulunca güncel menü açılır; pasif ve gizli ürünler görünmez.
+
+---
+
+## 11. Çoklu şube — **Öncelik: Orta** · Efor: L
+
+Altyapının bir kısmı (birden fazla menü) hazır.
+
+- [ ] Şube tanımı; kullanıcıların şubelere atanması (madde 1)
+- [ ] Şube bazında stok, satış, sayım ve menü fiyatları; ortak reçete havuzu
+- [ ] Şubeler arası transfer (stok hareketi)
+- [ ] Merkez paneli: şubeleri karşılaştırma (ciro, food cost, varyans)
+
+**Kabul:** İki şube ayrı stok tutar; merkez panelinde yan yana karşılaştırılır.
+
+---
+
+## 12. Bütçe ve hedefler — **Öncelik: Orta-Düşük** · Efor: S → M
+
+- [ ] Aylık ciro, food cost % ve satın alma bütçesi hedefi (şube bazında)
+- [ ] Genel Bakış'ta hedefe göre ilerleme (ay sonu tahmini dahil)
+- [ ] Kategori bazında hedef food cost (ör. içecek %20, ana yemek %32)
+
+**Kabul:** Ay ortasında "bu gidişle ay sonu food cost %29, hedef %28" görünür.
+
+---
+
+## 13. Mobil kullanım ve barkod — **Öncelik: Orta-Düşük** · Efor: M
+
+- [ ] Sayım, mal girişi ve satış girişi için mobil öncelikli sade ekranlar
+- [ ] Telefon kamerasıyla barkod okutma (hammaddeye barkod alanı)
+- [ ] Ana ekrana eklenebilir uygulama (PWA); zayıf bağlantıda taslak tutma
+- [ ] Sayımın raf/bölge sırasına göre yapılması (sayım listesi şablonları)
+
+**Kabul:** Depoda telefonla barkod okutarak sayım yapılıp kaydedilebilir.
+
+---
+
+## 14. Yapay zeka asistanı — **Öncelik: Düşük (ama farklılaştırıcı)** · Efor: L
+
+Gereksinim: yeterli satış ve stok geçmişi.
+
+- [ ] Uygulama verisi üzerinde soru-cevap: "Geçen ay neden food cost arttı?", "En çok kayıp hangi üründe?"
+- [ ] Doğal dille senaryo: "Pizzalara %8 zam yaparsam aylık kâr ne olur?" → simülasyon
+- [ ] Haftalık otomatik içgörü raporu (anomali, fırsat, öneri)
+- [ ] Menü mühendisliğine göre öneri (kaldırılacak, fiyatı artırılacak, öne çıkarılacak ürünler)
+- [ ] Veri gizliliği: hangi verinin modele gönderileceğinin ayarı
+
+**Kabul:** Asistan sorulara uygulamadaki gerçek rakamlarla ve kaynak ekranlara bağlantıyla yanıt verir.
+
+---
+
+## Tamamlananlar
+
+- [x] Excel cost cetvelinin web uygulamasına dönüştürülmesi (`73ffbd2`)
+- [x] MS SQL veritabanı desteği (`5826bcf`)
+- [x] Satış girişi ve stok takibi (`f722859`)
+- [x] Aranabilir hammadde seçici: mal girişi (`afb58c0`), tedarikçi (`5f34da6`)
+- [x] Onaylı kaydetme (otomatik kayıt yerine) (`ea7dd8d`)
+- [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)
+- [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
+- [x] Detaylı Genel Bakış paneli (`928bc43`)
