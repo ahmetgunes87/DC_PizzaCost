@@ -67,6 +67,28 @@ systemctl status cost-app        # "active (running)" görünmeli
 
 ---
 
+## Adım 1.5 — Alan adını Cloudflare'e taşıma (bir kez)
+
+Alan adınız başka bir firmada (ör. Natro, GoDaddy, Turhost) kayıtlı kalabilir; yalnızca
+**DNS yönetimi** Cloudflare'e geçer. Ücretsizdir.
+
+1. https://dash.cloudflare.com → **Add a domain** → alan adınızı yazın → **Free** planı seçin.
+2. Cloudflare mevcut DNS kayıtlarınızı otomatik tarar ve listeler.
+3. **Taşımadan önce mutlaka kontrol edin** — listeyi mevcut firmanızın DNS panelindeki kayıtlarla karşılaştırın:
+   - **MX** kayıtları (şirket e-postası!) ve e-posta ile ilgili **TXT** kayıtları (SPF, DKIM, DMARC)
+   - Web sitenizin **A / CNAME** kayıtları
+   - Eksik olan varsa elle ekleyin. Eksik MX kaydı e-postaların durmasına yol açar.
+   - E-posta ile ilgili kayıtların bulut simgesi **gri (DNS only)** olmalı.
+4. Cloudflare'in verdiği iki **nameserver** adresini, alan adını aldığınız firmanın panelinde
+   mevcut nameserver'ların yerine yazın.
+5. Etkinleşme genellikle birkaç dakika ile birkaç saat sürer (en fazla 24 saat). Cloudflare
+   panelinde alan adı **Active** görünce Adım 2'ye geçin.
+
+> Web siteniz ve e-postanız bu süreçte çalışmaya devam eder (kayıtlar doğru taşındıysa).
+> Emin değilseniz bu adımı alan adınızı yöneten kişiyle/BT ile birlikte yapın.
+
+---
+
 ## Adım 2 — Cloudflare Tunnel (sabit adres)
 
 Panelden yönetilen tünel en kolay yöntemdir; sunucuda tek komut çalıştırılır.
