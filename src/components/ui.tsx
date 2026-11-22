@@ -119,6 +119,8 @@ export function NumInput({
     v === null || v === undefined ? '' : Number.isInteger(v) ? String(v) : fmtNum(v, digits).replace(/\./g, '');
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
+  /** Esc ile iptal edildi: ardından gelen blur değeri kaydetmesin */
+  const cancelled = useRef(false);
   useEffect(() => {
     if (!focused.current) setText(show(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -141,11 +143,16 @@ export function NumInput({
         value={text}
         placeholder={placeholder}
         onFocus={(e) => { focused.current = true; e.target.select(); }}
-        onBlur={() => { focused.current = false; commit(); }}
+        onBlur={() => {
+          focused.current = false;
+          if (cancelled.current) { cancelled.current = false; setText(show(value)); return; }
+          commit();
+        }}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          if (e.key === 'Escape') { setText(show(value)); (e.target as HTMLInputElement).blur(); }
+          // Esc yalnızca bu alandaki düzenlemeyi geri alır, açık pencereyi kapatmaz
+          if (e.key === 'Escape') { e.stopPropagation(); cancelled.current = true; setText(show(value)); (e.target as HTMLInputElement).blur(); }
         }}
         className={clsx(inputCls, 'w-full text-right tabular-nums', compact && 'h-8 px-2', suffix && (suffix.length > 2 ? 'pr-11' : 'pr-8'))}
       />

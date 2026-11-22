@@ -251,7 +251,7 @@ function AddItemModal({ menuId, catId, onClose }: { menuId: string; catId: strin
   );
 }
 
-type Method = 'pct' | 'recommended' | 'target' | 'round' | 'fixed';
+type Method = 'pct' | 'recommended' | 'target' | 'round' | 'fixed' | 'manual';
 
 function BulkPriceModal({ open, onClose, menuId, rows, selected, onDone }: {
   open: boolean; onClose: () => void; menuId: string; rows: MenuRow[]; selected: Set<string>; onDone: (n: number) => void;
@@ -265,33 +265,61 @@ function BulkPriceModal({ open, onClose, menuId, rows, selected, onDone }: {
   const [step, setStep] = useState<number | null>(s.roundTo);
   const [onlyUp, setOnlyUp] = useState(true);
   const [keepOld, setKeepOld] = useState(true);
+  const [onlyChanging, setOnlyChanging] = useState(true);
+  /** Elle girilen fiyatlar (ürün bazında; yöntem/kapsam değişse de korunur) */
+  const [manual, setManual] = useState<Record<string, number | null>>({});
+  /** Uygulamadan çıkarılan ürünler */
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const menu = useStore((x) => x.menus.find((m) => m.id === menuId));
 
   const scoped = rows.filter((r) => r.product &&
     (scope === 'all' || (scope === 'selected' && selected.has(r.categoryId + '|' + r.item.productId)) ||
       (scope === 'problem' && ['warn', 'bad', 'loss', 'none'].includes(r.a.status)) || scope === r.categoryId));
 
-  const preview = scoped.map((r) => {
+  const computed = (r: MenuRow): number | null => {
     const cur = r.item.price;
     let np: number | null = cur;
+    if (method === 'manual') return cur;
     if (method === 'pct') np = cur ? cur * (1 + (value ?? 0) / 100) : null;
     if (method === 'recommended') np = r.a.recommended;
     if (method === 'target') np = targetFc ? (s.priceIncludesVat ? (r.a.cost / (targetFc / 100)) * (1 + s.salesVatPct / 100) : r.a.cost / (targetFc / 100)) : null;
     if (method === 'fixed') np = cur !== null ? cur + (value ?? 0) : null;
     if (np !== null && step) np = roundUp(np, step);
     if (np !== null && onlyUp && cur && np < cur) np = cur;
-    return { r, cur, np };
-  }).filter((x) => x.np !== null && x.np !== x.cur);
+    return np;
+  };
+
+  const all = scoped.map((r) => {
+    const pid = r.item.productId;
+    const calc = computed(r);
+    const isManual = pid in manual;
+    const final = isManual ? manual[pid] : calc;
+    const changes = final !== null && final !== undefined && final > 0 && final !== r.item.price;
+    return { r, pid, cur: r.item.price, calc, final, isManual, changes, included: changes && !excluded.has(pid) };
+  });
+  const showAllRows = method === 'manual' || !onlyChanging;
+  const list = showAllRows ? all : all.filter((x) => x.changes || x.isManual);
+  const toApply = all.filter((x) => x.included);
+  const manualCount = all.filter((x) => x.isManual).length;
+
+  const setManualPrice = (pid: string, calc: number | null, v: number | null) =>
+    setManual((m) => {
+      const n = { ...m };
+      if (v === calc) delete n[pid]; else n[pid] = v;
+      return n;
+    });
 
   return (
     <Modal open={open} onClose={onClose} title="Toplu fiyatlandırma" size="xl"
       footer={<>
+        {manualCount > 0 && <Button variant="ghost" className="mr-auto" onClick={() => setManual({})}>Manuel girişleri temizle ({manualCount})</Button>}
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="primary" disabled={!preview.length} onClick={() => {
-          st.bulkSetPrices(menuId, preview.map((p) => ({ productId: p.r.item.productId, price: p.np!, keepOld })));
-          onDone(preview.length);
+        <Button variant="primary" disabled={!toApply.length} onClick={() => {
+          st.bulkSetPrices(menuId, toApply.map((p) => ({ productId: p.pid, price: p.final!, keepOld })));
+          onDone(toApply.length);
+          setManual({}); setExcluded(new Set());
           onClose();
-        }}>{preview.length} ürüne uygula</Button>
+        }}>{toApply.length} ürüne uygula</Button>
       </>}>
       <div className="grid gap-3 md:grid-cols-4">
         <Field label="Kapsam">
@@ -309,35 +337,62 @@ function BulkPriceModal({ open, onClose, menuId, rows, selected, onDone }: {
             <option value="recommended">Tavsiye fiyat (maliyet × {s.recommendedMultiplier})</option>
             <option value="target">Hedef food cost'a göre</option>
             <option value="round">Sadece yuvarla</option>
+            <option value="manual">Manuel giriş (fiyatları elle yaz)</option>
           </Select>
         </Field>
         {(method === 'pct' || method === 'fixed') && <Field label={method === 'pct' ? 'Değişim (%)' : 'Tutar (₺)'}><NumInput value={value} onChange={setValue} /></Field>}
         {method === 'target' && <Field label="Hedef food cost (%)"><NumInput value={targetFc} onChange={setTargetFc} /></Field>}
-        <Field label="Yuvarlama adımı (₺)" hint="Yukarı yuvarlar. 0 = kapalı"><NumInput value={step} onChange={setStep} allowEmpty /></Field>
+        {method !== 'manual' && <Field label="Yuvarlama adımı (₺)" hint="Yukarı yuvarlar. 0 = kapalı"><NumInput value={step} onChange={setStep} allowEmpty /></Field>}
       </div>
       <div className="mt-3 flex flex-wrap gap-5">
-        <Toggle checked={onlyUp} onChange={setOnlyUp} label="Fiyatı düşürme (yalnızca artır)" />
+        {method !== 'manual' && <Toggle checked={onlyUp} onChange={setOnlyUp} label="Fiyatı düşürme (yalnızca artır)" />}
         <Toggle checked={keepOld} onChange={setKeepOld} label="Mevcut fiyatı 'eski fiyat' olarak sakla" />
+        {method !== 'manual' && <Toggle checked={!onlyChanging} onChange={(v) => setOnlyChanging(!v)} label="Değişmeyenleri de göster (elle fiyat girmek için)" />}
       </div>
-      <div className="mt-4 max-h-[40vh] overflow-y-auto rounded-lg ring-1 ring-slate-200 dark:ring-slate-800">
+      <p className="mt-2 text-xs text-slate-500">
+        "Yeni fiyat" sütununa istediğiniz fiyatı elle yazabilirsiniz; elle girilen fiyat hesaplananın yerine geçer (yuvarlama ve "fiyatı düşürme" ona uygulanmaz). Tab ile sonraki satıra geçin.
+      </p>
+      <div className="mt-3 max-h-[45vh] overflow-y-auto rounded-lg ring-1 ring-slate-200 dark:ring-slate-800">
         <table className={tableCls}>
           <thead><tr className="text-left text-xs uppercase text-slate-500">
-            <th className="px-3 py-2">Ürün</th><th className="px-3 py-2 text-right">Maliyet</th><th className="px-3 py-2 text-right">Mevcut</th><th className="px-3 py-2 text-right">Yeni</th><th className="px-3 py-2 text-right">Yeni FC</th>
+            <th className="w-8 px-3 py-2"><input type="checkbox" title="Tümünü seç / kaldır"
+              checked={list.some((x) => x.changes) && list.filter((x) => x.changes).every((x) => !excluded.has(x.pid))}
+              onChange={(e) => setExcluded(e.target.checked ? new Set() : new Set(list.filter((x) => x.changes).map((x) => x.pid)))} /></th>
+            <th className="px-3 py-2">Ürün</th>
+            <th className="px-3 py-2 text-right">Maliyet</th>
+            <th className="px-3 py-2 text-right">Mevcut</th>
+            {method !== 'manual' && <th className="px-3 py-2 text-right">Hesaplanan</th>}
+            <th className="w-40 px-3 py-2 text-right">Yeni fiyat</th>
+            <th className="px-3 py-2 text-right">Değişim</th>
+            <th className="px-3 py-2 text-right">Yeni FC</th>
           </tr></thead>
           <tbody>
-            {preview.map(({ r, cur, np }) => {
-              const fc = np ? (r.a.cost / (s.priceIncludesVat ? np / (1 + s.salesVatPct / 100) : np)) * 100 : null;
+            {list.map(({ r, pid, cur, calc, final, isManual, changes, included }) => {
+              const fc = final ? (r.a.cost / (s.priceIncludesVat ? final / (1 + s.salesVatPct / 100) : final)) * 100 : null;
+              const ch = final && cur ? ((final - cur) / cur) * 100 : null;
               return (
-                <tr key={r.categoryId + r.item.productId}>
+                <tr key={r.categoryId + pid} className={clsx(!included && 'text-slate-400')}>
+                  <td><input type="checkbox" disabled={!changes} checked={included}
+                    onChange={() => setExcluded((e) => { const n = new Set(e); n.has(pid) ? n.delete(pid) : n.add(pid); return n; })} /></td>
                   <td>{r.product?.name} <span className="text-xs text-slate-400">{r.categoryName}</span></td>
                   <td className="text-right tabular-nums">{money(r.a.cost)}</td>
                   <td className="text-right tabular-nums">{money(cur, s.currency, 0)}</td>
-                  <td className="text-right font-semibold tabular-nums">{money(np, s.currency, 0)}</td>
+                  {method !== 'manual' && <td className={clsx('text-right tabular-nums', isManual && 'text-slate-400 line-through')}>{money(calc, s.currency, 0)}</td>}
+                  <td>
+                    <div className="flex items-center justify-end gap-1">
+                      {isManual && method !== 'manual' && (
+                        <button type="button" title="Hesaplanan fiyata dön" onClick={() => setManualPrice(pid, calc, calc)} className="shrink-0"><Badge tone="purple">Manuel ×</Badge></button>
+                      )}
+                      <NumInput compact allowEmpty value={final ?? null} suffix="₺" className="w-28"
+                        onChange={(v) => setManualPrice(pid, calc, v)} />
+                    </div>
+                  </td>
+                  <td className="text-right tabular-nums">{ch === null || !changes ? '—' : `${ch > 0 ? '+' : ''}${pct(ch)}`}</td>
                   <td className="text-right tabular-nums">{pct(fc)}</td>
                 </tr>
               );
             })}
-            {!preview.length && <tr><td colSpan={5} className="py-6 text-center text-slate-500">Değişecek fiyat yok.</td></tr>}
+            {!list.length && <tr><td colSpan={8} className="py-6 text-center text-slate-500">Değişecek fiyat yok. "Değişmeyenleri de göster" ile fiyatları elle girebilirsiniz.</td></tr>}
           </tbody>
         </table>
       </div>

@@ -78,12 +78,7 @@ export default function SaveBar() {
                       <Badge tone={KIND[r.kind].tone}>{KIND[r.kind].label}</Badge>
                       <span className="font-medium">{r.name}</span>
                     </div>
-                    {r.details.length > 0 && (
-                      <ul className="mt-1 space-y-0.5 pl-1 text-xs text-slate-500">
-                        {r.details.slice(0, 12).map((d, k) => <li key={k}>• {d}</li>)}
-                        {r.details.length > 12 && <li>• … ve {r.details.length - 12} değişiklik daha</li>}
-                      </ul>
-                    )}
+                    {r.details.length > 0 && <DetailList details={r.details} />}
                   </li>
                 ))}
               </ul>
@@ -93,5 +88,24 @@ export default function SaveBar() {
       </Modal>
       {dialog}
     </>
+  );
+}
+
+/** Değişiklik ayrıntıları: ilk 12 satır, gerisi "tümünü göster" ile açılır (hiçbir değişiklik gizli kalmaz) */
+function DetailList({ details }: { details: string[] }) {
+  const [all, setAll] = useState(false);
+  const LIMIT = 12;
+  const shown = all ? details : details.slice(0, LIMIT);
+  return (
+    <ul className="mt-1 space-y-0.5 pl-1 text-xs text-slate-500">
+      {shown.map((d, k) => <li key={k}>• {d}</li>)}
+      {details.length > LIMIT && (
+        <li>
+          <button type="button" className="font-medium text-brand-700 hover:underline dark:text-brand-400" onClick={() => setAll(!all)}>
+            {all ? 'Daha az göster' : `+ ${details.length - LIMIT} değişiklik daha — tümünü göster`}
+          </button>
+        </li>
+      )}
+    </ul>
   );
 }
