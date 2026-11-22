@@ -15,6 +15,9 @@ import {
 } from './auth.js';
 import { audit, entityLabel, listAudit, rebuildVersions, versionMap, versionedDelete, versionedPut } from './audit.js';
 import { COLLECTION_PERM, ROLES, can } from './perms.js';
+import {
+  STATUS_LABEL, createPurchaseOrder, deletePurchaseOrder, listPurchaseOrders, receivePurchaseOrder, updatePurchaseOrder, usage,
+} from './purchase.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(here, '..', 'dist');
@@ -215,6 +218,40 @@ export function createApp() {
   const notCashier = (req, _res, next) => next(req.user.role === 'cashier' ? httpError(403, 'Bu rapor için yetkiniz yok') : undefined);
   app.get('/api/stock/count-dates', notCashier, wrap(async (_req, res) => res.json(await countDates())));
   app.get('/api/stock/variance', notCashier, wrap(async (req, res) => res.json(await variance(req.query))));
+
+  // ---- satın alma siparişleri
+  app.get('/api/stock/usage', notCashier, wrap(async (_req, res) => res.json(await usage())));
+  app.get('/api/purchase-orders', notCashier, wrap(async (req, res) => res.json(await listPurchaseOrders(req.query))));
+  const poName = (o) => `#${o.number}${o.supplierName ? ` · ${o.supplierName}` : ''} (${o.items.length} kalem)`;
+  app.post('/api/purchase-orders', requirePerm('stock'), wrap(async (req, res) => {
+    const o = await createPurchaseOrder(req.body ?? {}, req.user.displayName);
+    await audit(null, { user: req.user, action: 'create', entity: 'purchaseOrders', entityId: o.id, entityName: `Sipariş ${poName(o)} · ${STATUS_LABEL[o.status]}`,
+      changes: o.items.slice(0, 60).map((i) => ({ f: i.name, to: `${i.packages} paket` })) });
+    res.json(o);
+  }));
+  app.put('/api/purchase-orders/:id', requirePerm('stock'), wrap(async (req, res) => {
+    const { before, after } = await updatePurchaseOrder(req.params.id, req.body ?? {});
+    const changes = [];
+    if (before.status !== after.status) changes.push({ f: 'Durum', from: STATUS_LABEL[before.status], to: STATUS_LABEL[after.status] });
+    if (req.body?.items) {
+      const b = new Map(before.items.map((i) => [i.ingredientId, i]));
+      for (const i of after.items) { const x = b.get(i.ingredientId); if (!x || x.packages !== i.packages) changes.push({ f: i.name, from: x ? `${x.packages} paket` : null, to: `${i.packages} paket` }); }
+      for (const x of before.items) if (!after.items.some((i) => i.ingredientId === x.ingredientId)) changes.push({ f: x.name, from: `${x.packages} paket`, to: null });
+    }
+    if (changes.length) await audit(null, { user: req.user, action: 'update', entity: 'purchaseOrders', entityId: after.id, entityName: `Sipariş ${poName(after)}`, changes });
+    res.json(after);
+  }));
+  app.post('/api/purchase-orders/:id/receive', requirePerm('stock'), wrap(async (req, res) => {
+    const r = await receivePurchaseOrder(req.params.id, req.body ?? {});
+    await audit(null, { user: req.user, action: 'update', entity: 'purchaseOrders', entityId: r.order.id, entityName: `Sipariş ${poName(r.order)} teslim alındı`,
+      changes: r.order.items.map((i) => ({ f: i.name, from: i.packages * i.packageSize, to: i.receivedQty })) });
+    res.json(r);
+  }));
+  app.delete('/api/purchase-orders/:id', requirePerm('stock'), wrap(async (req, res) => {
+    await deletePurchaseOrder(req.params.id);
+    await audit(null, { user: req.user, action: 'delete', entity: 'purchaseOrders', entityId: req.params.id, entityName: 'Sipariş silindi' });
+    res.json({ ok: true });
+  }));
 
   // ---- POS aktarımı
   app.get('/api/pos/config', wrap(async (_req, res) => res.json(await posConfig())));

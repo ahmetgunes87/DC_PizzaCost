@@ -77,13 +77,13 @@ Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve sat�
 
 ---
 
-## 4. Otomatik sipariş önerisi — **Öncelik: Yüksek** · Efor: M
+## 4. Otomatik sipariş önerisi — **Öncelik: Yüksek** · Efor: M · ✅ Tamamlandı
 
-- [ ] Hammadde başına tüketim hızı (son 7/14/28 gün ortalaması)
-- [ ] Minimum stok ve tedarik süresine göre "sipariş verilmesi gereken" listesi ve önerilen miktar (paket olarak)
-- [ ] Önerinin en ucuz / tercih edilen tedarikçiye göre gruplanması
-- [ ] Sipariş formu: düzenle → PDF/Excel/WhatsApp metni olarak gönder
-- [ ] Sipariş durumu (verildi → teslim alındı); teslim alınınca tek tıkla mal girişine dönüşmesi
+- [x] Hammadde başına tüketim hızı (son 7/14/28 gün ortalaması)
+- [x] Minimum stok ve tedarik süresine göre "sipariş verilmesi gereken" listesi ve önerilen miktar (paket olarak)
+- [x] Önerinin en ucuz / tercih edilen tedarikçiye göre gruplanması
+- [x] Sipariş formu: düzenle → PDF/Excel/WhatsApp metni olarak gönder
+- [x] Sipariş durumu (verildi → teslim alındı); teslim alınınca tek tıkla mal girişine dönüşmesi
 
 **Kabul:** Stok sayfasından tek tıkla, tedarikçi bazında hazırlanmış sipariş listesi alınır.
 
@@ -215,6 +215,7 @@ Gereksinim: yeterli satış ve stok geçmişi.
 - [x] Kullanıcı girişi, roller, değişiklik geçmişi ve eşzamanlı düzenleme uyarısı (madde 1)
 - [x] POS Z raporu içe aktarma (madde 2a)
 - [x] Varyans raporu ve Genel Bakış'ta açıklanamayan kayıp göstergesi (madde 3)
+- [x] Otomatik sipariş önerisi ve satın alma siparişleri (madde 4)
 - [x] Aranabilir hammadde seçici: mal girişi (`afb58c0`), tedarikçi (`5f34da6`)
 - [x] Onaylı kaydetme (otomatik kayıt yerine) (`ea7dd8d`)
 - [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)

@@ -1,4 +1,4 @@
-import type { AppData, PosMapping, PosTemplate, SalesOrder, StockMovement, StockRow, VarianceRow } from '../types';
+import type { AppData, PosMapping, PosTemplate, PurchaseOrder, SalesOrder, StockMovement, StockRow, UsageRow, VarianceRow } from '../types';
 import type { Role, User } from './perms';
 
 export class ApiError extends Error {
@@ -80,6 +80,16 @@ export const api = {
 
   countDates: () => request<{ date: string; items: number }[]>('GET', '/api/stock/count-dates'),
   variance: (from: string, to: string) => request<VarianceRow[]>('GET', `/api/stock/variance?${qs({ from, to })}`),
+
+  usage: () => request<UsageRow[]>('GET', '/api/stock/usage'),
+  purchaseOrders: (status?: string) => request<PurchaseOrder[]>('GET', `/api/purchase-orders?${qs({ status })}`),
+  createPurchaseOrder: (o: Pick<PurchaseOrder, 'supplierId' | 'supplierName' | 'items'> & { status?: 'draft' | 'ordered'; expectedDate?: string | null; note?: string }) =>
+    request<PurchaseOrder>('POST', '/api/purchase-orders', o),
+  updatePurchaseOrder: (id: string, o: Partial<Pick<PurchaseOrder, 'status' | 'expectedDate' | 'note' | 'items'>>) =>
+    request<PurchaseOrder>('PUT', `/api/purchase-orders/${encodeURIComponent(id)}`, o),
+  receivePurchaseOrder: (id: string, b: { date: string; lines: { ingredientId: string; receivedQty: number; packagePrice: number | null }[] }) =>
+    request<{ order: PurchaseOrder; movements: number }>('POST', `/api/purchase-orders/${encodeURIComponent(id)}/receive`, b),
+  deletePurchaseOrder: (id: string) => request<{ ok: boolean }>('DELETE', `/api/purchase-orders/${encodeURIComponent(id)}`),
 
   // ---- POS aktarımı
   posConfig: () => request<{ mappings: PosMapping[]; templates: PosTemplate[] }>('GET', '/api/pos/config'),

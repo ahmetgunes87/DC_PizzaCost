@@ -209,6 +209,32 @@ const tables = [
     Config       NVARCHAR(MAX) NOT NULL,
     UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
 
+  // Satın alma siparişleri (hammadde silinse de geçmiş korunur: FK yok, ad saklanır)
+  ['PurchaseOrders', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    Number       INT           NOT NULL,
+    SupplierId   NVARCHAR(64)  NULL,
+    SupplierName NVARCHAR(200) NULL,
+    Status       NVARCHAR(12)  NOT NULL,   -- draft | ordered | received | cancelled
+    OrderDate    DATE          NULL,
+    ExpectedDate DATE          NULL,
+    ReceivedDate DATE          NULL,
+    Note         NVARCHAR(1000) NULL,
+    CreatedBy    NVARCHAR(200) NULL,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
+  ['PurchaseOrderItems', `
+    RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    OrderId      NVARCHAR(64)  NOT NULL REFERENCES ${T('PurchaseOrders')}(Id) ON DELETE CASCADE,
+    SortOrder    INT           NOT NULL,
+    IngredientId NVARCHAR(64)  NOT NULL,
+    Name         NVARCHAR(200) NOT NULL,
+    Packages     DECIMAL(19,6) NOT NULL,
+    PackageSize  DECIMAL(19,6) NOT NULL,
+    PackagePrice DECIMAL(19,4) NULL,
+    ReceivedQty  DECIMAL(19,6) NULL,
+    Note         NVARCHAR(300) NULL`],
+
   ['ImportIssues', `
     RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     SortOrder    INT           NOT NULL,
@@ -224,6 +250,7 @@ const columns = [
   ['Products', 'HideInMenu', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_Products_HideInMenu DEFAULT 0`],
   // POS aktarımı: kaynak (manual | pos), dosya adı; kalemde menü fiyatı, indirim ve ikram adedi
   ['SalesOrders', 'Source', 'NVARCHAR(20) NULL'],
+  ['Suppliers', 'LeadDays', 'INT NULL'],
   ['SalesOrders', 'SourceRef', 'NVARCHAR(200) NULL'],
   ['SalesOrderItems', 'ListPrice', 'DECIMAL(19,4) NULL'],
   ['SalesOrderItems', 'Discount', 'DECIMAL(19,4) NULL'],
@@ -234,6 +261,8 @@ const indexes = [
   ['IX_StockMovements_Ingredient', 'StockMovements', '(IngredientId, MoveDate)'],
   ['IX_StockMovements_Order', 'StockMovements', '(OrderId)'],
   ['IX_SalesOrders_Date', 'SalesOrders', '(OrderDate)'],
+  ['IX_PurchaseOrderItems_Order', 'PurchaseOrderItems', '(OrderId, SortOrder)'],
+  ['IX_PurchaseOrders_Status', 'PurchaseOrders', '(Status, CreatedAt)'],
   ['IX_AuditLog_At', 'AuditLog', '(At DESC)'],
   ['IX_AuditLog_Entity', 'AuditLog', '(Entity, EntityId, At DESC)'],
   ['IX_Sessions_User', 'Sessions', '(UserId)'],

@@ -9,7 +9,7 @@ import { exportSheetsXlsx } from '../lib/excel';
 
 const ENTITIES: [string, string][] = [
   ['', 'Tümü'], ['products', 'Ürün'], ['subRecipes', 'Ara reçete'], ['ingredients', 'Hammadde'], ['menus', 'Menü'], ['toppings', 'Topping'],
-  ['suppliers', 'Tedarikçi'], ['supplierItems', 'Tedarikçi fiyatı'], ['orders', 'Satış girişi'], ['stock', 'Stok hareketi'], ['settings', 'Ayarlar'],
+  ['suppliers', 'Tedarikçi'], ['supplierItems', 'Tedarikçi fiyatı'], ['orders', 'Satış girişi'], ['purchaseOrders', 'Satın alma siparişi'], ['stock', 'Stok hareketi'], ['settings', 'Ayarlar'],
   ['users', 'Kullanıcı / oturum'], ['data', 'Yedek / sıfırlama'],
 ];
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);

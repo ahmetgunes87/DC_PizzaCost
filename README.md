@@ -49,7 +49,7 @@ Uçtan uca veritabanı testi (yalnızca test veritabanında çalıştırın, şe
 `Ingredients`, `IngredientPrices` (fiyat geçmişi), `SubRecipes`, `Products`, `RecipeLines` (ürün, ara reçete ve
 topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppliers`, `SupplierItems`,
 `SupplierPrices`, `Sales`, `Scenarios`, `ImportIssues`, `Settings`, `SalesOrders`, `SalesOrderItems`,
-`StockMovements` (stok hareketleri), `PosMappings`, `PosTemplates`, `Users`, `Sessions`, `AuditLog` (değişiklik geçmişi), `EntityVersions`
+`StockMovements` (stok hareketleri), `PosMappings`, `PosTemplates`, `PurchaseOrders`, `PurchaseOrderItems`, `Users`, `Sessions`, `AuditLog` (değişiklik geçmişi), `EntityVersions`
 (eşzamanlı düzenleme kontrolü).
 
 ## Kullanıcılar ve yetkiler
@@ -72,6 +72,11 @@ topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppl
 - Stok miktarları hammaddenin temel biriminde (g, ml, adet) tutulur; ekranda kg/lt olarak gösterilir.
 - İlk kullanımda **Stok → Sayım gir** ile eldeki mevcut stokları girin.
 - Satış girişleri **Menü Mühendisliği**'ne aylık adet olarak aktarılabilir.
+- **Sipariş** (Satın alma): son 7/14/28 günlük tüketim hızına, minimum stoğa, tedarikçinin tedarik süresine ve
+  emniyet payına göre sipariş verilmesi gereken hammaddeler tam paket olarak önerilir; tedarikçiye göre gruplanır
+  (hammaddede yazılı tedarikçi, yoksa fiyat karşılaştırmasındaki en ucuz). Taslak → verildi → teslim alındı akışı;
+  sipariş WhatsApp/kopyala/yazdır (PDF)/Excel ile gönderilir, teslim alınınca tek tıkla mal girişine dönüşür ve
+  değişen fiyatlar isteğe bağlı olarak hammaddeye işlenir.
 - **Varyans Raporu** (Analiz): iki sayım arasında gerçek tüketim (açılış + giriş − kapanış), satışlardan
   hesaplanan teorik tüketim, kayıtlı fire ve açıklanamayan kayıp (₺, alış fiyatı + KDV ile). En çok kayıp veren
   10 hammadde, sayım dönemlerine göre karşılaştırma ve Excel. Genel Bakış'ta son sayım dönemindeki kayıp görünür.

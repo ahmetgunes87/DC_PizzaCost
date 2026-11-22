@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ClipboardCheck, History, PackagePlus, Plus, Trash2, TrendingDown, Wallet } from 'lucide-react';
+import { AlertTriangle, ClipboardCheck, History, PackagePlus, Plus, ShoppingBasket, Trash2, TrendingDown, Wallet } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
@@ -67,6 +67,7 @@ export default function StockPage() {
     <div>
       <PageHeader title="Stok" subtitle="Hammadde stokları satış girişleri, mal girişleri, sayım ve fire kayıtlarıyla güncellenir. Miktarlar temel birimde (g, ml, adet) tutulur."
         actions={<>
+          <Link to="/siparis"><Button keepEnabled icon={<ShoppingBasket className="h-4 w-4" />}>Sipariş önerisi</Button></Link>
           <Button icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setModal({ kind: 'count' })}>Sayım gir</Button>
           <Button icon={<TrendingDown className="h-4 w-4" />} onClick={() => setModal({ kind: 'waste' })}>Fire kaydı</Button>
           <Button variant="primary" icon={<PackagePlus className="h-4 w-4" />} onClick={() => setModal({ kind: 'purchase' })}>Mal girişi</Button>

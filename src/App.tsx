@@ -16,6 +16,7 @@ import SuppliersPage from './pages/SuppliersPage';
 import SimulationPage from './pages/SimulationPage';
 import EngineeringPage from './pages/EngineeringPage';
 import VariancePage from './pages/VariancePage';
+import PurchaseOrdersPage from './pages/PurchaseOrdersPage';
 import IssuesPage from './pages/IssuesPage';
 import SettingsPage from './pages/SettingsPage';
 import SalesEntryPage from './pages/SalesEntryPage';
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="simulasyon" element={<SimulationPage />} />
         <Route path="menu-muhendisligi" element={<EngineeringPage />} />
         <Route path="varyans" element={<VariancePage />} />
+        <Route path="siparis" element={<PurchaseOrdersPage />} />
         <Route path="veri-kontrol" element={<IssuesPage />} />
         <Route path="ayarlar" element={<SettingsPage />} />
         <Route path="satis-girisi" element={<SalesEntryPage />} />

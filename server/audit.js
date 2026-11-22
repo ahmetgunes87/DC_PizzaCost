@@ -9,7 +9,7 @@ const SINGLE_ID = '_';
 const ENTITY_LABEL = {
   ingredients: 'Hammadde', subRecipes: 'Ara reçete', products: 'Ürün', menus: 'Menü', toppings: 'Topping', suppliers: 'Tedarikçi',
   supplierItems: 'Tedarikçi fiyatı', scenarios: 'Senaryo', settings: 'Ayarlar', sales: 'Aylık satış adetleri', importIssues: 'Veri kontrol kayıtları',
-  orders: 'Satış girişi', stock: 'Stok hareketi', users: 'Kullanıcı', data: 'Tüm veri',
+  orders: 'Satış girişi', purchaseOrders: 'Satın alma siparişi', stock: 'Stok hareketi', users: 'Kullanıcı', data: 'Tüm veri',
 };
 export const entityLabel = (e) => ENTITY_LABEL[e] ?? e;
 

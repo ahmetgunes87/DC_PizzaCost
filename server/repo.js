@@ -93,7 +93,7 @@ export async function loadAll() {
       id: t.Id, name: t.Name, price: num(t.Price),
       line: linesOf('topping', t.Id)[0] ?? { id: `${t.Id}_l`, type: 'ingredient', label: '', qty: 0, yieldPct: 100 },
     })),
-    suppliers: sups.map((s) => ({ id: s.Id, name: s.Name, ...(s.Phone ? { phone: s.Phone } : {}), ...(s.Notes ? { notes: s.Notes } : {}) })),
+    suppliers: sups.map((s) => ({ id: s.Id, name: s.Name, ...(s.Phone ? { phone: s.Phone } : {}), ...(s.Notes ? { notes: s.Notes } : {}), ...(s.LeadDays !== null && s.LeadDays !== undefined ? { leadDays: s.LeadDays } : {}) })),
     supplierItems: sItems.map((s) => ({
       id: s.Id, name: s.Name, ingredientId: s.IngredientId ?? null, date: isoDate(s.ItemDate),
       prices: Object.fromEntries((spMap.get(s.Id) ?? []).map((p) => [p.SupplierId, num(p.Price)])),
@@ -219,6 +219,7 @@ const writers = {
     need(x, 'id', 'name');
     await upsert(tx, 'Suppliers', x.id, {
       Name: [sql.NVarChar(200), str(x.name, 200)], Phone: [sql.NVarChar(50), str(x.phone, 50)], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null], SortOrder: [sql.Int, sortOrder],
+      LeadDays: [sql.Int, Number.isInteger(x.leadDays) && x.leadDays >= 0 ? Math.min(x.leadDays, 90) : null],
     });
   },
   async supplierItems(tx, x, sortOrder = 0) {
@@ -329,7 +330,7 @@ export function replaceAll(data) {
   need(data, 'ingredients', 'products', 'menus');
   return withTx(async (tx) => {
     // kullanıcılar, oturumlar, değişiklik kaydı ve sürümler veri değildir; geri yükleme/sıfırlamada korunur
-    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates']);
+    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'PurchaseOrders', 'PurchaseOrderItems']);
     for (const t of [...TABLE_ORDER].reverse().filter((x) => !KEEP.has(x))) await req(tx).query(`DELETE FROM ${T(t)}`);
     await writeSettings(tx, data.settings ?? {}, data.meta ?? { source: '', importedAt: '' });
     for (const x of data.ingredients) await writers.ingredients(tx, x);

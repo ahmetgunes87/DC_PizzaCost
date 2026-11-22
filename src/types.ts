@@ -97,6 +97,8 @@ export interface Supplier {
   name: string;
   phone?: string;
   notes?: string;
+  /** Tedarik süresi (sipariş → teslim, gün) */
+  leadDays?: number;
 }
 
 export interface SupplierItem {
@@ -119,7 +121,44 @@ export interface Settings {
   priceIncludesVat: boolean;
   roundTo: number;
   businessName: string;
+  /** Sipariş önerisi: kaç günlük ihtiyaç sipariş edilsin */
+  orderCoverDays?: number;
+  /** Sipariş önerisi: tüketim hızı kaç günlük ortalamadan (7 | 14 | 28) */
+  orderAvgDays?: 7 | 14 | 28;
+  /** Sipariş önerisi: emniyet stoğu (gün) — beklenmedik tüketim / gecikme payı */
+  orderSafetyDays?: number;
+  /** Tedarikçide tanımlı değilse varsayılan tedarik süresi (gün) */
+  defaultLeadDays?: number;
 }
+
+export type PoStatus = 'draft' | 'ordered' | 'received' | 'cancelled';
+export interface PurchaseOrderItem {
+  ingredientId: string;
+  name: string;
+  packages: number;
+  /** Temel birimde paket boyutu (sipariş anındaki) */
+  packageSize: number;
+  /** KDV hariç paket fiyatı */
+  packagePrice: number | null;
+  /** Teslim alınan miktar (temel birimde) */
+  receivedQty?: number | null;
+  note?: string;
+}
+export interface PurchaseOrder {
+  id: string;
+  number: number;
+  supplierId: string | null;
+  supplierName: string;
+  status: PoStatus;
+  orderDate: string | null;
+  expectedDate: string | null;
+  receivedDate: string | null;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+  items: PurchaseOrderItem[];
+}
+export interface UsageRow { ingredientId: string; d7: number; d14: number; d28: number; firstUse: string | null }
 
 export interface ImportIssue {
   level: 'error' | 'warning' | 'info' | 'fixed';

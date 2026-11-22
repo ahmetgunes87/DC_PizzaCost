@@ -252,6 +252,51 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('DELETE', `/api/orders/${o.body.id}`, undefined, { cookie: admin });
   });
 
+  it('satın alma siparişi: taslak → verildi → teslim alındı; stoğa girer; tüketim hızı', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const ing = data.ingredients[9];
+    // tedarik süresi tedarikçide saklanır
+    const sup = { ...data.suppliers[0], leadDays: 3, phone: '0532 000 00 00' };
+    expect((await call('PUT', `/api/suppliers/${sup.id}`, sup, { cookie: admin, headers: { 'X-Force': '1' } })).status).toBe(200);
+    expect((await call('GET', '/api/data', undefined, { cookie: admin })).body.suppliers[0]).toMatchObject({ leadDays: 3, phone: '0532 000 00 00' });
+
+    const item = { ingredientId: ing.id, name: ing.name, packages: 2, packageSize: 1000, packagePrice: 50 };
+    expect((await call('POST', '/api/purchase-orders', { supplierId: sup.id, supplierName: sup.name, items: [item] }, { cookie: viewer })).status).toBe(403);
+    expect((await call('POST', '/api/purchase-orders', { supplierId: sup.id, supplierName: sup.name, items: [] }, { cookie: admin })).status).toBe(400);
+    const o = (await call('POST', '/api/purchase-orders', { supplierId: sup.id, supplierName: sup.name, items: [item] }, { cookie: admin })).body;
+    expect(o).toMatchObject({ status: 'draft', supplierName: sup.name, createdBy: 'Yönetici' });
+    expect(o.number).toBeGreaterThan(0);
+
+    const u = (await call('PUT', `/api/purchase-orders/${o.id}`, { status: 'ordered', items: [{ ...item, packages: 3 }] }, { cookie: admin })).body;
+    expect(u).toMatchObject({ status: 'ordered', items: [expect.objectContaining({ packages: 3 })] });
+    expect(u.orderDate).toBeTruthy();
+    expect((await call('GET', '/api/purchase-orders?status=draft,ordered', undefined, { cookie: viewer })).body.some((x: any) => x.id === o.id)).toBe(true);
+
+    const before = (await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((r: any) => r.ingredientId === ing.id)?.qty ?? 0;
+    const r = (await call('POST', `/api/purchase-orders/${o.id}/receive`, { date: '2026-11-22', lines: [{ ingredientId: ing.id, receivedQty: 2500, packagePrice: 55 }] }, { cookie: admin })).body;
+    expect(r.movements).toBe(1);
+    expect(r.order).toMatchObject({ status: 'received', receivedDate: '2026-11-22', items: [expect.objectContaining({ receivedQty: 2500, packagePrice: 55 })] });
+    const after = (await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((x: any) => x.ingredientId === ing.id).qty;
+    expect(after - before).toBe(2500);
+    const mv = (await call('GET', `/api/stock/movements?ingredientId=${ing.id}&type=purchase`, undefined, { cookie: admin })).body[0];
+    expect(mv).toMatchObject({ qty: 2500, unitPrice: 0.055, note: `Sipariş #${o.number} · ${sup.name}` });
+
+    expect((await call('PUT', `/api/purchase-orders/${o.id}`, { note: 'x' }, { cookie: admin })).status).toBe(400);
+    expect((await call('DELETE', `/api/purchase-orders/${o.id}`, undefined, { cookie: admin })).status).toBe(400);
+    const o2 = (await call('POST', '/api/purchase-orders', { supplierId: null, supplierName: '', items: [item], status: 'ordered' }, { cookie: admin })).body;
+    expect(o2.number).toBe(o.number + 1);
+    expect((await call('PUT', `/api/purchase-orders/${o2.id}`, { status: 'received' }, { cookie: admin })).status).toBe(400);
+    expect((await call('PUT', `/api/purchase-orders/${o2.id}`, { status: 'cancelled' }, { cookie: admin })).body.status).toBe('cancelled');
+    expect((await call('DELETE', `/api/purchase-orders/${o2.id}`, undefined, { cookie: admin })).status).toBe(200);
+
+    const log = (await call('GET', '/api/audit?entity=purchaseOrders', undefined, { cookie: admin })).body;
+    expect(log.some((l: any) => /teslim alındı/.test(l.entityName))).toBe(true);
+    expect(log.some((l: any) => l.changes?.some((c: any) => c.f === 'Durum' && c.to === 'Verildi'))).toBe(true);
+
+    expect(Array.isArray((await call('GET', '/api/stock/usage', undefined, { cookie: viewer })).body)).toBe(true);
+    expect((await call('GET', '/api/stock/usage', undefined, { cookie: cashier })).status).toBe(403);
+  });
+
   it('izleyici hiçbir şeyi değiştiremez', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: viewer })).body;
     expect((await call('PUT', '/api/products/p2', data.products[1], { cookie: viewer })).status).toBe(403);
