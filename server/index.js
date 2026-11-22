@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getPool } from './db.js';
 import { migrate } from './schema.js';
@@ -19,6 +20,19 @@ const off = (v) => /^(0|false|no|hayir|hayır)$/i.test(v ?? '');
 
 const app = express();
 app.disable('x-powered-by');
+// İsteğe bağlı HTTP Basic Auth: BASIC_AUTH_USER ve BASIC_AUTH_PASSWORD tanımlıysa tüm site korunur.
+// Kullanıcı girişi (TODO madde 1) gelene kadar internete açılan test ortamları için.
+if (process.env.BASIC_AUTH_USER && process.env.BASIC_AUTH_PASSWORD) {
+  const expected = Buffer.from(`${process.env.BASIC_AUTH_USER}:${process.env.BASIC_AUTH_PASSWORD}`);
+  app.use((req, res, next) => {
+    const m = /^Basic (.+)$/.exec(req.headers.authorization ?? '');
+    const given = m ? Buffer.from(Buffer.from(m[1], 'base64').toString('utf8')) : Buffer.alloc(0);
+    if (given.length === expected.length && timingSafeEqual(given, expected)) return next();
+    res.set('WWW-Authenticate', 'Basic realm="Maliyet Yonetimi", charset="UTF-8"').status(401).send('Giriş gerekli');
+  });
+  console.log('Basic Auth koruması açık.');
+}
+
 app.use(express.json({ limit: '25mb' }));
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
