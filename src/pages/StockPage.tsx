@@ -169,8 +169,20 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
   const upd = (key: string, p: Partial<MoveRow>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const purchase = kind === 'purchase';
 
+  const { confirm, dialog } = useConfirm();
   const ready = rows.filter((r) => r.ingredientId && r.qty && r.qty > 0);
   const save = async () => {
+    const lines = ready.map((r) => {
+      const ing = ingredients.find((i) => i.id === r.ingredientId)!;
+      const u = inputUnits(ing)[r.unitIdx];
+      return `${ing.name}: ${purchase ? '+' : '−'}${r.qty!.toLocaleString('tr-TR')} ${u?.label.split(' ')[0] ?? ing.unit}${purchase && r.price !== ing.packagePrice && updatePrice ? ` (yeni paket fiyatı ${money(r.price)})` : ''}`;
+    });
+    const ok = await confirm(<div className="space-y-2">
+      <p><b>{fmtDate(date)}</b> tarihli {purchase ? 'mal girişi' : 'fire kaydı'} kaydedilsin mi?</p>
+      <ul className="list-disc pl-5">{lines.map((l, k) => <li key={k}>{l}</li>)}</ul>
+      <p className="text-xs text-slate-500">Stok hareketleri hemen veritabanına yazılır.{purchase && updatePrice ? ' Fiyat değişiklikleri ayrıca alttaki Kaydet ile onaylanır.' : ''}</p>
+    </div>, { title: purchase ? 'Mal girişini kaydet' : 'Fire kaydını kaydet', okLabel: 'Kaydet', tone: 'primary' });
+    if (!ok) return;
     setSaving(true);
     try {
       const list = ready.map((r) => {
@@ -187,7 +199,8 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
           if (r.price && r.price !== ing.packagePrice) st.setIngredientPrice(ing.id, r.price, note || 'Mal girişi', date);
         });
       }
-      toast(`${list.length} kalem kaydedildi`);
+      const priceChanged = purchase && updatePrice && ready.some((r) => r.price !== ingredients.find((i) => i.id === r.ingredientId)!.packagePrice);
+      toast(priceChanged ? `${list.length} kalem stoğa işlendi. Fiyat güncellemeleri Kaydet ile onaylanmayı bekliyor.` : `${list.length} kalem kaydedildi`);
       onSaved();
       onClose();
     } catch (e) {
@@ -233,6 +246,7 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
         <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setRows([...rows, newRow()])}>Satır ekle</Button>
         {purchase && <Toggle checked={updatePrice} onChange={setUpdatePrice} label="Farklı paket fiyatlarını hammadde fiyatına işle (fiyat geçmişine eklenir)" />}
       </div>
+      {dialog}
     </Modal>
   );
 }
@@ -249,12 +263,24 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
   const list = ingredients.filter((i) => (!group || i.group === group) && trIncludes(i.name, q)).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   const entered = Object.entries(counts).filter(([, v]) => v !== null && v !== undefined) as [string, number][];
   const unitOf = (i: Ingredient) => inputUnits(i).filter((u) => !u.label.startsWith('paket'))[0];
+  const { confirm, dialog } = useConfirm();
 
   return (
     <Modal open onClose={onClose} title="Stok sayımı" size="xl" footer={<>
       <span className="mr-auto text-sm text-slate-500">{entered.length} kalem sayıldı. Boş bırakılanlar değişmez.</span>
       <Button onClick={onClose}>Vazgeç</Button>
       <Button variant="primary" disabled={!entered.length || saving} onClick={async () => {
+        const diffs = entered.map(([id, v]) => {
+          const i = ingredients.find((x) => x.id === id)!;
+          const d = v * unitOf(i).factor - (stock.get(id)?.qty ?? 0);
+          return { i, d };
+        }).filter((x) => Math.abs(x.d) > 1e-9);
+        if (!diffs.length) { toast('Sayılan miktarlar sistemdekiyle aynı; kaydedilecek fark yok'); return; }
+        const ok = await confirm(<div className="space-y-2">
+          <p><b>{fmtDate(date)}</b> tarihli sayım kaydedilsin mi? {diffs.length} kalemde fark stoğa işlenecek:</p>
+          <ul className="max-h-60 list-disc overflow-auto pl-5">{diffs.map(({ i, d }) => <li key={i.id}>{i.name}: {d > 0 ? '+' : ''}{fmtStock(d, i.unit)}</li>)}</ul>
+        </div>, { title: 'Sayımı kaydet', okLabel: 'Kaydet', tone: 'primary' });
+        if (!ok) return;
         setSaving(true);
         try {
           const r = await api.stockCount({ date, note: 'Sayım', counts: entered.map(([id, v]) => ({ ingredientId: id, counted: v * unitOf(ingredients.find((i) => i.id === id)!).factor })) });
@@ -292,6 +318,7 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
           </tbody>
         </table>
       </div>
+      {dialog}
     </Modal>
   );
 }

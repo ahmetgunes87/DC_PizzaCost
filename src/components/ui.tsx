@@ -245,6 +245,8 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: {
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-[8vh] backdrop-blur-sm" onMouseDown={onClose}>
       <div
+        role="dialog"
+        aria-modal="true"
         onMouseDown={(e) => e.stopPropagation()}
         className={clsx('w-full rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800',
           size === 'sm' && 'max-w-md', size === 'md' && 'max-w-xl', size === 'lg' && 'max-w-3xl', size === 'xl' && 'max-w-5xl')}
@@ -261,18 +263,27 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: {
   );
 }
 
+export interface ConfirmOptions {
+  title?: string;
+  okLabel?: string;
+  /** danger: silme/geri alınamaz işlemler; primary: kaydetme */
+  tone?: 'danger' | 'primary';
+}
+
 export function useConfirm() {
-  const [state, setState] = useState<{ msg: ReactNode; resolve: (v: boolean) => void } | null>(null);
-  const confirm = useCallback((msg: ReactNode) => new Promise<boolean>((resolve) => setState({ msg, resolve })), []);
+  const [state, setState] = useState<{ msg: ReactNode; resolve: (v: boolean) => void; opts: ConfirmOptions } | null>(null);
+  const confirm = useCallback((msg: ReactNode, opts: ConfirmOptions = {}) => new Promise<boolean>((resolve) => setState({ msg, resolve, opts })), []);
   const dialog = (
     <Modal
       open={!!state}
       onClose={() => { state?.resolve(false); setState(null); }}
-      title="Onay"
-      size="sm"
+      title={state?.opts.title ?? 'Onay'}
+      size={state?.opts.tone === 'primary' ? 'md' : 'sm'}
       footer={<>
         <Button onClick={() => { state?.resolve(false); setState(null); }}>Vazgeç</Button>
-        <Button variant="danger" onClick={() => { state?.resolve(true); setState(null); }}>Evet, devam et</Button>
+        <Button variant={state?.opts.tone === 'primary' ? 'primary' : 'danger'} autoFocus onClick={() => { state?.resolve(true); setState(null); }}>
+          {state?.opts.okLabel ?? 'Evet, devam et'}
+        </Button>
       </>}
     >
       <div className="text-sm text-slate-600 dark:text-slate-300">{state?.msg}</div>

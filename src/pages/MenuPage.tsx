@@ -166,7 +166,7 @@ export default function MenuPage() {
 
       <AddItemModal menuId={menu.id} catId={addTo} onClose={() => setAddTo(null)} />
       <BulkPriceModal open={bulkOpen} onClose={() => setBulkOpen(false)} menuId={menu.id} rows={rows} selected={selected}
-        onDone={(n) => { toast(`${n} ürünün fiyatı güncellendi`); setSelected(new Set()); }} />
+        onDone={(n) => { toast(`${n} ürünün fiyatı güncellendi — kalıcı olması için Kaydet ile onaylayın`); setSelected(new Set()); }} />
       <NewMenuModal open={newMenuOpen} onClose={() => setNewMenuOpen(false)} copyFrom={menu.id} copyName={menu.name} />
       {dialog}
     </div>

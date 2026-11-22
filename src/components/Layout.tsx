@@ -8,8 +8,9 @@ import {
 import { useStore } from '../store';
 import { trIncludes } from '../lib/format';
 import { Modal } from './ui';
-import { discardAndReload, retry, useSync } from '../lib/sync';
-import { Check, CloudOff, Loader2, RotateCw } from 'lucide-react';
+import { useSync } from '../lib/sync';
+import { Check, CircleDot, CloudOff, Loader2 } from 'lucide-react';
+import SaveBar from './SaveBar';
 
 function useDark() {
   const [dark, setDark] = useState(() => {
@@ -138,31 +139,25 @@ export default function Layout() {
           <span className="font-semibold">Maliyet Yönetimi</span>
           <button onClick={() => setPalette(true)} className="ml-auto rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"><Search className="h-5 w-5" /></button>
         </header>
-        <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8"><Outlet /></main>
+        <main className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 sm:px-6 lg:px-8"><Outlet /></main>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <SaveBar />
     </div>
   );
 }
 
 function SyncBadge() {
-  const { status, error, pending, lastSaved } = useSync();
+  const { status, pending, lastSaved } = useSync();
   if (status === 'error')
-    return (
-      <div className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" onClick={(e) => e.stopPropagation()}>
-        <p className="flex items-center gap-1.5 font-semibold"><CloudOff className="h-3.5 w-3.5" /> Kaydedilemedi ({pending})</p>
-        <p className="mt-0.5 line-clamp-2" title={error ?? ''}>{error}</p>
-        <div className="mt-1.5 flex gap-2">
-          <button className="inline-flex items-center gap-1 font-medium underline" onClick={() => void retry()}><RotateCw className="h-3 w-3" />Tekrar dene</button>
-          <button className="underline" onClick={() => { if (confirm('Kaydedilemeyen değişiklikler silinip veritabanındaki güncel veri yüklensin mi?')) void discardAndReload(); }}>Vazgeç ve yenile</button>
-        </div>
-      </div>
-    );
-  const saving = status === 'saving' || pending > 0;
+    return <p className="flex items-center gap-1.5 px-3 text-xs font-medium text-rose-600"><CloudOff className="h-3.5 w-3.5" /> Kaydedilemedi ({pending})</p>;
+  if (status === 'saving')
+    return <p className="flex items-center gap-1.5 px-3 text-xs text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Kaydediliyor…</p>;
+  if (pending)
+    return <p className="flex items-center gap-1.5 px-3 text-xs font-medium text-amber-600"><CircleDot className="h-3.5 w-3.5" /> {pending} kaydedilmemiş değişiklik</p>;
   return (
     <p className="flex items-center gap-1.5 px-3 text-xs text-slate-500">
-      {saving ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Kaydediliyor…</>
-        : <><Check className="h-3.5 w-3.5 text-emerald-600" /> {lastSaved ? `Kaydedildi ${lastSaved.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}` : 'Veritabanına bağlı'}</>}
+      <Check className="h-3.5 w-3.5 text-emerald-600" /> {lastSaved ? `Kaydedildi ${lastSaved.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}` : 'Tüm değişiklikler kayıtlı'}
     </p>
   );
 }

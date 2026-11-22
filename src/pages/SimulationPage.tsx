@@ -81,11 +81,11 @@ export default function SimulationPage() {
             <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
               <Button size="sm" icon={<Save className="h-3.5 w-3.5" />} disabled={!perIng.size} onClick={() => {
                 const name = prompt('Senaryo adı', `Senaryo ${fmtDate(new Date().toISOString().slice(0, 10))}`);
-                if (name) { st.saveScenario({ name, changes: ingChanges }); toast('Senaryo kaydedildi'); }
+                if (name) { st.saveScenario({ name, changes: ingChanges }); toast('Senaryo eklendi — kalıcı olması için Kaydet ile onaylayın'); }
               }}>Kaydet</Button>
               <Button size="sm" variant="danger" icon={<Check className="h-3.5 w-3.5" />} disabled={!perIng.size} onClick={async () => {
-                if (await confirm(`${perIng.size} hammaddenin fiyatı gerçekten güncellensin mi? Fiyat geçmişine kaydedilir.`)) {
-                  st.applyScenario(ingChanges, 'Simülasyondan uygulandı'); toast('Hammadde fiyatları güncellendi'); setChanges([]);
+                if (await confirm(`${perIng.size} hammaddenin fiyatı güncellensin mi? Fiyat geçmişine eklenir; kalıcı olması için ardından Kaydet ile onaylamanız gerekir.`)) {
+                  st.applyScenario(ingChanges, 'Simülasyondan uygulandı'); toast('Hammadde fiyatları güncellendi — kalıcı olması için Kaydet ile onaylayın'); setChanges([]);
                 }
               }}>Hammadde fiyatlarına uygula</Button>
             </div>
@@ -121,7 +121,7 @@ export default function SimulationPage() {
               const list = shown.filter((x) => x.keepPrice && x.r.item.price && x.keepPrice > x.r.item.price);
               if (await confirm(`${list.length} ürünün fiyatı mevcut food cost oranını koruyacak şekilde artırılsın mı?`)) {
                 st.bulkSetPrices(menuId, list.map((x) => ({ productId: x.r.item.productId, price: x.keepPrice!, keepOld: true })));
-                toast(`${list.length} fiyat güncellendi`);
+                toast(`${list.length} fiyat güncellendi — kalıcı olması için Kaydet ile onaylayın`);
               }
             }}>Marjı koruyan fiyatları uygula</Button>
           </>}>

@@ -237,7 +237,7 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
       <Button variant="primary" disabled={!rows.some((r) => r.ingredientId)} onClick={() => {
         const ok = rows.filter((r) => r.ingredientId);
         ok.forEach((r) => st.setIngredientPrice(r.ingredientId, r.price, note || 'Toplu içe aktarma', date));
-        toast(`${ok.length} hammaddenin fiyatı güncellendi`);
+        toast(`${ok.length} hammaddenin fiyatı güncellendi — kalıcı olması için Kaydet ile onaylayın`);
         setRows([]); onClose();
       }}>{rows.filter((r) => r.ingredientId).length} fiyatı güncelle</Button>
     </>}>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DatabaseBackup, Download, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
 import { getData, useStore } from '../store';
 import { api } from '../lib/api';
-import { flush, hydrate, useSync } from '../lib/sync';
+import { hasPending, hydrate, useSync } from '../lib/sync';
 import { exportAllXlsx } from '../lib/excel';
 import { today } from '../lib/format';
 import { Button, Card, Field, Input, NumInput, PageHeader, Toggle, useConfirm, useToast } from '../components/ui';
@@ -19,7 +19,8 @@ export default function SettingsPage() {
 
   const backup = async () => {
     let full: unknown;
-    try { await flush(); full = await api.backup(); } catch (e) { toast(`Yedek alınamadı: ${(e as Error).message}`, 'err'); return; }
+    if (hasPending() && !(await confirm('Kaydedilmemiş değişiklikler var. Yedek, veritabanındaki son kaydedilmiş hali içerir; kaydedilmemiş değişiklikler yedeğe girmez. Devam edilsin mi?'))) return;
+    try { full = await api.backup(); } catch (e) { toast(`Yedek alınamadı: ${(e as Error).message}`, 'err'); return; }
     const blob = new Blob([JSON.stringify(full, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -64,8 +65,7 @@ export default function SettingsPage() {
               try {
                 const d = JSON.parse(await f.text()) as AppData;
                 if (!Array.isArray(d.ingredients) || !Array.isArray(d.products) || !Array.isArray(d.menus)) throw new Error('format');
-                if (await confirm(`Yedek yüklensin mi? Veritabanındaki mevcut veriler (${st.products.length} ürün, ${st.ingredients.length} hammadde) yedekteki verilerle (${d.products.length} ürün, ${d.ingredients.length} hammadde) değiştirilecek.`)) {
-                  await flush();
+                if (await confirm(`Yedek yüklensin mi? Veritabanındaki mevcut veriler (${st.products.length} ürün, ${st.ingredients.length} hammadde) yedekteki verilerle (${d.products.length} ürün, ${d.ingredients.length} hammadde) değiştirilecek. Kaydedilmemiş değişiklikler de silinir.`)) {
                   hydrate(await api.importAll(d));
                   toast('Yedek veritabanına geri yüklendi');
                 }
@@ -80,7 +80,7 @@ export default function SettingsPage() {
             <Button icon={<Download className="h-4 w-4" />} onClick={backup}>Önce yedek al</Button>
             <Button variant="danger" icon={<RotateCcw className="h-4 w-4" />} onClick={async () => {
               if (await confirm('Veritabanındaki tüm veriler (stok hareketleri ve satış girişleri dahil) silinip Excel verisine dönülsün mü? Bu işlem herkes için geçerlidir ve geri alınamaz.')) {
-                try { await flush(); hydrate(await api.reset()); toast('Veriler sıfırlandı'); } catch (err) { toast((err as Error).message, 'err'); }
+                try { hydrate(await api.reset()); toast('Veriler sıfırlandı'); } catch (err) { toast((err as Error).message, 'err'); }
               }
             }}>Excel verisine sıfırla</Button>
           </div>
@@ -100,7 +100,7 @@ function DbStatus() {
   return (
     <div className="mb-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
       <p>{info}</p>
-      <p className="mt-1">Kayıt durumu: {sync.status === 'error' ? `Hata — ${sync.error}` : sync.status === 'saving' || sync.pending ? `Kaydediliyor (${sync.pending})` : sync.lastSaved ? `Kaydedildi ${sync.lastSaved.toLocaleTimeString('tr-TR')}` : 'Güncel'}</p>
+      <p className="mt-1">Kayıt durumu: {sync.status === 'error' ? `Hata — ${sync.error}` : sync.status === 'saving' ? 'Kaydediliyor…' : sync.pending ? `${sync.pending} kaydedilmemiş değişiklik (alttaki Kaydet düğmesiyle kaydedin)` : sync.lastSaved ? `Kaydedildi ${sync.lastSaved.toLocaleTimeString('tr-TR')}` : 'Tüm değişiklikler kayıtlı'}</p>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Minus, PackageMinus, Plus, Save, Send, Trash
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
+import { useSync } from '../lib/sync';
 import { consumptionOfItems, fmtStock } from '../lib/stock';
 import { fmtDate, money, pct, today, trIncludes, uid } from '../lib/format';
 import {
@@ -29,6 +30,7 @@ export default function SalesEntryPage() {
   const [orders, setOrders] = useState<SalesOrder[] | null>(null);
   const [range, setRange] = useState({ from: daysAgo(30), to: today() });
   const [open, setOpen] = useState<string | null>(null);
+  const unsaved = useSync((x) => x.pending);
 
   // Ana menüdeki fiyat ve kategori bilgisi
   const listing = useMemo(() => {
@@ -69,7 +71,17 @@ export default function SalesEntryPage() {
   const negatives = consRows.filter((x) => x.before - x.qty < 0).length;
 
   const save = async () => {
-    if (!valid.length) return;
+    if (!valid.length || unsaved) return;
+    const totalQty = valid.reduce((a, r) => a + r.qty, 0);
+    const ok = await confirm(<div className="space-y-2">
+      <p><b>{fmtDate(date)}</b> tarihli satış kaydedilsin mi?</p>
+      <ul className="list-disc pl-5">
+        <li>{valid.length} ürün, toplam {totalQty.toLocaleString('tr-TR')} adet · ciro {money(revenue, '₺', 0)}</li>
+        <li>{consRows.length} hammadde stoktan düşülecek{negatives ? `; ${negatives} kalem eksiye düşecek` : ''}</li>
+      </ul>
+      <p className="text-xs text-slate-500">Kayıt hemen veritabanına yazılır. Gerekirse geçmiş girişlerden silerek stoku geri alabilirsiniz.</p>
+    </div>, { title: 'Satışı kaydet', okLabel: 'Kaydet ve stoktan düş', tone: 'primary' });
+    if (!ok) return;
     setSaving(true);
     try {
       await api.createOrder({
@@ -163,8 +175,9 @@ export default function SalesEntryPage() {
               <span className="text-slate-500">Maliyet <b className="tabular-nums text-slate-900 dark:text-white">{money(cost)}</b></span>
               <span className="text-slate-500">Food cost <b className="tabular-nums text-slate-900 dark:text-white">{revenue ? pct((cost / revenue) * 100) : '—'}</b></span>
             </div>
-            <Button variant="primary" icon={<Save className="h-4 w-4" />} disabled={!valid.length || saving} onClick={save}>{saving ? 'Kaydediliyor…' : 'Kaydet ve stoktan düş'}</Button>
+            <Button variant="primary" icon={<Save className="h-4 w-4" />} disabled={!valid.length || saving || unsaved > 0} onClick={save}>{saving ? 'Kaydediliyor…' : 'Kaydet ve stoktan düş'}</Button>
           </div>
+          {unsaved > 0 && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">Kaydedilmemiş {unsaved} değişiklik var (reçete, fiyat vb.). Stok düşümü kayıtlı reçetelere göre yapılmalı; önce alttaki <b>Kaydet</b> ile kaydedin veya vazgeçin.</p>}
         </Card>
 
         <Card title={<span className="flex items-center gap-2"><PackageMinus className="h-4 w-4" /> Stoktan düşülecek hammaddeler</span>}

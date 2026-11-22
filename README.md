@@ -11,7 +11,7 @@ Tarayıcı (React)  ──/api──►  Node.js API (server/)  ──►  MS SQ
 - Veriler **MS SQL Server**'da, mevcut veritabanınızın içinde ayrı bir `cost` şemasında tutulur.
   Mevcut tablolarınıza dokunulmaz. Şema adı `.env` içindeki `DB_SCHEMA` ile değiştirilebilir.
 - Tablolar ilk çalıştırmada otomatik oluşturulur. Veritabanı boşsa Excel'den aktarılan başlangıç verisi yüklenir.
-- Arayüzde yapılan her değişiklik yarım saniye içinde veritabanına kaydedilir. Kayıt durumu sol menünün altında görünür.
+- Düzenlemeler önce taslak olarak tutulur; ekranın altındaki **Kaydet** (veya ⌘S / Ctrl+S) ile değişiklik listesi gösterilir ve onaylanınca veritabanına yazılır. **Vazgeç** son kaydedilen hale döndürür. Satış girişi, mal girişi, sayım ve fire kayıtları da onay penceresiyle kaydedilir.
 
 ## Kurulum
 

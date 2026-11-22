@@ -77,7 +77,7 @@ export default function SuppliersPage() {
                         const sup = sups.find((x) => x.id === best[0]);
                         st.setIngredientPrice(it.ingredientId!, best[1], `${sup?.name} (karşılaştırma)`);
                         st.updateIngredient(it.ingredientId!, { supplier: sup?.name ?? '' });
-                        toast(`${ing?.name}: ${money(best[1])} olarak güncellendi. Paket miktarı uyumunu kontrol edin.`);
+                        toast(`${ing?.name}: ${money(best[1])} olarak güncellendi. Paket miktarı uyumunu kontrol edin ve Kaydet ile onaylayın.`);
                       }}>En ucuz fiyatı hammaddeye uygula</button>
                     )}
                   </td>

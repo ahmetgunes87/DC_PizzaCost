@@ -26,7 +26,7 @@ export default function ToppingsPage() {
         actions={<>
           <Button icon={<Wand2 className="h-4 w-4" />} disabled={!under.length} onClick={() => {
             under.forEach((r) => st.updateTopping(r.t.id, { price: roundUp(r.a.recommended, s.roundTo) }));
-            toast(`${under.length} topping tavsiye fiyata yükseltildi`);
+            toast(`${under.length} topping tavsiye fiyata yükseltildi — kalıcı olması için Kaydet ile onaylayın`);
           }}>Tavsiyenin altındakileri yükselt ({under.length})</Button>
           <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setPick(st.addTopping())}>Yeni topping</Button>
         </>} />
