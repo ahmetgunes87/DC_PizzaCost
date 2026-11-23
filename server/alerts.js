@@ -4,6 +4,8 @@ import { loadAll } from './repo.js';
 import { countDates, stockSummary, variance } from './stock.js';
 import { MAIN, runInBranch } from './branch.js';
 import { budgetProgress } from './budget.js';
+import { aiEnabled } from './ai.js';
+import { hasReportThisWeek, privacyOf, weeklyInsights } from './assistant.js';
 import { affectedProducts, productFoodCosts } from './costing.js';
 import { httpError } from './repo.js';
 
@@ -17,10 +19,10 @@ import { httpError } from './repo.js';
  * Bildirimler uygulama içinde (kullanıcı bazında okundu) ve tercihe göre e-postayla (anında / günlük / haftalık özet) gider.
  */
 
-export const KINDS = ['price', 'foodcost', 'stock', 'variance', 'budget'];
-export const KIND_LABEL = { price: 'Hammadde zammı', foodcost: 'Food cost eşiği', stock: 'Düşük stok', variance: 'Sayım kaybı', budget: 'Bütçe sapması' };
+export const KINDS = ['price', 'foodcost', 'stock', 'variance', 'budget', 'insight'];
+export const KIND_LABEL = { price: 'Hammadde zammı', foodcost: 'Food cost eşiği', stock: 'Düşük stok', variance: 'Sayım kaybı', budget: 'Bütçe sapması', insight: 'Haftalık içgörü' };
 const ROLE_KINDS = {
-  admin: KINDS, chef: ['price', 'foodcost'], purchasing: ['price', 'stock', 'variance', 'budget'], viewer: ['price', 'foodcost', 'stock', 'variance', 'budget'], cashier: [],
+  admin: KINDS, chef: ['price', 'foodcost'], purchasing: ['price', 'stock', 'variance', 'budget'], viewer: ['price', 'foodcost', 'stock', 'variance', 'budget', 'insight'], cashier: [],
 };
 export const EMAIL_MODES = ['off', 'instant', 'daily', 'weekly'];
 const p1 = (v) => `%${(Math.round(v * 10) / 10).toLocaleString('tr-TR')}`;
@@ -378,10 +380,37 @@ async function runSafe() {
   if (again) { again = false; scheduleAlerts(500); }
 }
 
+/** Haftalık içgörü raporu: ayarda açıksa pazartesi 08:00'dan sonra her aktif şube için bir kez (yapay zeka anahtarı gerekir) */
+export async function weeklyReports(now = new Date()) {
+  if (!aiEnabled()) return 0;
+  const data = await loadAll();
+  if (!privacyOf(data.settings).weeklyReport) return 0;
+  const local = new Date(now.getTime() + 3 * 3600000);
+  if (local.getUTCDay() !== 1 || local.getUTCHours() < 8) return 0;
+  const pool = await getPool();
+  const branches = (await pool.request().query(`SELECT Id, Name FROM ${T('Branches')} WHERE Active=1 ORDER BY SortOrder, Name`)).recordset;
+  let made = 0;
+  for (const b of branches) {
+    await runInBranch(b.Id, async () => {
+      if (await hasReportThisWeek()) return;
+      const r = await weeklyInsights(null);
+      made++;
+      const first = r.text.split('\n').find((l) => l.trim() && !l.startsWith('#'))?.replace(/[*#]/g, '').trim() ?? '';
+      const n = { kind: 'insight', severity: 'low', title: `${branches.length > 1 ? `${b.Name}: ` : ''}Haftalık içgörü raporu hazır`, body: first.slice(0, 400), link: '/asistan' };
+      const ins = await pool.request().input('k', sql.NVarChar(20), n.kind).input('s', sql.NVarChar(10), n.severity).input('t', sql.NVarChar(300), n.title)
+        .input('b', sql.NVarChar(sql.MAX), n.body).input('l', sql.NVarChar(300), n.link)
+        .query(`INSERT INTO ${T('Notifications')} (Kind, Severity, Title, Body, Link) OUTPUT INSERTED.Id VALUES (@k, @s, @t, @b, @l)`);
+      await emailInstant([{ ...n, id: ins.recordset[0].Id }], data.settings.businessName || 'Restoran');
+    });
+  }
+  return made;
+}
+
 export function startAlertLoop() {
   scheduleAlerts(1000);
   const iv = setInterval(async () => {
     await runSafe();
+    try { await weeklyReports(); } catch (e) { console.error('[asistan] haftalık rapor hatası:', e.message); }
     try { await sendDigests(new Date(), (await loadAll()).settings?.businessName); } catch (e) { console.error('[alarm] özet hatası:', e.message); }
   }, 15 * 60000);
   iv.unref?.();

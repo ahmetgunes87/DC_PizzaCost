@@ -540,6 +540,32 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('PUT', `/api/branches/${kb.id}`, { ...kb, active: false }, { cookie: admin });
   });
 
+  it('asistan: yetki, anahtarsız kapalı, gizlilik ayarı araçları kapatır, araçlar gerçek veriyle çalışır', async () => {
+    const saved = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = '';
+    try {
+      expect((await call('GET', '/api/assistant/config', undefined, { cookie: cashier })).status).toBe(403);
+      const cfg = (await call('GET', '/api/assistant/config', undefined, { cookie: viewer })).body;
+      expect(cfg.enabled).toBe(false);
+      expect(cfg.privacy).toMatchObject({ sales: true, prices: true, stock: true, weeklyReport: false });
+      expect((await call('POST', '/api/assistant/ask', { messages: [{ role: 'user', content: 'Merhaba' }] }, { cookie: viewer })).status).toBe(503);
+      expect((await call('POST', '/api/assistant/ask', { messages: [] }, { cookie: viewer })).status).toBe(400);
+      expect((await call('POST', '/api/assistant/reports', undefined, { cookie: viewer })).status).toBe(403);
+      expect((await call('GET', '/api/assistant/reports', undefined, { cookie: viewer })).status).toBe(200);
+    } finally { process.env.ANTHROPIC_API_KEY = saved; }
+    const { runTool } = await import('./assistant.js');
+    const { runInBranch } = await import('./branch.js');
+    const m = await runInBranch('main', () => runTool('menu_items', { category: '' }));
+    expect(m.items[0]).toMatchObject({ name: expect.any(String), link: expect.stringMatching(/^#\/urunler\//) });
+    // gizlilik: fiyat kapatılınca fiyat gerektiren araçlar yok
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    await call('PUT', '/api/settings', { ...data.settings, assistant: { sales: true, prices: false, stock: true, weeklyReport: false } }, { cookie: admin, headers: { 'X-Force': '1' } });
+    await expect(runInBranch('main', () => runTool('menu_items', {}))).rejects.toThrow(/kapalı/);
+    await expect(runInBranch('main', () => runTool('simulate_price_change', { pct: 5 }))).rejects.toThrow(/kapalı/);
+    expect((await runInBranch('main', () => runTool('low_stock', {}))).items).toBeDefined();
+    await call('PUT', '/api/settings', data.settings, { cookie: admin, headers: { 'X-Force': '1' } });
+  });
+
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const a = data.ingredients[7].id, b = data.ingredients[8].id;
@@ -676,7 +702,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
 
     expect((await call('PUT', '/api/me/prefs', { email: 'yanlis', emailMode: 'instant' }, { cookie: admin })).status).toBe(400);
     const pr = (await call('PUT', '/api/me/prefs', { email: 'yonetici@example.com', emailMode: 'instant' }, { cookie: admin })).body;
-    expect(pr).toMatchObject({ email: 'yonetici@example.com', emailMode: 'instant', smtp: true, kinds: ['price', 'foodcost', 'stock', 'variance', 'budget'] });
+    expect(pr).toMatchObject({ email: 'yonetici@example.com', emailMode: 'instant', smtp: true, kinds: ['price', 'foodcost', 'stock', 'variance', 'budget', 'insight'] });
     expect((await call('GET', '/api/me/prefs', undefined, { cookie: chef })).body.kinds).toEqual(['price', 'foodcost']);
 
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;

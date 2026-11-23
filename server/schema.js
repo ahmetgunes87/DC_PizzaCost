@@ -193,6 +193,14 @@ const tables = [
     UpdatedBy    NVARCHAR(200) NULL,
     UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
 
+  // Asistanın haftalık içgörü raporları (şube bazında)
+  ['AssistantReports', `
+    Id           INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    BranchId     NVARCHAR(64)  NOT NULL,
+    At           DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    Text         NVARCHAR(MAX) NOT NULL,
+    CreatedBy    NVARCHAR(200) NULL`],
+
   // ---- kullanıcılar ve güvenlik
   ['Users', `
     Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,

@@ -20,6 +20,7 @@ import { mountQrMenu } from './qrmenu.js';
 import { branchMiddleware, compareBranches, deleteBranch, listBranches, saveBranch } from './branches.js';
 import { budgetProgress, listBudgets, saveBudget } from './budget.js';
 import { deleteTemplate, listTemplates, saveTemplate } from './countTemplates.js';
+import { TOOL_NAMES, ask, listReports, privacyOf, weeklyInsights } from './assistant.js';
 import { deleteSubMove, forecast, listSubMoves, recordProduction, subCount, subStock, subWaste } from './prep.js';
 import { COLLECTION_PERM, ROLES, can } from './perms.js';
 import {
@@ -326,6 +327,19 @@ export function createApp() {
   app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings() })));
   app.get('/api/invoices', notCashier, wrap(async (req, res) => res.json(await listInvoices(req.query))));
   app.get('/api/invoices/find', notCashier, wrap(async (req, res) => res.json(await findInvoice(String(req.query.no ?? ''), String(req.query.supplier ?? '')))));
+  // ---- yapay zeka asistanı (kasa hariç; veriye salt okunur araçlarla, gizlilik ayarına göre)
+  app.get('/api/assistant/config', notCashier, wrap(async (_req, res) => {
+    const data = await loadAll();
+    res.json({ enabled: aiEnabled(), privacy: privacyOf(data.settings), tools: TOOL_NAMES });
+  }));
+  app.post('/api/assistant/ask', notCashier, wrap(async (req, res) => {
+    const r = await ask(req.body ?? {}, req.user);
+    await audit(null, { user: req.user, action: 'create', entity: 'settings', entityName: `Asistan sorusu · ${r.tools.length} veri sorgusu`, changes: [{ f: 'Soru', to: String(req.body?.messages?.at?.(-1)?.content ?? '').slice(0, 200) }] });
+    res.json(r);
+  }));
+  app.get('/api/assistant/reports', notCashier, wrap(async (req, res) => res.json(await listReports(req.query))));
+  app.post('/api/assistant/reports', requirePerm('settings'), wrap(async (req, res) => res.json(await weeklyInsights(req.user))));
+
   // ---- sayım şablonları (şube bazında)
   app.get('/api/count-templates', notCashier, wrap(async (_req, res) => res.json(await listTemplates())));
   app.post('/api/count-templates', requirePerm('stock'), wrap(async (req, res) => res.json(await saveTemplate(null, req.body ?? {}, req.user?.displayName))));

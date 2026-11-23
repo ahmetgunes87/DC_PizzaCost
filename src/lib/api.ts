@@ -130,6 +130,11 @@ export const api = {
     (t.id ? request<{ id: string; name: string; items: { ingredientId: string; section?: string }[] }>('PUT', `/api/count-templates/${encodeURIComponent(t.id)}`, t)
       : request<{ id: string; name: string; items: { ingredientId: string; section?: string }[] }>('POST', '/api/count-templates', t)),
   deleteCountTemplate: (id: string) => request<{ ok: true }>('DELETE', `/api/count-templates/${encodeURIComponent(id)}`),
+  assistantConfig: () => request<{ enabled: boolean; privacy: Record<string, boolean>; tools: { name: string; needs: string[] }[] }>('GET', '/api/assistant/config'),
+  assistantAsk: (messages: { role: 'user' | 'assistant'; content: string }[]) =>
+    request<{ answer: string; tools: { name: string; input: unknown }[]; usage: { input: number; output: number } }>('POST', '/api/assistant/ask', { messages }),
+  assistantReports: () => request<{ id: number; at: string | null; text: string; createdBy: string }[]>('GET', '/api/assistant/reports'),
+  assistantNewReport: () => request<{ id: number; text: string }>('POST', '/api/assistant/reports'),
   aiStatus: () => request<{ enabled: boolean }>('GET', '/api/ai/status'),
   suggestNutrition: (items: { id: string; name: string; group: string; basis: string }[]) =>
     request<{ items: NutritionSuggestion[]; model: string }>('POST', '/api/ai/nutrition', { items }),

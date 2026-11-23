@@ -171,6 +171,8 @@ export interface Settings {
   qrMenu?: QrMenuSettings;
   /** Menü kategorisi adına göre hedef food cost % (ör. İçecekler: 20) */
   categoryTargets?: Record<string, number>;
+  /** Asistan: modele gönderilecek veri türleri ve haftalık rapor */
+  assistant?: { sales: boolean; prices: boolean; stock: boolean; weeklyReport: boolean };
 }
 
 export interface QrMenuSettings {

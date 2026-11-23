@@ -141,14 +141,28 @@ tek kullanımlık kodla ulaşabilir (50 kullanıcıya kadar ücretsiz).
 4. Kimlik doğrulama: **One-time PIN** (ek kurulum gerektirmez)
 5. Kaydedin. Artık siteye girişte e-posta adresi ve gelen kod sorulur.
 
+**Dijital (QR) menü** Access arkasında kalmamalı: Access uygulamasına bir **Bypass** kuralı ekleyin
+(Path: `qr/*`, Action: **Bypass**, Include: **Everyone**). Bu yol yalnızca menü verisi döndürür; maliyet
+ve reçete bilgisi içermez. Basic Auth tanımlıysa da `/qr/` yolu şifre sormaz.
+
 `.env` içindeki `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` artık isteğe bağlıdır (uygulamanın kendi
 girişi var). Tanımlarsanız giriş ekranından önce tarayıcı ayrıca kullanıcı adı/şifre sorar.
 
-## Fatura okuma (isteğe bağlı)
+## Yapay zeka: fatura okuma, alerjen önerisi, asistan (isteğe bağlı)
 
-Fotoğraf/PDF faturaların yapay zeka ile okunması için https://console.anthropic.com adresinden bir API anahtarı
-oluşturup sunucudaki `.env` dosyasına `ANTHROPIC_API_KEY=...` satırını ekleyin ve servisi yeniden başlatın.
-Fatura başına maliyet birkaç kuruştur. Anahtar yoksa e-Fatura XML okuma ve elle giriş yine çalışır.
+Fotoğraf/PDF fatura okuma, alerjen/besin değeri önerisi ve **Asistan** sayfası için https://console.anthropic.com
+adresinden bir API anahtarı oluşturup sunucudaki `.env` dosyasına `ANTHROPIC_API_KEY=...` satırını ekleyin ve servisi
+yeniden başlatın. Hesaba **Plans & Billing** bölümünden kredi yüklenmiş olmalı (kredi yoksa uygulama "kredi yok" der).
+Anahtar yoksa e-Fatura XML okuma ve elle giriş yine çalışır.
+
+Asistanın hangi veriyi (satış, fiyat/maliyet, stok) görebileceği **Asistan → Veri gizliliği** sekmesinden seçilir;
+haftalık içgörü raporu da oradan açılır (her pazartesi 08:00'dan sonra, şube başına bir rapor).
+
+## Telefon kullanımı (PWA ve barkod)
+
+Uygulama telefonda tarayıcıdan açılıp **Ana ekrana ekle** ile uygulama gibi kullanılabilir. Kamerayla barkod okutma
+ve ana ekrana ekleme **HTTPS** gerektirir (Cloudflare Tunnel adresi HTTPS'tir). Sayım ve mal girişi için
+**Mobil Sayım / Giriş** sayfasını kullanın; bağlantı koparsa girilenler telefonda saklanır.
 
 ## Alarm e-postaları (isteğe bağlı)
 

@@ -8,9 +8,10 @@ yanına commit numarası yazılır.
 
 ### Durum (23.11.2026)
 
-- Tamamlanan: 1, 2a, 3, 4, 5, 6 (ayrıntı en altta)
-- Sıradaki: **7. Alerjen ve besin değerleri**
-- Bekleyen kullanıcı işleri: madde 0 (sunucu kurulumu, Anthropic kredisi, SMTP)
+- Tamamlanan: 1, 2a, 3–14 (ayrıntı en altta)
+- Kalan geliştirme: **2b** (POS'tan otomatik çekme — POS markası ve API erişimi bekleniyor)
+- Bekleyen kullanıcı işleri: madde 0 (sunucu kurulumu, Anthropic kredisi, SMTP); kredi yüklenince fatura okuma,
+  alerjen önerisi ve asistan gerçek veriyle denenip istem (prompt) ayarı yapılacak
 
 ---
 
@@ -211,15 +212,15 @@ Altyapının bir kısmı (birden fazla menü) hazır.
 
 ---
 
-## 14. Yapay zeka asistanı — **Öncelik: Düşük (ama farklılaştırıcı)** · Efor: L
+## 14. Yapay zeka asistanı — **Öncelik: Düşük (ama farklılaştırıcı)** · Efor: L · ✅ Tamamlandı (çalışması için Anthropic hesabına kredi gerekir)
 
 Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura okumayla (madde 5) hazır.
 
-- [ ] Uygulama verisi üzerinde soru-cevap: "Geçen ay neden food cost arttı?", "En çok kayıp hangi üründe?"
-- [ ] Doğal dille senaryo: "Pizzalara %8 zam yaparsam aylık kâr ne olur?" → simülasyon
-- [ ] Haftalık otomatik içgörü raporu (anomali, fırsat, öneri)
-- [ ] Menü mühendisliğine göre öneri (kaldırılacak, fiyatı artırılacak, öne çıkarılacak ürünler)
-- [ ] Veri gizliliği: hangi verinin modele gönderileceğinin ayarı
+- [x] Uygulama verisi üzerinde soru-cevap: "Geçen ay neden food cost arttı?", "En çok kayıp hangi üründe?"
+- [x] Doğal dille senaryo: "Pizzalara %8 zam yaparsam aylık kâr ne olur?" → simülasyon
+- [x] Haftalık otomatik içgörü raporu (anomali, fırsat, öneri)
+- [x] Menü mühendisliğine göre öneri (kaldırılacak, fiyatı artırılacak, öne çıkarılacak ürünler)
+- [x] Veri gizliliği: hangi verinin modele gönderileceğinin ayarı
 
 **Kabul:** Asistan sorulara uygulamadaki gerçek rakamlarla ve kaynak ekranlara bağlantıyla yanıt verir.
 
@@ -242,6 +243,7 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Yapay zeka asistanı: veriyle soru-cevap, fiyat senaryosu, menü mühendisliği önerisi, haftalık içgörü raporu, veri gizliliği ayarı (madde 14)
 - [x] Mobil ve barkod: telefonla sayım ve mal girişi, kamerayla barkod, e-Fatura barkod eşleştirme, sayım şablonları, PWA, çevrimdışı taslak (madde 13)
 - [x] Bütçe ve hedefler: şube+ay hedefleri, ay sonu tahmini, Genel Bakış kartı, kategori food cost hedefi, sapma alarmı (madde 12)
 - [x] Çoklu şube: şube seçici, şubeye ait stok/satış/sayım/hazırlık/sipariş/fatura, transfer, kullanıcı-şube yetkisi, şube bazında alarm, merkez karşılaştırma (madde 11)
