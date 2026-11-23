@@ -17,6 +17,8 @@ export interface InvoiceLine {
   discount: number | null;    // satır toplam indirimi ₺
   vatPct: number | null;
   lineTotal: number | null;   // KDV hariç, indirim sonrası
+  /** Ürün barkodu / kodu (e-Faturada StandardItemIdentification, yoksa satıcı kodu) */
+  barcode?: string | null;
 }
 export interface ParsedInvoice {
   invoiceNo: string | null;
@@ -90,8 +92,11 @@ export function parseUbl(xml: string): ParsedInvoice {
     const discount = kids(l, 'AllowanceCharge').filter((a) => txt(kid(a, 'ChargeIndicator')) === 'false').reduce((s, a) => s + (nmb(kid(a, 'Amount')) ?? 0), 0);
     const item = kid(l, 'Item');
     const name = [txt(kid(item, 'Name')), txt(kid(item, 'BrandName'))].filter(Boolean)[0] ?? txt(kid(item, 'Description')) ?? '?';
+    const barcode = [path(item, 'StandardItemIdentification/ID'), path(item, 'ManufacturersItemIdentification/ID'), path(item, 'SellersItemIdentification/ID')]
+      .map((n) => txt(n)?.replace(/\s+/g, '')).find((x) => x && /^[0-9A-Za-z\-.]{3,40}$/.test(x)) ?? null;
     return {
       name,
+      barcode,
       quantity,
       unit: qn?.attrs.unitCode ?? null,
       unitPrice: nmb(path(l, 'Price/PriceAmount')),
@@ -166,10 +171,16 @@ export function totalsMatch(inv: Pick<ParsedInvoice, 'lines' | 'subtotal'>) {
 export interface InvoiceMapping { key: string; name: string; ingredientId: string | null; factor: number | null; ignored: boolean }
 export const lineKey = (name: string) => posKey(name);
 
-/** Satır için hammadde: hafıza → tedarikçi fiyat listesinde bağlı aynı ad → ad benzerliği */
-export function suggestLine(name: string, mem: Map<string, InvoiceMapping>, supplierItems: SupplierItem[], ingredients: Ingredient[]):
-  { ingredientId: string | null; factor: number | null; ignored: boolean; source: 'memory' | 'supplier' | 'name' | null } {
+/** Barkodu taşıyan hammadde */
+export const ingredientByBarcode = (ingredients: Ingredient[], code: string | null | undefined) =>
+  code ? ingredients.find((i) => i.barcodes?.includes(code.trim())) : undefined;
+
+/** Satır için hammadde: barkod → hafıza → tedarikçi fiyat listesinde bağlı aynı ad → ad benzerliği */
+export function suggestLine(name: string, mem: Map<string, InvoiceMapping>, supplierItems: SupplierItem[], ingredients: Ingredient[], barcode?: string | null):
+  { ingredientId: string | null; factor: number | null; ignored: boolean; source: 'barcode' | 'memory' | 'supplier' | 'name' | null } {
   const k = lineKey(name);
+  const bc = ingredientByBarcode(ingredients, barcode);
+  if (bc) return { ingredientId: bc.id, factor: mem.get(k)?.ingredientId === bc.id ? mem.get(k)!.factor : null, ignored: false, source: 'barcode' };
   const m = mem.get(k);
   if (m && (m.ignored || (m.ingredientId && ingredients.some((i) => i.id === m.ingredientId)))) return { ingredientId: m.ignored ? null : m.ingredientId, factor: m.factor, ignored: m.ignored, source: 'memory' };
   const si = supplierItems.find((s) => s.ingredientId && lineKey(s.name) === k && ingredients.some((i) => i.id === s.ingredientId));

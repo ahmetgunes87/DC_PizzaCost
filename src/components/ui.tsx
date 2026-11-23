@@ -353,7 +353,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex flex-col gap-2 print:hidden">
+      <div className="pointer-events-none fixed bottom-24 right-4 z-[60] sm:bottom-4 flex flex-col gap-2 print:hidden">
         {list.map((t) => (
           <div key={t.id} className={clsx('rounded-lg px-4 py-2.5 text-sm text-white shadow-lg', t.tone === 'ok' ? 'bg-slate-900 dark:bg-slate-700' : 'bg-rose-600')}>{t.msg}</div>
         ))}

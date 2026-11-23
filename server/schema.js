@@ -183,6 +183,16 @@ const tables = [
     UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_${SCHEMA}_Budgets PRIMARY KEY (BranchId, Month)`],
 
+  // Sayım şablonları: raf / bölge sırasına göre hammadde listesi (şube bazında)
+  ['CountTemplates', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    BranchId     NVARCHAR(64)  NOT NULL,
+    Name         NVARCHAR(200) NOT NULL,
+    Items        NVARCHAR(MAX) NOT NULL,
+    SortOrder    INT           NOT NULL DEFAULT 0,
+    UpdatedBy    NVARCHAR(200) NULL,
+    UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
   // ---- kullanıcılar ve güvenlik
   ['Users', `
     Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
@@ -363,6 +373,8 @@ const columns = [
   ['SubRecipes', 'ImageUrl', 'NVARCHAR(1000) NULL'],
   ['SubRecipes', 'StockTracked', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_SubRecipes_StockTracked DEFAULT 0`],
   ['Ingredients', 'Nutrition', 'NVARCHAR(400) NULL'],
+  // barkodlar (JSON dizi): kamerayla okutma ve e-Fatura satırı eşleştirmesi
+  ['Ingredients', 'Barcodes', 'NVARCHAR(1000) NULL'],
   ['Products', 'HideInMenu', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_Products_HideInMenu DEFAULT 0`],
   // POS aktarımı: kaynak (manual | pos), dosya adı; kalemde menü fiyatı, indirim ve ikram adedi
   ['SalesOrders', 'Source', 'NVARCHAR(20) NULL'],

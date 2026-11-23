@@ -45,7 +45,7 @@ const SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'quantity', 'unit', 'unitPrice', 'discount', 'vatPct', 'lineTotal'],
+        required: ['name', 'quantity', 'unit', 'unitPrice', 'discount', 'vatPct', 'lineTotal', 'barcode'],
         properties: {
           name: { type: 'string', description: 'Ürün adı, faturada yazdığı gibi' },
           quantity: { type: 'number', description: 'Miktar' },
@@ -54,6 +54,7 @@ const SCHEMA = {
           discount: { ...nullable('number'), description: 'Satırdaki toplam indirim tutarı (₺); yoksa null' },
           vatPct: { ...nullable('number'), description: 'KDV oranı yüzde, ör. 1, 10, 20' },
           lineTotal: { ...nullable('number'), description: 'Satır tutarı: KDV hariç, indirim sonrası' },
+          barcode: { ...nullable('string'), description: 'Satırda yazıyorsa ürün barkodu veya ürün kodu; yoksa null' },
         },
       },
     },

@@ -23,7 +23,7 @@ interface Row extends InvoiceLine {
   factor: number | null;
   ignored: boolean;
   updatePrice: boolean;
-  hint: 'memory' | 'supplier' | 'name' | null;
+  hint: 'barcode' | 'memory' | 'supplier' | 'name' | null;
 }
 interface Draft {
   source: Source;
@@ -38,7 +38,7 @@ interface Draft {
   rows: Row[];
 }
 
-const HINT: Record<NonNullable<Row['hint']>, string> = { memory: 'hatırlandı', supplier: 'tedarikçi listesinden', name: 'öneri' };
+const HINT: Record<NonNullable<Row['hint']>, string> = { barcode: 'barkodla eşleşti', memory: 'hatırlandı', supplier: 'tedarikçi listesinden', name: 'öneri' };
 let seq = 0;
 
 /** Dosyayı base64'e çevirir; büyük fotoğrafları 2000 px JPEG'e küçültür (okuma için yeterli, arşivde az yer) */
@@ -82,7 +82,7 @@ export default function InvoicesPage() {
   const ingOf = useCallback((id: string | null) => (id ? data.ingredients.find((i) => i.id === id) : undefined), [data.ingredients]);
 
   const toRow = useCallback((l: InvoiceLine): Row => {
-    const s = suggestLine(l.name, mem, data.supplierItems, data.ingredients);
+    const s = suggestLine(l.name, mem, data.supplierItems, data.ingredients, l.barcode);
     const ing = s.ingredientId ? data.ingredients.find((i) => i.id === s.ingredientId) : undefined;
     return { ...l, key: `r${++seq}`, ingredientId: s.ingredientId, ignored: s.ignored, hint: s.source, factor: s.factor ?? (ing ? guessFactor(l.unit, ing) : null), updatePrice: true };
   }, [mem, data.supplierItems, data.ingredients]);
@@ -183,8 +183,17 @@ export default function InvoicesPage() {
         mappings,
       });
       const st = useStore.getState();
+      // satırdaki barkod hammaddeye öğretilir: sonraki faturalarda ve kamerayla okutmada doğrudan eşleşir
+      let taught = 0;
+      for (const x of draft.rows) {
+        if (x.ignored || !x.ingredientId || !x.barcode) continue;
+        const ing = st.ingredients.find((i) => i.id === x.ingredientId);
+        if (!ing || ing.barcodes?.includes(x.barcode) || st.ingredients.some((i) => i.barcodes?.includes(x.barcode!))) continue;
+        st.updateIngredient(ing.id, { barcodes: [...(ing.barcodes ?? []), x.barcode] });
+        taught++;
+      }
       for (const x of priceUpdates) { const c = calc(x); st.setIngredientPrice(x.ingredientId!, Math.round(c.newPack! * 100) / 100, `Fatura ${draft.invoiceNo}${supName ? ` · ${supName}` : ''}`.trim(), draft.date); }
-      toast(`Fatura işlendi: ${r.movements} kalem stoğa girdi${priceUpdates.length ? `; ${priceUpdates.length} fiyat değişikliği Kaydet ile onaylanacak` : ''}`);
+      toast(`Fatura işlendi: ${r.movements} kalem stoğa girdi${priceUpdates.length ? `; ${priceUpdates.length} fiyat değişikliği Kaydet ile onaylanacak` : ''}${taught ? `; ${taught} barkod hammaddeye eklenecek (Kaydet)` : ''}`);
       if (draft.file?.url) URL.revokeObjectURL(draft.file.url);
       setDraft(null);
       await load();

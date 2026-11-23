@@ -19,6 +19,7 @@ import { getImage, saveImage, sendImage } from './images.js';
 import { mountQrMenu } from './qrmenu.js';
 import { branchMiddleware, compareBranches, deleteBranch, listBranches, saveBranch } from './branches.js';
 import { budgetProgress, listBudgets, saveBudget } from './budget.js';
+import { deleteTemplate, listTemplates, saveTemplate } from './countTemplates.js';
 import { deleteSubMove, forecast, listSubMoves, recordProduction, subCount, subStock, subWaste } from './prep.js';
 import { COLLECTION_PERM, ROLES, can } from './perms.js';
 import {
@@ -325,6 +326,12 @@ export function createApp() {
   app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings() })));
   app.get('/api/invoices', notCashier, wrap(async (req, res) => res.json(await listInvoices(req.query))));
   app.get('/api/invoices/find', notCashier, wrap(async (req, res) => res.json(await findInvoice(String(req.query.no ?? ''), String(req.query.supplier ?? '')))));
+  // ---- sayım şablonları (şube bazında)
+  app.get('/api/count-templates', notCashier, wrap(async (_req, res) => res.json(await listTemplates())));
+  app.post('/api/count-templates', requirePerm('stock'), wrap(async (req, res) => res.json(await saveTemplate(null, req.body ?? {}, req.user?.displayName))));
+  app.put('/api/count-templates/:id', requirePerm('stock'), wrap(async (req, res) => res.json(await saveTemplate(req.params.id, req.body ?? {}, req.user?.displayName))));
+  app.delete('/api/count-templates/:id', requirePerm('stock'), wrap(async (req, res) => { await deleteTemplate(req.params.id); res.json({ ok: true }); }));
+
   // ---- bütçe ve hedefler (şube bazında)
   app.get('/api/budget', notCashier, wrap(async (req, res) => res.json(await listBudgets(req.query))));
   app.get('/api/budget/progress', notCashier, wrap(async (req, res) => res.json(await budgetProgress(req.query))));
@@ -446,7 +453,7 @@ export function createApp() {
     app.use(express.static(DIST, {
       index: 'index.html',
       setHeaders: (res, file) => {
-        if (file.endsWith('.html')) noCache(res);
+        if (file.endsWith('.html') || file.endsWith('sw.js') || file.endsWith('.webmanifest')) noCache(res);
         else if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         else res.setHeader('Cache-Control', 'public, max-age=3600');
       },

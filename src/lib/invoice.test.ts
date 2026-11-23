@@ -37,7 +37,7 @@ const UBL = `<?xml version="1.0" encoding="UTF-8"?>
     <cbc:InvoicedQuantity unitCode="CS">2</cbc:InvoicedQuantity>
     <cbc:LineExtensionAmount currencyID="TRY">384.00</cbc:LineExtensionAmount>
     <cac:TaxTotal><cac:TaxSubtotal><cbc:Percent>10</cbc:Percent></cac:TaxSubtotal></cac:TaxTotal>
-    <cac:Item><cbc:Name><![CDATA[Domates Konservesi <Koli>]]></cbc:Name></cac:Item>
+    <cac:Item><cbc:Name><![CDATA[Domates Konservesi <Koli>]]></cbc:Name><cac:StandardItemIdentification><cbc:ID schemeID="GTIN">8690000123457</cbc:ID></cac:StandardItemIdentification></cac:Item>
     <cac:Price><cbc:PriceAmount>192</cbc:PriceAmount></cac:Price>
   </cac:InvoiceLine>
 </Invoice>`;
@@ -63,8 +63,8 @@ describe('e-Fatura', () => {
   });
   it('satırlar: miktar, birim, indirim, KDV, tutar', () => {
     expect(inv.lines).toEqual([
-      { name: 'MOZZARELLA RENDE', quantity: 5, unit: 'KGM', unitPrice: 200, discount: 100, vatPct: 10, lineTotal: 900 },
-      { name: 'Domates Konservesi <Koli>', quantity: 2, unit: 'CS', unitPrice: 192, discount: null, vatPct: 10, lineTotal: 384 },
+      { name: 'MOZZARELLA RENDE', barcode: null, quantity: 5, unit: 'KGM', unitPrice: 200, discount: 100, vatPct: 10, lineTotal: 900 },
+      { name: 'Domates Konservesi <Koli>', barcode: '8690000123457', quantity: 2, unit: 'CS', unitPrice: 192, discount: null, vatPct: 10, lineTotal: 384 },
     ]);
     expect(totalsMatch(inv).ok).toBe(true);
   });
@@ -103,5 +103,19 @@ describe('eşleştirme önerisi', () => {
     expect(suggestLine('Demko Domates', new Map(), [{ id: 's', name: 'DEMKO DOMATES', ingredientId: 'dom', prices: {}, date: '' }], ings)).toMatchObject({ ingredientId: 'dom', source: 'supplier' });
     expect(suggestLine('MOZZARELLA RENDE 2KG', new Map(), [], ings)).toMatchObject({ ingredientId: 'moz', source: 'name' });
     expect(suggestLine('Taşıma bedeli', new Map(), [], ings)).toMatchObject({ ingredientId: null, source: null });
+  });
+});
+
+describe('barkod', () => {
+  it('e-Fatura satırından barkod okunur', () => {
+    const inv = parseUbl(UBL);
+    expect(inv.lines[0].barcode).toBeNull();
+    expect(inv.lines[1].barcode).toBe('8690000123457');
+  });
+  it('barkod eşleşmesi addan önce gelir', () => {
+    const ings = [ing({ id: 'moz', name: 'Mozzerella Rende' }), ing({ id: 'sal', name: 'Salça', barcodes: ['8690000123457'] })];
+    const s = suggestLine('Domates Konservesi', new Map(), [], ings, '8690000123457');
+    expect(s).toMatchObject({ ingredientId: 'sal', source: 'barcode' });
+    expect(suggestLine('Domates Konservesi', new Map(), [], ings, '999')).not.toMatchObject({ source: 'barcode' });
   });
 });

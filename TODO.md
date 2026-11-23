@@ -200,12 +200,12 @@ Altyapının bir kısmı (birden fazla menü) hazır.
 
 ---
 
-## 13. Mobil kullanım ve barkod — **Öncelik: Orta-Düşük** · Efor: M
+## 13. Mobil kullanım ve barkod — **Öncelik: Orta-Düşük** · Efor: M · ✅ Tamamlandı
 
-- [ ] Sayım, mal girişi ve satış girişi için mobil öncelikli sade ekranlar
-- [ ] Telefon kamerasıyla barkod okutma (hammaddeye barkod alanı; e-Fatura satırındaki barkodla otomatik eşleştirme)
-- [ ] Ana ekrana eklenebilir uygulama (PWA); zayıf bağlantıda taslak tutma
-- [ ] Sayımın raf/bölge sırasına göre yapılması (sayım listesi şablonları)
+- [x] Sayım ve mal girişi için mobil öncelikli sade ekranlar (Mobil Sayım / Giriş); satış girişi mevcut ekranda
+- [x] Telefon kamerasıyla barkod okutma (hammaddeye barkod alanı; e-Fatura satırındaki barkodla otomatik eşleştirme)
+- [x] Ana ekrana eklenebilir uygulama (PWA); zayıf bağlantıda taslak tutma
+- [x] Sayımın raf/bölge sırasına göre yapılması (sayım listesi şablonları)
 
 **Kabul:** Depoda telefonla barkod okutarak sayım yapılıp kaydedilebilir.
 
@@ -242,6 +242,7 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Mobil ve barkod: telefonla sayım ve mal girişi, kamerayla barkod, e-Fatura barkod eşleştirme, sayım şablonları, PWA, çevrimdışı taslak (madde 13)
 - [x] Bütçe ve hedefler: şube+ay hedefleri, ay sonu tahmini, Genel Bakış kartı, kategori food cost hedefi, sapma alarmı (madde 12)
 - [x] Çoklu şube: şube seçici, şubeye ait stok/satış/sayım/hazırlık/sipariş/fatura, transfer, kullanıcı-şube yetkisi, şube bazında alarm, merkez karşılaştırma (madde 11)
 - [x] Dijital (QR) menü: girişsiz herkese açık sayfa, TR/EN, alerjen/kalori, logo/renk, masa QR kodları (madde 10)

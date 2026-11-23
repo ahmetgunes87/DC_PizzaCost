@@ -125,6 +125,11 @@ export const api = {
   budgets: (year: string) => request<Budget[]>('GET', `/api/budget?${qs({ year })}`),
   saveBudget: (b: Budget) => request<Budget>('PUT', '/api/budget', b),
   budgetProgress: (month?: string) => request<BudgetProgress>('GET', `/api/budget/progress?${qs({ month })}`),
+  countTemplates: () => request<{ id: string; name: string; items: { ingredientId: string; section?: string }[] }[]>('GET', '/api/count-templates'),
+  saveCountTemplate: (t: { id?: string; name: string; items: { ingredientId: string; section?: string }[] }) =>
+    (t.id ? request<{ id: string; name: string; items: { ingredientId: string; section?: string }[] }>('PUT', `/api/count-templates/${encodeURIComponent(t.id)}`, t)
+      : request<{ id: string; name: string; items: { ingredientId: string; section?: string }[] }>('POST', '/api/count-templates', t)),
+  deleteCountTemplate: (id: string) => request<{ ok: true }>('DELETE', `/api/count-templates/${encodeURIComponent(id)}`),
   aiStatus: () => request<{ enabled: boolean }>('GET', '/api/ai/status'),
   suggestNutrition: (items: { id: string; name: string; group: string; basis: string }[]) =>
     request<{ items: NutritionSuggestion[]; model: string }>('POST', '/api/ai/nutrition', { items }),

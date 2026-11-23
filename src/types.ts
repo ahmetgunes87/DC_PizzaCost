@@ -28,6 +28,8 @@ export interface Ingredient {
   allergens?: string[] | null;
   /** 100 g / 100 ml (sayılan birimlerde 1 birim) başına besin değeri */
   nutrition?: Nutrition | null;
+  /** Ürün barkodları (EAN/UPC veya tedarikçi kodu) */
+  barcodes?: string[];
 }
 
 export interface Nutrition {

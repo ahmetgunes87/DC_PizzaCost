@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Download, FileSpreadsheet, History, Plus, Trash2, Upload, Wheat } from 'lucide-react';
+import { Download, FileSpreadsheet, History, Plus, ScanLine, Trash2, Upload, Wheat } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
@@ -9,12 +9,13 @@ import { fmtDate, money, pct, qty, today, trIncludes } from '../lib/format';
 import { downloadPriceTemplate, readPriceList, type PriceImportRow } from '../lib/excel';
 import {
   Badge, Button, Card, Field, IconButton, Input, Modal, NumInput, PageHeader, SearchInput, Select, Th, Textarea,
-  compare, tableCls, useConfirm, useSort, useToast,
+  compare, tableCls, useConfirm, useReadOnly, useSort, useToast,
 } from '../components/ui';
 import { C, TooltipBox, axisProps } from '../components/charts';
 import { RecordHistory } from '../components/AuditList';
 import type { Ingredient, Unit } from '../types';
 import { AllergenEditor, NutritionEditor } from '../components/Allergens';
+import { BarcodeScanner } from '../components/BarcodeScanner';
 
 export const UNITS: Unit[] = ['g', 'ml', 'adet', 'bağ', 'cl', 'porsiyon'];
 
@@ -163,6 +164,7 @@ function IngredientModal({ id, onClose, groups }: { id: string; onClose: () => v
             <p className="mb-2 mt-3 text-xs font-medium text-slate-600 dark:text-slate-400">Besin değeri</p>
             <NutritionEditor ing={i} onChange={(v) => up({ nutrition: v })} />
           </div>
+          <BarcodeEditor ing={i} onChange={(barcodes) => up({ barcodes })} />
           <div>
             <p className="mb-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">Kullanıldığı reçeteler ({usage.length}) · etkilediği ürün: {affected.size}</p>
             <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
@@ -219,6 +221,44 @@ function IngredientModal({ id, onClose, groups }: { id: string; onClose: () => v
       <div className="mt-5"><RecordHistory entity="ingredients" entityId={i.id} title="Kim, ne zaman değiştirdi" /></div>
       {dialog}
     </Modal>
+  );
+}
+
+/** Hammadde barkodları: kamerayla okut veya yaz; aynı barkod iki hammaddede olamaz */
+function BarcodeEditor({ ing, onChange }: { ing: Ingredient; onChange: (v: string[]) => void }) {
+  const ingredients = useStore((s) => s.ingredients);
+  const toast = useToast();
+  const ro = useReadOnly();
+  const [scan, setScan] = useState(false);
+  const [text, setText] = useState('');
+  const list = ing.barcodes ?? [];
+  const add = (code: string) => {
+    const c = code.trim().replace(/\s+/g, '');
+    if (!/^[0-9A-Za-z\-.]{3,40}$/.test(c)) { toast('Geçersiz barkod', 'err'); return; }
+    if (list.includes(c)) return;
+    const other = ingredients.find((x) => x.id !== ing.id && x.barcodes?.includes(c));
+    if (other) { toast(`Bu barkod "${other.name}" hammaddesinde kayıtlı`, 'err'); return; }
+    onChange([...list, c]);
+    setText('');
+  };
+  return (
+    <div>
+      <p className="mb-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">Barkodlar</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {list.map((c) => (
+          <span key={c} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 font-mono text-xs dark:bg-slate-800">
+            {c}{!ro && <button title="Kaldır" className="text-slate-400 hover:text-rose-600" onClick={() => onChange(list.filter((x) => x !== c))}>×</button>}
+          </span>
+        ))}
+        {!list.length && <span className="text-xs text-slate-500">Barkod yok. e-Faturadan işlenen satırların barkodu otomatik eklenir.</span>}
+      </div>
+      {!ro && <div className="mt-2 flex gap-2">
+        <Input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(text); } }} placeholder="Barkod yazın" className="h-8 flex-1 font-mono text-xs" />
+        <Button size="sm" disabled={!text.trim()} onClick={() => add(text)}>Ekle</Button>
+        <Button size="sm" icon={<ScanLine className="h-3.5 w-3.5" />} onClick={() => setScan(true)}>Okut</Button>
+      </div>}
+      <BarcodeScanner open={scan} onClose={() => setScan(false)} onCode={add} title={`${ing.name} · barkod`} />
+    </div>
   );
 }
 

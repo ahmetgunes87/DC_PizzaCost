@@ -518,6 +518,28 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('PUT', `/api/branches/${kb.id}`, { ...kb, active: false }, { cookie: admin });
   });
 
+  it('barkod hammaddede saklanır; sayım şablonu şube bazında', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const i0 = data.ingredients[4];
+    expect((await call('PUT', `/api/ingredients/${i0.id}`, { ...i0, barcodes: ['8690000123457', ' 8690000123457 ', 'x', '<script>'] }, { cookie: admin, headers: { 'X-Force': '1' } })).status).toBe(200);
+    expect((await call('GET', '/api/data', undefined, { cookie: admin })).body.ingredients.find((i: any) => i.id === i0.id).barcodes).toEqual(['8690000123457']);
+    await call('PUT', `/api/ingredients/${i0.id}`, { ...i0, barcodes: [] }, { cookie: admin, headers: { 'X-Force': '1' } });
+
+    const items = [{ ingredientId: data.ingredients[1].id, section: 'Soğuk oda' }, { ingredientId: data.ingredients[0].id }];
+    expect((await call('POST', '/api/count-templates', { name: 'Depo', items }, { cookie: viewer })).status).toBe(403);
+    expect((await call('POST', '/api/count-templates', { name: '', items }, { cookie: admin })).status).toBe(400);
+    const t = (await call('POST', '/api/count-templates', { name: 'Depo turu', items }, { cookie: admin })).body;
+    expect(t).toMatchObject({ name: 'Depo turu', items });
+    const kb = (await call('POST', '/api/branches', { name: `Şablon ${Date.now()}` }, { cookie: admin })).body;
+    expect((await call('GET', '/api/count-templates', undefined, { cookie: admin, headers: { 'X-Branch': kb.id } })).body).toEqual([]);
+    expect((await call('PUT', `/api/count-templates/${t.id}`, { name: 'x', items }, { cookie: admin, headers: { 'X-Branch': kb.id } })).status).toBe(404);
+    const t2 = (await call('PUT', `/api/count-templates/${t.id}`, { name: 'Depo turu 2', items: [...items].reverse() }, { cookie: admin })).body;
+    expect(t2.items[0].ingredientId).toBe(data.ingredients[0].id);
+    expect((await call('GET', '/api/count-templates', undefined, { cookie: viewer })).body.some((x: any) => x.id === t.id)).toBe(true);
+    expect((await call('DELETE', `/api/count-templates/${t.id}`, undefined, { cookie: admin })).status).toBe(200);
+    await call('PUT', `/api/branches/${kb.id}`, { ...kb, active: false }, { cookie: admin });
+  });
+
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const a = data.ingredients[7].id, b = data.ingredients[8].id;

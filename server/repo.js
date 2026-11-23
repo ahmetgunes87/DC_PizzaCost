@@ -72,7 +72,7 @@ export async function loadAll() {
     ingredients: ings.map((r) => ({
       id: r.Id, name: r.Name, group: r.GroupName, unit: r.Unit, packageSize: num(r.PackageSize), packagePrice: num(r.PackagePrice),
       vatPct: num(r.VatPct), wastePct: num(r.WastePct), supplier: r.Supplier ?? '', notes: r.Notes ?? '', updatedAt: isoDate(r.UpdatedAt),
-      minStock: num(r.MinStock), allergens: parseJson(r.Allergens), nutrition: parseJson(r.Nutrition),
+      minStock: num(r.MinStock), allergens: parseJson(r.Allergens), nutrition: parseJson(r.Nutrition), ...(r.Barcodes ? { barcodes: parseJson(r.Barcodes) ?? [] } : {}),
       priceHistory: (priceMap.get(r.Id) ?? []).map((p) => ({ date: isoDate(p.PriceDate), price: num(p.Price), ...(p.Note ? { note: p.Note } : {}) })),
     })),
     subRecipes: subs.map((r) => ({
@@ -167,6 +167,12 @@ function cleanAllergens(a) {
   if (!Array.isArray(a)) return null;
   return JSON.stringify([...new Set(a.filter((x) => ALLERGEN_IDS.has(x)))]);
 }
+/** Barkod: yalnızca rakam/harf (EAN, UPC, iç kod), en çok 20 adet */
+function cleanBarcodes(a) {
+  if (!Array.isArray(a)) return null;
+  const list = [...new Set(a.map((x) => String(x ?? '').trim().replace(/\s+/g, '')).filter((x) => /^[0-9A-Za-z\-.]{3,40}$/.test(x)))].slice(0, 20);
+  return list.length ? JSON.stringify(list) : null;
+}
 function cleanNutrition(n) {
   if (!n || typeof n !== 'object') return null;
   const o = {};
@@ -200,6 +206,7 @@ const writers = {
       Supplier: [sql.NVarChar(200), str(x.supplier, 200)], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null], UpdatedAt: [sql.Date, toDate(x.updatedAt)],
       MinStock: [DEC, num(x.minStock)],
       Allergens: [sql.NVarChar(400), cleanAllergens(x.allergens)], Nutrition: [sql.NVarChar(400), cleanNutrition(x.nutrition)],
+      Barcodes: [sql.NVarChar(1000), cleanBarcodes(x.barcodes)],
     });
     await del(tx, 'IngredientPrices', 'IngredientId=@i', { i: [ID, x.id] });
     await insertMany(tx, 'IngredientPrices',
@@ -364,7 +371,7 @@ export function replaceAll(data) {
   need(data, 'ingredients', 'products', 'menus');
   return withTx(async (tx) => {
     // kullanıcılar, oturumlar, değişiklik kaydı ve sürümler veri değildir; geri yükleme/sıfırlamada korunur
-    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'PurchaseOrders', 'PurchaseOrderItems', 'Invoices', 'InvoiceMappings', 'Notifications', 'NotificationReads', 'Images', 'EntityHistory', 'Branches', 'Budgets']);
+    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'PurchaseOrders', 'PurchaseOrderItems', 'Invoices', 'InvoiceMappings', 'Notifications', 'NotificationReads', 'Images', 'EntityHistory', 'Branches', 'Budgets', 'CountTemplates']);
     for (const t of [...TABLE_ORDER].reverse().filter((x) => !KEEP.has(x))) await req(tx).query(`DELETE FROM ${T(t)}`);
     await writeSettings(tx, data.settings ?? {}, data.meta ?? { source: '', importedAt: '' });
     for (const x of data.ingredients) await writers.ingredients(tx, x);
