@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
-  AlertTriangle, Beaker, BookOpen, Box, ChefHat, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza,
+  AlertTriangle, Beaker, BookOpen, Box, ChefHat, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza, Wheat,
   Search, Settings, ShoppingCart, Sun, Target, Truck, Warehouse, X,
 } from 'lucide-react';
 import { useStore } from '../store';
@@ -130,6 +130,7 @@ export default function Layout() {
         <NavItem to="/urunler" icon={ChefHat}>Ürünler</NavItem>
         <NavItem to="/ara-receteler" icon={Beaker}>Ara Reçeteler</NavItem>
         <NavItem to="/toppingler" icon={Pizza}>Toppingler</NavItem>
+        <NavItem to="/alerjenler" icon={Wheat}>Alerjen ve Besin</NavItem>
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Satış & Stok</p>
         <NavItem to="/satis-girisi" icon={ShoppingCart}>Satış Girişi</NavItem>
         <NavItem to="/pos-aktarim" icon={FileUp}>POS Aktarımı</NavItem>

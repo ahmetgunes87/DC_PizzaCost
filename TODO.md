@@ -124,14 +124,14 @@ Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve sat�
 
 ---
 
-## 7. Alerjen ve besin değerleri — **Öncelik: Orta** · Efor: M
+## 7. Alerjen ve besin değerleri — **Öncelik: Orta** · Efor: M · ✅ Tamamlandı
 
-- [ ] Hammaddeye 14 yasal alerjen işareti ve 100 g başına kalori, protein, yağ ve karbonhidrat
-- [ ] Hammadde listesinde toplu alerjen/besin girişi; yapay zeka ile öneri (ad ve faturadaki ürün adından; onaylı)
-- [ ] Ara reçete ve ürünlerde otomatik toplama (reçete açılımı ve verim/fire hesabı mevcut)
-- [ ] Ürün sayfasında alerjen rozetleri ve porsiyon besin değeri
-- [ ] Menü çıktısında, Excel'de ve QR menüde alerjen gösterimi (madde 10 ile)
-- [ ] Veri Kontrolü: alerjen bilgisi girilmemiş hammaddeler listesi
+- [x] Hammaddeye 14 yasal alerjen işareti ve 100 g başına kalori, protein, yağ ve karbonhidrat
+- [x] Hammadde listesinde toplu alerjen/besin girişi; yapay zeka ile öneri (ad ve faturadaki ürün adından; onaylı)
+- [x] Ara reçete ve ürünlerde otomatik toplama (reçete açılımı ve verim/fire hesabı mevcut)
+- [x] Ürün sayfasında alerjen rozetleri ve porsiyon besin değeri
+- [x] Menü sayfasında (yazdırma dahil), Excel'de ve QR menüde alerjen gösterimi
+- [x] Veri Kontrolü: alerjen bilgisi girilmemiş hammaddeler listesi
 
 **Kabul:** Margarita'nın alerjenleri (gluten, süt) ve kalorisi otomatik görünür.
 
@@ -242,4 +242,5 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Alerjen ve besin değerleri: hammaddede 14 alerjen + 100 g başına değer, toplu giriş ve yapay zeka önerisi, ürün/ara reçetede otomatik (madde 7)
 - [x] Stok: ürün bazlı fire (reçeteden hammaddeye açılır, tek kayıt olarak silinir); mal girişinde tedarikçi, fatura no ve fatura tarihi

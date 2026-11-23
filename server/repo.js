@@ -72,7 +72,7 @@ export async function loadAll() {
     ingredients: ings.map((r) => ({
       id: r.Id, name: r.Name, group: r.GroupName, unit: r.Unit, packageSize: num(r.PackageSize), packagePrice: num(r.PackagePrice),
       vatPct: num(r.VatPct), wastePct: num(r.WastePct), supplier: r.Supplier ?? '', notes: r.Notes ?? '', updatedAt: isoDate(r.UpdatedAt),
-      minStock: num(r.MinStock),
+      minStock: num(r.MinStock), allergens: parseJson(r.Allergens), nutrition: parseJson(r.Nutrition),
       priceHistory: (priceMap.get(r.Id) ?? []).map((p) => ({ date: isoDate(p.PriceDate), price: num(p.Price), ...(p.Note ? { note: p.Note } : {}) })),
     })),
     subRecipes: subs.map((r) => ({
@@ -159,6 +159,19 @@ const need = (o, ...keys) => {
   for (const k of keys) if (o[k] === undefined || o[k] === null || o[k] === '') throw httpError(400, `Eksik alan: ${k}`);
 };
 
+const ALLERGEN_IDS = new Set(['gluten', 'crustacean', 'egg', 'fish', 'peanut', 'soy', 'milk', 'nuts', 'celery', 'mustard', 'sesame', 'sulphite', 'lupin', 'mollusc']);
+function parseJson(v) { if (!v) return null; try { return JSON.parse(v); } catch { return null; } }
+function cleanAllergens(a) {
+  if (!Array.isArray(a)) return null;
+  return JSON.stringify([...new Set(a.filter((x) => ALLERGEN_IDS.has(x)))]);
+}
+function cleanNutrition(n) {
+  if (!n || typeof n !== 'object') return null;
+  const o = {};
+  for (const k of ['kcal', 'protein', 'fat', 'carbs']) { const v = n[k] === null || n[k] === undefined || n[k] === '' ? NaN : Number(n[k]); o[k] = !Number.isFinite(v) || v < 0 ? null : Math.round(v * 100) / 100; }
+  return Object.values(o).every((v) => v === null) ? null : JSON.stringify(o);
+}
+
 const writers = {
   async ingredients(tx, x) {
     need(x, 'id', 'name');
@@ -168,6 +181,7 @@ const writers = {
       VatPct: [sql.Decimal(9, 4), num(x.vatPct) ?? 0], WastePct: [sql.Decimal(9, 4), num(x.wastePct) ?? 0],
       Supplier: [sql.NVarChar(200), str(x.supplier, 200)], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null], UpdatedAt: [sql.Date, toDate(x.updatedAt)],
       MinStock: [DEC, num(x.minStock)],
+      Allergens: [sql.NVarChar(400), cleanAllergens(x.allergens)], Nutrition: [sql.NVarChar(400), cleanNutrition(x.nutrition)],
     });
     await del(tx, 'IngredientPrices', 'IngredientId=@i', { i: [ID, x.id] });
     await insertMany(tx, 'IngredientPrices',

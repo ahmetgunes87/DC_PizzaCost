@@ -293,6 +293,9 @@ const tables = [
 /** Sonradan eklenen sütunlar (mevcut tablolara ALTER ile eklenir) */
 const columns = [
   ['Ingredients', 'MinStock', 'DECIMAL(19,6) NULL'],
+  // alerjen kodları (JSON dizi; NULL = girilmemiş) ve 100 g/ml başına besin değeri (JSON)
+  ['Ingredients', 'Allergens', 'NVARCHAR(400) NULL'],
+  ['Ingredients', 'Nutrition', 'NVARCHAR(400) NULL'],
   ['Products', 'HideInMenu', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_Products_HideInMenu DEFAULT 0`],
   // POS aktarımı: kaynak (manual | pos), dosya adı; kalemde menü fiyatı, indirim ve ikram adedi
   ['SalesOrders', 'Source', 'NVARCHAR(20) NULL'],

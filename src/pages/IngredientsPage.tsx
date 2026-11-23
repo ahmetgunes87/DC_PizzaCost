@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Download, FileSpreadsheet, History, Plus, Trash2, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, History, Plus, Trash2, Upload, Wheat } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
@@ -14,6 +14,7 @@ import {
 import { C, TooltipBox, axisProps } from '../components/charts';
 import { RecordHistory } from '../components/AuditList';
 import type { Ingredient, Unit } from '../types';
+import { AllergenEditor, NutritionEditor } from '../components/Allergens';
 
 export const UNITS: Unit[] = ['g', 'ml', 'adet', 'bağ', 'cl', 'porsiyon'];
 
@@ -61,6 +62,7 @@ export default function IngredientsPage() {
     <div>
       <PageHeader title="Hammaddeler" subtitle={`${data.ingredients.length} kalem · fiyat değiştirdiğinizde tüm reçeteler anında güncellenir ve fiyat geçmişi saklanır`}
         actions={<>
+          <Link to="/alerjenler"><Button keepEnabled icon={<Wheat className="h-4 w-4" />}>Alerjen ve besin</Button></Link>
           <Button icon={<Upload className="h-4 w-4" />} onClick={() => setImportOpen(true)}>Fiyat listesi içe aktar</Button>
           <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => open(st.addIngredient({ group: group || 'Diğer' }))}>Yeni hammadde</Button>
         </>} />
@@ -155,6 +157,12 @@ function IngredientModal({ id, onClose, groups }: { id: string; onClose: () => v
             <Field label="Birim maliyet"><div className="flex h-9 items-center justify-end rounded-lg bg-slate-50 px-3 text-sm font-semibold tabular-nums dark:bg-slate-800">{unitCostLabel(engine.ingredientUnitCost(i.id), i.unit)}</div></Field>
           </div>
           <Field label="Notlar"><Textarea value={i.notes} onChange={(e) => up({ notes: e.target.value })} /></Field>
+          <div className="rounded-lg p-3 ring-1 ring-slate-200 dark:ring-slate-800">
+            <p className="mb-2 text-xs font-medium text-slate-600 dark:text-slate-400">Alerjenler</p>
+            <AllergenEditor value={i.allergens} onChange={(v) => up({ allergens: v })} />
+            <p className="mb-2 mt-3 text-xs font-medium text-slate-600 dark:text-slate-400">Besin değeri</p>
+            <NutritionEditor ing={i} onChange={(v) => up({ nutrition: v })} />
+          </div>
           <div>
             <p className="mb-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">Kullanıldığı reçeteler ({usage.length}) · etkilediği ürün: {affected.size}</p>
             <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">

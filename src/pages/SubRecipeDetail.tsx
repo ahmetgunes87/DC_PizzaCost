@@ -9,6 +9,8 @@ import { Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, Se
 import { perUnitLabel } from './SubRecipesPage';
 import type { Unit } from '../types';
 import { RecordHistory } from '../components/AuditList';
+import { subNutrition } from '../lib/nutrition';
+import { NutritionPanel } from '../components/Allergens';
 
 export default function SubRecipeDetail() {
   const { id = '' } = useParams();
@@ -70,6 +72,11 @@ export default function SubRecipeDetail() {
               <div className="flex justify-between"><span className="text-slate-500">1 {s.yieldUnit}</span><span className="tabular-nums">{unitCost.toLocaleString('tr-TR', { maximumFractionDigits: 5 })} ₺</span></div>
             </div>
           </Card>
+          {(() => { const n = subNutrition(engine, s.id); return (
+            <Card title="Alerjen ve besin değeri" actions={<Link to="/alerjenler" className="text-xs text-brand-700 hover:underline">Hammaddelerde düzenle</Link>}>
+              <NutritionPanel s={n} basis={n.basis} />
+            </Card>
+          ); })()}
           <Card title={`Kullanıldığı yerler (${usage.length})`}>
             {usage.length ? (
               <ul className="space-y-1 text-sm">

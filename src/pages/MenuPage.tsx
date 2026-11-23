@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ALLERGEN_LABEL, productNutrition } from '../lib/nutrition';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowDown, ArrowUp, Copy, Download, Eye, FolderPlus, MoreHorizontal, Pencil, Plus, Printer, Tags, Trash2, Wand2,
@@ -141,6 +142,7 @@ export default function MenuPage() {
                         <td>
                           <Link to={`/urunler/${r.product?.id}`} className="font-medium hover:text-brand-700 hover:underline">{r.product?.name ?? '— silinmiş ürün —'}</Link>
                           {r.product && !r.product.lines.length && <Badge tone="red" className="ml-2">Reçete yok</Badge>}
+                          {r.product && r.product.lines.length > 0 && (() => { const al = productNutrition(engine, r.product.id).allergens; return al.length ? <p className="text-[11px] text-amber-700 dark:text-amber-400">{al.map((a) => ALLERGEN_LABEL[a]).join(' · ')}</p> : null; })()}
                           {r.hidden && (
                             <span className="ml-2 inline-flex items-center gap-1">
                               <Badge tone="amber">{r.hidden === 'inactive' ? 'Pasif' : 'Menüde gizli'}</Badge>

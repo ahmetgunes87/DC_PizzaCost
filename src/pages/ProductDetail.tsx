@@ -13,6 +13,8 @@ import { C, TooltipBox, axisProps } from '../components/charts';
 import { AddToMenuModal } from './ProductsPage';
 import { RecordHistory } from '../components/AuditList';
 import { useCan } from '../lib/auth';
+import { productNutrition } from '../lib/nutrition';
+import { NutritionPanel } from '../components/Allergens';
 
 export default function ProductDetail() {
   const { id = '' } = useParams();
@@ -102,7 +104,7 @@ export default function ProductDetail() {
           </Card>
 
           <Card title="Notlar">
-            <Textarea value={p.notes} onChange={(e) => st.updateProduct(p.id, { notes: e.target.value })} placeholder="Hazırlanış, servis, alerjen notları…" />
+            <Textarea value={p.notes} onChange={(e) => st.updateProduct(p.id, { notes: e.target.value })} placeholder="Hazırlanış, servis notları…" />
           </Card>
         </div>
 
@@ -115,6 +117,10 @@ export default function ProductDetail() {
               <Row label={`Tavsiye fiyat (×${s.recommendedMultiplier})`} value={money(cost * s.recommendedMultiplier)} />
               <Row label={`Hedef fiyat (FC %${s.targetFoodCostPct})`} value={money(roundUp(analyze(cost, null, s).targetPrice, s.roundTo), s.currency, 0)} />
             </div>
+          </Card>
+
+          <Card title="Alerjen ve besin değeri" actions={<Link to="/alerjenler" className="text-xs text-brand-700 hover:underline">Hammaddelerde düzenle</Link>}>
+            <NutritionPanel s={productNutrition(engine, p.id)} basis="1 porsiyon" />
           </Card>
 
           <ReadOnly when={!canMenus}>

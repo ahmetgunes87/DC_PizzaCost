@@ -18,7 +18,7 @@ const FIELD_LABEL = {
   name: 'Ad', group: 'Grup', unit: 'Birim', packageSize: 'Paket miktarı', packagePrice: 'Paket fiyatı', vatPct: 'KDV %', wastePct: 'Fire %',
   supplier: 'Tedarikçi', notes: 'Not', minStock: 'Min. stok', portions: 'Porsiyon', archived: 'Pasif', hideInMenu: 'Menüde gizli',
   yieldQty: 'Çıkan miktar', yieldUnit: 'Birim', costFactor: 'Ek katsayı', price: 'Satış fiyatı', phone: 'Telefon', ingredientId: 'Bağlı hammadde',
-  date: 'Tarih', imageUrl: 'Görsel',
+  date: 'Tarih', imageUrl: 'Görsel', allergens: 'Alerjenler', nutrition: 'Besin değeri',
   recommendedMultiplier: 'Tavsiye çarpanı', toppingMultiplier: 'Topping çarpanı', targetFoodCostPct: 'Hedef FC %', warningFoodCostPct: 'Uyarı eşiği %',
   currency: 'Para birimi', defaultVatPct: 'Alış KDV %', salesVatPct: 'Satış KDV %', priceIncludesVat: 'Fiyatlar KDV dahil', roundTo: 'Yuvarlama',
   businessName: 'İşletme adı',

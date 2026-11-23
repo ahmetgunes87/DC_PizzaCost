@@ -2,6 +2,11 @@ import type { InvoiceMapping, ParsedInvoice } from './invoice';
 import type { AppData, InvoiceRecord, PosMapping, PosTemplate, PurchaseOrder, SalesOrder, StockMovement, StockRow, UsageRow, VarianceRow } from '../types';
 import type { Role, User } from './perms';
 
+export interface NutritionSuggestion {
+  id: string; allergens: string[]; kcal: number | null; protein: number | null; fat: number | null; carbs: number | null;
+  confidence: 'high' | 'medium' | 'low'; note: string;
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly details?: Record<string, unknown>) {
     super(message);
@@ -73,6 +78,9 @@ export const api = {
   addMovements: (list: Omit<StockMovement, 'id' | 'orderId'>[]) => request<{ added: number }>('POST', '/api/stock/movements', list),
   stockCount: (body: { date: string; note?: string; counts: { ingredientId: string; counted: number }[] }) =>
     request<{ added: number }>('POST', '/api/stock/count', body),
+  aiStatus: () => request<{ enabled: boolean }>('GET', '/api/ai/status'),
+  suggestNutrition: (items: { id: string; name: string; group: string; basis: string }[]) =>
+    request<{ items: NutritionSuggestion[]; model: string }>('POST', '/api/ai/nutrition', { items }),
   deleteMovement: (id: string) => request<{ ok: boolean; deleted?: number }>('DELETE', `/api/stock/movements/${encodeURIComponent(id)}`),
 
   orders: (q: { from?: string; to?: string; limit?: number } = {}) => request<SalesOrder[]>('GET', `/api/orders?${qs(q)}`),

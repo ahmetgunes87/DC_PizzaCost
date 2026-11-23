@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ReadableStream } from 'node:stream/web';
-import Anthropic from '@anthropic-ai/sdk';
-import { FormData, Headers, Request, Response, fetch } from 'undici';
+import { aiEnabled, structured } from './ai.js';
 import { T, getPool, insertMany, sql, withTx } from './db.js';
 import { httpError } from './repo.js';
 
@@ -10,10 +8,6 @@ import { httpError } from './repo.js';
  * e-Fatura (UBL-XML) tarayıcıda çözülür; buraya yalnızca onaylanmış satırlar gelir.
  */
 
-// Node 16'da global fetch yok: SDK'ya undici'nin fetch'i verilir, web akış sınıfları globale eklenir.
-for (const [k, v] of Object.entries({ Headers, Request, Response, FormData, ReadableStream })) if (!globalThis[k]) globalThis[k] = v;
-
-const MODEL = 'claude-opus-5-5';
 const ID = sql.NVarChar(64);
 const DEC = sql.Decimal(19, 6);
 const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -30,17 +24,7 @@ const AI_MIME = new Set([MIME.pdf, MIME.jpeg, MIME.png, MIME.webp, MIME.gif]);
 const MAX_FILE = 15 * 1024 * 1024;
 
 // ---------------------------------------------------------------- yapay zeka
-let client = null;
-/**
- * Anahtar yalnızca .env'deki ANTHROPIC_API_KEY'den alınır; yoksa özellik kapalıdır.
- * (Ortamda başka bir Anthropic kimliği olsa bile kullanılmaz: authToken bilerek boş verilir.)
- */
-export const aiEnabled = () => !!process.env.ANTHROPIC_API_KEY;
-function getClient() {
-  if (!aiEnabled()) throw httpError(503, 'Fatura okuma için yapay zeka anahtarı tanımlı değil (.env içinde ANTHROPIC_API_KEY). e-Fatura XML dosyaları anahtarsız okunur.');
-  client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, authToken: null, fetch, timeout: 180000, maxRetries: 2 });
-  return client;
-}
+export { aiEnabled };
 
 const nullable = (type) => ({ type: [type, 'null'] });
 const SCHEMA = {
@@ -93,33 +77,11 @@ export async function extractInvoice({ mimeType, data }) {
   }
   const source = { type: 'base64', media_type: mimeType, data };
   const block = mimeType === MIME.pdf ? { type: 'document', source } : { type: 'image', source };
-  let res;
-  try {
-    res = await getClient().beta.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-      messages: [{ role: 'user', content: [block, { type: 'text', text: PROMPT }] }],
-    });
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw httpError(503, 'Yapay zeka anahtarı geçersiz veya yetkisiz (ANTHROPIC_API_KEY)');
-    if (e instanceof Anthropic.RateLimitError) throw httpError(429, 'Yapay zeka şu an yoğun; birkaç saniye sonra tekrar deneyin');
-    if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message)) {
-      throw httpError(402, 'Yapay zeka hesabında kredi yok. console.anthropic.com → Plans & Billing bölümünden kredi yükleyin; yüklenince fatura okuma hemen çalışır.');
-    }
-    if (e instanceof Anthropic.BadRequestError) throw httpError(400, `Dosya okunamadı: ${e.message}`);
-    if (e instanceof Anthropic.APIError) throw httpError(502, `Yapay zeka hatası (${e.status ?? 'bağlantı'}): ${e.message}`);
-    throw e;
-  }
-  if (res.stop_reason === 'refusal') throw httpError(422, 'Yapay zeka bu dosyayı işlemedi; başka bir fotoğraf veya PDF deneyin');
-  if (res.stop_reason === 'max_tokens') throw httpError(422, 'Fatura çok uzun; sayfaları ayırıp yükleyin');
-  const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  let out;
-  try { out = JSON.parse(text); } catch { throw httpError(502, 'Yapay zeka yanıtı çözülemedi'); }
+  const { data: out, model, usage } = await structured({
+    content: [block, { type: 'text', text: PROMPT }], schema: SCHEMA, what: 'Fatura fotoğrafı/PDF okuma', badRequest: 'Dosya okunamadı',
+  });
   if (!Array.isArray(out.lines)) out.lines = [];
-  return { ...out, model: res.model, usage: { input: res.usage?.input_tokens ?? 0, output: res.usage?.output_tokens ?? 0 } };
+  return { ...out, model, usage };
 }
 
 // ---------------------------------------------------------------- eşleştirme hafızası

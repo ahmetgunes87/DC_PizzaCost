@@ -1,3 +1,4 @@
+import { suggestNutrition } from './nutrition.js';
 import express from 'express';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -286,6 +287,8 @@ export function createApp() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(f.data);
   }));
+  app.get('/api/ai/status', wrap(async (_req, res) => res.json({ enabled: aiEnabled() })));
+  app.post('/api/ai/nutrition', requirePerm('ingredients'), wrap(async (req, res) => res.json(await suggestNutrition(req.body?.items))));
   app.post('/api/invoices/extract', requirePerm('stock'), wrap(async (req, res) => res.json(await extractInvoice(req.body ?? {}))));
   app.post('/api/invoices', requirePerm('stock'), wrap(async (req, res) => {
     const b = req.body ?? {};

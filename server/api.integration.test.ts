@@ -254,6 +254,30 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('DELETE', `/api/orders/${o.body.id}`, undefined, { cookie: admin });
   });
 
+  it('alerjen ve besin değeri hammaddede saklanır; geçersiz kod atılır; öneri anahtarsız kapalı', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const ing = { ...data.ingredients[2], allergens: ['gluten', 'milk', 'uydurma', 'gluten'], nutrition: { kcal: 364, protein: 10.3, fat: '', carbs: 76.3 } };
+    expect((await call('PUT', `/api/ingredients/${ing.id}`, ing, { cookie: admin, headers: { 'X-Force': '1' } })).status).toBe(200);
+    const back = (await call('GET', '/api/data', undefined, { cookie: admin })).body.ingredients.find((i: any) => i.id === ing.id);
+    expect(back.allergens).toEqual(['gluten', 'milk']);
+    expect(back.nutrition).toEqual({ kcal: 364, protein: 10.3, fat: null, carbs: 76.3 });
+    // "alerjen yok" ([]) ile "girilmemiş" (null) ayrı tutulur
+    expect((await call('PUT', `/api/ingredients/${ing.id}`, { ...back, allergens: [], nutrition: null }, { cookie: admin, headers: { 'X-Force': '1' } })).status).toBe(200);
+    const back2 = (await call('GET', '/api/data', undefined, { cookie: admin })).body.ingredients.find((i: any) => i.id === ing.id);
+    expect(back2.allergens).toEqual([]);
+    expect(back2.nutrition).toBeNull();
+    const log = (await call('GET', `/api/audit?entity=ingredients&entityId=${ing.id}`, undefined, { cookie: admin })).body;
+    expect(log.some((l: any) => l.changes?.some((c: any) => c.f === 'Alerjenler'))).toBe(true);
+
+    const saved = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = '';
+    try {
+      expect((await call('GET', '/api/ai/status', undefined, { cookie: viewer })).body).toEqual({ enabled: false });
+      expect((await call('POST', '/api/ai/nutrition', { items: [{ id: ing.id, name: 'Un' }] }, { cookie: viewer })).status).toBe(403);
+      expect((await call('POST', '/api/ai/nutrition', { items: [{ id: ing.id, name: 'Un' }] }, { cookie: admin })).status).toBe(503);
+    } finally { process.env.ANTHROPIC_API_KEY = saved; }
+  });
+
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const a = data.ingredients[7].id, b = data.ingredients[8].id;

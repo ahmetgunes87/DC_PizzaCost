@@ -4,6 +4,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Info, Wrench, X } from 'lucid
 import { useEngine, useStore } from '../store';
 import { useCan } from '../lib/auth';
 import { menuRows, usageIndex } from '../lib/calc';
+import { hasAllergenInfo } from '../lib/nutrition';
 import { money, pct, trIncludes } from '../lib/format';
 import { Badge, Card, IconButton, PageHeader, SearchInput, Tabs, tableCls } from '../components/ui';
 import type { ImportIssue } from '../types';
@@ -42,6 +43,7 @@ export default function IssuesPage() {
     data.ingredients.forEach((i) => {
       const used = usage.get(`ingredient:${i.id}`)?.length ?? 0;
       if (i.packagePrice === 0 && used) out.push({ level: 'error', area: 'Hammadde', item: i.name, message: `Fiyatı 0 ama ${used} reçetede kullanılıyor.`, to: `/hammaddeler?id=${i.id}` });
+      if (used && !hasAllergenInfo(i)) out.push({ level: 'info', area: 'Alerjen', item: i.name, message: `Alerjen bilgisi girilmemiş; ${used} reçetenin alerjen listesi eksik olabilir.`, to: '/alerjenler' });
     });
     data.menus.forEach((m) => menuRows(data, engine, m.id).forEach((r) => {
       const name = r.product?.name ?? '?';

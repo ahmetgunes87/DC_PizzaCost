@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import type { AppData } from '../types';
 import { CostEngine, analyze, grossPackagePrice, menuRows } from './calc';
 import { today } from './format';
+import { ALLERGEN_LABEL, productNutrition } from './nutrition';
 
 const r2 = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? null : Math.round(v * 100) / 100);
 
@@ -12,7 +13,9 @@ function sheet(rows: Record<string, unknown>[], widths?: number[]) {
 }
 
 function menuSheetRows(data: AppData, engine: CostEngine, menuId: string) {
-  return menuRows(data, engine, menuId).map((r) => ({
+  return menuRows(data, engine, menuId).map((r) => {
+    const n = r.product ? productNutrition(engine, r.product.id) : null;
+    return {
     Kategori: r.categoryName,
     'Ürün': r.product?.name ?? '',
     Maliyet: r2(r.a.cost),
@@ -22,14 +25,17 @@ function menuSheetRows(data: AppData, engine: CostEngine, menuId: string) {
     'Food Cost %': r2(r.a.foodCostPct),
     'Kâr Oranı %': r2(r.a.marginPct),
     'Brüt Kâr': r2(r.a.profit),
-  }));
+    Alerjenler: n ? n.allergens.map((a) => ALLERGEN_LABEL[a]).join(', ') + (n.unknownAllergens.length ? ' (eksik bilgi)' : '') : '',
+    'Kalori (kcal/porsiyon)': n && n.ingredients && n.missingNutrition.length < n.ingredients ? Math.round(n.nutrition.kcal ?? 0) : null,
+    };
+  });
 }
 
 export function exportMenuXlsx(data: AppData, menuId: string) {
   const engine = new CostEngine(data);
   const menu = data.menus.find((m) => m.id === menuId);
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheet(menuSheetRows(data, engine, menuId), [16, 30, 10, 12, 10, 12, 12, 12, 10]), (menu?.name ?? 'Menü').slice(0, 31));
+  XLSX.utils.book_append_sheet(wb, sheet(menuSheetRows(data, engine, menuId), [16, 30, 10, 12, 10, 12, 12, 12, 10, 30, 12]), (menu?.name ?? 'Menü').slice(0, 31));
   XLSX.writeFile(wb, `${menu?.name ?? 'menu'} fiyat listesi ${today()}.xlsx`);
 }
 
@@ -43,7 +49,9 @@ export function exportAllXlsx(data: AppData) {
     'Hammadde': i.name, Grup: i.group, Birim: i.unit, 'Paket Miktarı': i.packageSize, 'Paket Fiyatı (KDV hariç)': i.packagePrice,
     'KDV %': i.vatPct, 'Fire %': i.wastePct, 'Paket Fiyatı (KDV+fire)': r2(grossPackagePrice(i)),
     'Birim Maliyet': Math.round(e.ingredientUnitCost(i.id) * 1e6) / 1e6, Tedarikçi: i.supplier, 'Güncelleme': i.updatedAt,
-  })), [30, 20, 7, 12, 14, 7, 7, 14, 12, 14, 12]), 'Hammaddeler');
+    Alerjenler: Array.isArray(i.allergens) ? (i.allergens.length ? i.allergens.map((a) => ALLERGEN_LABEL[a]).join(', ') : 'Yok') : '',
+    'kcal (100 g/ml)': i.nutrition?.kcal ?? null, 'Protein': i.nutrition?.protein ?? null, 'Yağ': i.nutrition?.fat ?? null, 'Karbonhidrat': i.nutrition?.carbs ?? null,
+  })), [30, 20, 7, 12, 14, 7, 7, 14, 12, 14, 12, 28, 10, 8, 8, 10]), 'Hammaddeler');
 
   const subRows: Record<string, unknown>[] = [];
   data.subRecipes.forEach((sr) => {
@@ -65,7 +73,7 @@ export function exportAllXlsx(data: AppData) {
   });
   XLSX.utils.book_append_sheet(wb, sheet(pRows, [26, 28, 20, 9, 8, 8, 10]), 'Ürün Reçeteleri');
 
-  data.menus.forEach((m) => XLSX.utils.book_append_sheet(wb, sheet(menuSheetRows(data, e, m.id), [16, 30, 10, 12, 10, 12, 12, 12, 10]), `Menü - ${m.name}`.slice(0, 31)));
+  data.menus.forEach((m) => XLSX.utils.book_append_sheet(wb, sheet(menuSheetRows(data, e, m.id), [16, 30, 10, 12, 10, 12, 12, 12, 10, 30, 12]), `Menü - ${m.name}`.slice(0, 31)));
 
   XLSX.utils.book_append_sheet(wb, sheet(data.toppings.map((t) => {
     const cost = e.lineCost(t.line);

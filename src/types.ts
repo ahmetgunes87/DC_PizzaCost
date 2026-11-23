@@ -24,6 +24,17 @@ export interface Ingredient {
   priceHistory: PricePoint[];
   /** Minimum stok seviyesi (temel birimde). Altına düşünce uyarı verilir. */
   minStock?: number | null;
+  /** İçerdiği alerjenler (ALLERGENS kodları). Tanımsız = bilgi girilmemiş, [] = alerjen yok */
+  allergens?: string[] | null;
+  /** 100 g / 100 ml (sayılan birimlerde 1 birim) başına besin değeri */
+  nutrition?: Nutrition | null;
+}
+
+export interface Nutrition {
+  kcal: number | null;
+  protein: number | null;
+  fat: number | null;
+  carbs: number | null;
 }
 
 export type LineType = 'ingredient' | 'sub' | 'product' | 'fixed';
