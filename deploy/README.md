@@ -9,6 +9,13 @@ Cloudflare Tunnel sunucudan dışarıya doğru kurar.
 Kullanıcı ──HTTPS──► Cloudflare (Access: e-posta ile giriş) ──tünel──► Sunucu: Node.js :3001 ──► MS SQL
 ```
 
+## Geçici test yayını (bu Mac'ten)
+
+Sunucu kurulana kadar test için: `./deploy/mac/test-yayini.sh`. Docker'daki veritabanını, uygulamayı ve Cloudflare
+hızlı tünelini başlatır, test adresini yazar. Mac kapanınca veya uykuya geçince yayın durur ve her başlatmada adres
+değişir; sabit ve sürekli erişim için aşağıdaki sunucu kurulumunu yapın. Tünel programı (`cloudflared`)
+`deploy/mac/tools/` klasöründe durur (git dışında) veya `brew install cloudflared` ile kurulabilir.
+
 ## Gerekenler
 
 | Ne | Not |

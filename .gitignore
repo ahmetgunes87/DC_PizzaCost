@@ -6,3 +6,4 @@ dist
 .env
 logs
 deploy/windows/tools
+deploy/mac/tools

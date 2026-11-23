@@ -6,6 +6,12 @@ yanına commit numarası yazılır.
 
 **Efor:** S = birkaç saat · M = 1–2 gün · L = 3+ gün
 
+### Durum (23.11.2026)
+
+- Tamamlanan: 1, 2a, 3, 4, 5, 6 (ayrıntı en altta)
+- Sıradaki: **7. Alerjen ve besin değerleri**
+- Bekleyen kullanıcı işleri: madde 0 (sunucu kurulumu, Anthropic kredisi, SMTP)
+
 ---
 
 ## 0. Hazırlık ve açık konular (sürekli)
@@ -25,7 +31,13 @@ Yeni özelliklerden bağımsız, fırsat buldukça kapatılacak işler.
   - [ ] Tartar Sos ve Salsa Sos reçetelerde Sweet Chilli fiyatıyla hesaplanıyor
   - [ ] Fiyatı girilmemiş 6 menü ürünü
 - [ ] Tedarikçi önerilerinin gözden geçirilip bağlanması (77/108 bağlanabilir)
-- [ ] Node.js'in 18+ sürümüne yükseltilmesi (şu an 16; bazı araçlar 18 istiyor)
+- [ ] Node.js'in 18+ sürümüne yükseltilmesi (şu an 16; bazı araçlar 18 istiyor, Claude SDK'sı şimdilik `undici` ile çalışıyor)
+- [ ] Fatura okuma (madde 5) için Anthropic hesabına kredi yüklenmesi: console.anthropic.com → Plans & Billing
+  - [x] `ANTHROPIC_API_KEY` `.env`'ye eklendi
+  - [ ] Kredi yüklenince örnek fatura (fotoğraf + PDF) ile gerçek okuma testi
+- [ ] Alarm e-postaları (madde 6) için `.env`'ye SMTP bilgileri ve `APP_URL`
+- [x] Test yayınındaki tarayıcı şifresi (Basic Auth) kaldırıldı; giriş yalnızca uygulama ekranında
+- [x] Mac'ten test yayını tek komutla: `./deploy/mac/test-yayini.sh` (bilgisayar kapanınca yayın durur, adres her başlatmada değişir)
 
 ---
 
@@ -54,7 +66,7 @@ Elle satış girişini ortadan kaldırmak.
   - [x] POS ürün adı ↔ reçete eşleştirmesi (bir kez yapılır, hatırlanır; aranabilir seçici ve öneri)
   - [x] Eşleşmeyen ürünlerin listelenmesi; içe aktarma önizlemesi ve onay
   - [x] Aynı günün iki kez aktarılmasına karşı uyarı (eskisini değiştir seçeneğiyle)
-- [ ] **2b. Doğrudan entegrasyon (L):** kullanılan POS'un API'si varsa otomatik günlük çekme (POS markası netleşince)
+- [ ] **2b. Doğrudan entegrasyon (L):** kullanılan POS'un API'si varsa otomatik günlük çekme — **POS markası ve API erişimi bekleniyor**
 - [x] Satış tutarının POS'tan gelen gerçek fiyatla kaydedilmesi (indirim ve ikramların ayrı görünmesi)
 
 **Kabul:** Bir günlük Z raporu 1 dakikada aktarılır; stok otomatik düşer, Genel Bakış güncellenir.
@@ -115,9 +127,11 @@ Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve sat�
 ## 7. Alerjen ve besin değerleri — **Öncelik: Orta** · Efor: M
 
 - [ ] Hammaddeye 14 yasal alerjen işareti ve 100 g başına kalori, protein, yağ ve karbonhidrat
-- [ ] Ara reçete ve ürünlerde otomatik toplama (reçete açılımı mevcut)
+- [ ] Hammadde listesinde toplu alerjen/besin girişi; yapay zeka ile öneri (ad ve faturadaki ürün adından; onaylı)
+- [ ] Ara reçete ve ürünlerde otomatik toplama (reçete açılımı ve verim/fire hesabı mevcut)
 - [ ] Ürün sayfasında alerjen rozetleri ve porsiyon besin değeri
-- [ ] Menü çıktısında ve QR menüde alerjen gösterimi (madde 10 ile)
+- [ ] Menü çıktısında, Excel'de ve QR menüde alerjen gösterimi (madde 10 ile)
+- [ ] Veri Kontrolü: alerjen bilgisi girilmemiş hammaddeler listesi
 
 **Kabul:** Margarita'nın alerjenleri (gluten, süt) ve kalorisi otomatik görünür.
 
@@ -125,10 +139,10 @@ Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve sat�
 
 ## 8. Reçete kartı ve fotoğraf — **Öncelik: Orta** · Efor: S → M
 
-- [ ] Ürün ve ara reçeteye fotoğraf yükleme
+- [ ] Ürün ve ara reçeteye fotoğraf yükleme (veritabanında, fatura arşivi gibi)
 - [ ] Hazırlanış adımları (sıralı, isteğe bağlı adım fotoğrafı), pişirme süresi, servis notu
 - [ ] Yazdırılabilir A4/A5 mutfak reçete kartı (maliyetsiz sürüm de)
-- [ ] Reçete sürüm geçmişi (eski reçeteye bakma ve geri alma)
+- [ ] Reçete sürüm geçmişi: eski reçeteye bakma ve geri alma (değişiklik kaydı ve kayıt anlık görüntüleri mevcut, madde 1)
 
 **Kabul:** Her ürün için mutfağa asılabilecek reçete kartı tek tıkla yazdırılır.
 
@@ -141,7 +155,8 @@ Gereksinim: satış geçmişi (madde 2).
 - [ ] Gün ve hafta günü bazında beklenen satış tahmini (geçmiş haftaların ortalaması)
 - [ ] Beklenen satışa göre gereken ara reçete miktarı (domates sos, hamur vb.) ve mevcut hazırlık stoğu
 - [ ] Günlük hazırlık listesi (yazdırılabilir; mutfak tableti görünümü)
-- [ ] Ara reçete üretim kaydı (üretilen miktar stoğa girer, hammaddeler düşer)
+- [ ] Ara reçete üretim kaydı (üretilen miktar stoğa girer, hammaddeler düşer; satışta ara reçete stoğundan düşülür)
+- [ ] Sipariş önerisine (madde 4) hazırlık planındaki ihtiyacın eklenmesi
 
 **Kabul:** Her sabah "bugün 3 kg domates sos, 45 top hamur hazırla" listesi oluşur.
 
@@ -154,6 +169,7 @@ Gereksinim: satış geçmişi (madde 2).
 - [ ] QR kod üretimi (masa veya şube bazında)
 - [ ] Çoklu dil (TR/EN) ve tema/logo ayarı
 - [ ] Fiyat değişince menünün kendiliğinden güncellenmesi
+- [ ] Herkese açık sayfa için giriş gerektirmeyen ayrı adres; yalnızca menü verisi (maliyet, tedarikçi vb. asla)
 
 **Kabul:** Telefonla QR okutulunca güncel menü açılır; pasif ve gizli ürünler görünmez.
 
@@ -163,9 +179,10 @@ Gereksinim: satış geçmişi (madde 2).
 
 Altyapının bir kısmı (birden fazla menü) hazır.
 
-- [ ] Şube tanımı; kullanıcıların şubelere atanması (madde 1)
+- [ ] Şube tanımı; kullanıcıların şubelere atanması (rol/yetki altyapısı hazır, madde 1)
 - [ ] Şube bazında stok, satış, sayım ve menü fiyatları; ortak reçete havuzu
 - [ ] Şubeler arası transfer (stok hareketi)
+- [ ] Şube bazında POS aktarımı, sipariş, fatura ve alarmlar (madde 2–6)
 - [ ] Merkez paneli: şubeleri karşılaştırma (ciro, food cost, varyans)
 
 **Kabul:** İki şube ayrı stok tutar; merkez panelinde yan yana karşılaştırılır.
@@ -177,6 +194,7 @@ Altyapının bir kısmı (birden fazla menü) hazır.
 - [ ] Aylık ciro, food cost % ve satın alma bütçesi hedefi (şube bazında)
 - [ ] Genel Bakış'ta hedefe göre ilerleme (ay sonu tahmini dahil)
 - [ ] Kategori bazında hedef food cost (ör. içecek %20, ana yemek %32)
+- [ ] Hedeften sapınca alarm (madde 6 altyapısıyla); satın alma bütçesinin faturalarla (madde 5) takibi
 
 **Kabul:** Ay ortasında "bu gidişle ay sonu food cost %29, hedef %28" görünür.
 
@@ -185,7 +203,7 @@ Altyapının bir kısmı (birden fazla menü) hazır.
 ## 13. Mobil kullanım ve barkod — **Öncelik: Orta-Düşük** · Efor: M
 
 - [ ] Sayım, mal girişi ve satış girişi için mobil öncelikli sade ekranlar
-- [ ] Telefon kamerasıyla barkod okutma (hammaddeye barkod alanı)
+- [ ] Telefon kamerasıyla barkod okutma (hammaddeye barkod alanı; e-Fatura satırındaki barkodla otomatik eşleştirme)
 - [ ] Ana ekrana eklenebilir uygulama (PWA); zayıf bağlantıda taslak tutma
 - [ ] Sayımın raf/bölge sırasına göre yapılması (sayım listesi şablonları)
 
@@ -195,7 +213,7 @@ Altyapının bir kısmı (birden fazla menü) hazır.
 
 ## 14. Yapay zeka asistanı — **Öncelik: Düşük (ama farklılaştırıcı)** · Efor: L
 
-Gereksinim: yeterli satış ve stok geçmişi.
+Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura okumayla (madde 5) hazır.
 
 - [ ] Uygulama verisi üzerinde soru-cevap: "Geçen ay neden food cost arttı?", "En çok kayıp hangi üründe?"
 - [ ] Doğal dille senaryo: "Pizzalara %8 zam yaparsam aylık kâr ne olur?" → simülasyon
@@ -212,15 +230,15 @@ Gereksinim: yeterli satış ve stok geçmişi.
 - [x] Excel cost cetvelinin web uygulamasına dönüştürülmesi (`73ffbd2`)
 - [x] MS SQL veritabanı desteği (`5826bcf`)
 - [x] Satış girişi ve stok takibi (`f722859`)
-- [x] Kullanıcı girişi, roller, değişiklik geçmişi ve eşzamanlı düzenleme uyarısı (madde 1)
-- [x] POS Z raporu içe aktarma (madde 2a)
-- [x] Varyans raporu ve Genel Bakış'ta açıklanamayan kayıp göstergesi (madde 3)
-- [x] Otomatik sipariş önerisi ve satın alma siparişleri (madde 4)
-- [x] Fatura okuma: e-Fatura XML, yapay zeka ile fotoğraf/PDF, arşiv ve mal girişi (madde 5)
-- [x] Fiyat ve maliyet alarmları: bildirim merkezi, e-posta, kullanıcı tercihleri (madde 6)
+- [x] Kullanıcı girişi, roller, değişiklik geçmişi ve eşzamanlı düzenleme uyarısı (madde 1, `13797d5`)
+- [x] POS Z raporu içe aktarma (madde 2a, `779e5a9`)
+- [x] Varyans raporu ve Genel Bakış'ta açıklanamayan kayıp göstergesi (madde 3, `632085f`)
+- [x] Otomatik sipariş önerisi ve satın alma siparişleri (madde 4, `e17a07e`)
+- [x] Fatura okuma: e-Fatura XML, yapay zeka ile fotoğraf/PDF, arşiv ve mal girişi (madde 5, `02e5a50`)
+- [x] Fiyat ve maliyet alarmları: bildirim merkezi, e-posta, kullanıcı tercihleri (madde 6, `9ac0d7f`)
 - [x] Aranabilir hammadde seçici: mal girişi (`afb58c0`), tedarikçi (`5f34da6`)
 - [x] Onaylı kaydetme (otomatik kayıt yerine) (`ea7dd8d`)
 - [x] Ürünlerde aktif/pasif ve menüde göster (`e7fe992`)
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
-- [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma
+- [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
