@@ -162,14 +162,14 @@ Gereksinim: satış geçmişi (madde 2).
 
 ---
 
-## 10. Dijital / QR menü — **Öncelik: Orta** · Efor: M
+## 10. Dijital / QR menü — **Öncelik: Orta** · Efor: M · ✅ Tamamlandı
 
-- [ ] "Menüde göster" işaretli aktif ürünlerden herkese açık menü sayfası (maliyet bilgisi olmadan)
-- [ ] Kategori sırası, ürün fotoğrafı, açıklama, alerjen ve fiyat
-- [ ] QR kod üretimi (masa veya şube bazında)
-- [ ] Çoklu dil (TR/EN) ve tema/logo ayarı
-- [ ] Fiyat değişince menünün kendiliğinden güncellenmesi
-- [ ] Herkese açık sayfa için giriş gerektirmeyen ayrı adres; yalnızca menü verisi (maliyet, tedarikçi vb. asla)
+- [x] "Menüde göster" işaretli aktif ürünlerden herkese açık menü sayfası (maliyet bilgisi olmadan)
+- [x] Kategori sırası, ürün fotoğrafı, açıklama, alerjen ve fiyat
+- [x] QR kod üretimi (masa veya şube bazında)
+- [x] Çoklu dil (TR/EN) ve tema/logo ayarı
+- [x] Fiyat değişince menünün kendiliğinden güncellenmesi
+- [x] Herkese açık sayfa için giriş gerektirmeyen ayrı adres; yalnızca menü verisi (maliyet, tedarikçi vb. asla)
 
 **Kabul:** Telefonla QR okutulunca güncel menü açılır; pasif ve gizli ürünler görünmez.
 
@@ -242,6 +242,7 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Dijital (QR) menü: girişsiz herkese açık sayfa, TR/EN, alerjen/kalori, logo/renk, masa QR kodları (madde 10)
 - [x] Hazırlık planı: haftanın günü bazında satış tahmini, ara reçete ihtiyacı, hazırlık stoğu, üretim kaydı, mutfak görünümü (madde 9)
 - [x] Reçete kartı: ürün/ara reçete fotoğrafı, hazırlanış adımları, A4/A5 yazdırma (maliyetli/maliyetsiz), sürüm geçmişi ve geri alma (madde 8)
 - [x] Alerjen ve besin değerleri: hammaddede 14 alerjen + 100 g başına değer, toplu giriş ve yapay zeka önerisi, ürün/ara reçetede otomatik (madde 7)

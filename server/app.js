@@ -16,6 +16,7 @@ import {
 } from './auth.js';
 import { audit, entityLabel, getHistoryVersion, listAudit, listHistory, rebuildVersions, versionMap, versionedDelete, versionedPut } from './audit.js';
 import { getImage, saveImage, sendImage } from './images.js';
+import { mountQrMenu } from './qrmenu.js';
 import { deleteSubMove, forecast, listSubMoves, recordProduction, subCount, subStock, subWaste } from './prep.js';
 import { COLLECTION_PERM, ROLES, can } from './perms.js';
 import {
@@ -44,6 +45,9 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback'); // Cloudflare Tunnel / ters vekil arkasında doğru protokol ve IP
+
+  // Herkese açık QR menü: giriş ve site şifresi gerektirmez; yalnızca menü verisi döner
+  mountQrMenu(app, wrap);
 
   // Ek koruma katmanı (isteğe bağlı): BASIC_AUTH_USER/BASIC_AUTH_PASSWORD tanımlıysa tüm site şifre ister.
   if (process.env.BASIC_AUTH_USER && process.env.BASIC_AUTH_PASSWORD) {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
-  AlertTriangle, Beaker, BookOpen, Box, ChefHat, ClipboardList, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza, Wheat,
+  AlertTriangle, Beaker, BookOpen, Box, ChefHat, ClipboardList, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza, QrCode, Wheat,
   Search, Settings, ShoppingCart, Sun, Target, Truck, Warehouse, X,
 } from 'lucide-react';
 import { useStore } from '../store';
@@ -126,6 +126,7 @@ export default function Layout() {
         <NavItem to="/" icon={LayoutDashboard} end>Genel Bakış</NavItem>
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menüler</p>
         {menus.map((m) => <NavItem key={m.id} to={`/menuler/${m.id}`} icon={BookOpen}>{m.name}</NavItem>)}
+        <NavItem to="/qr-menu" icon={QrCode}>Dijital Menü (QR)</NavItem>
         <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Reçeteler</p>
         <NavItem to="/urunler" icon={ChefHat}>Ürünler</NavItem>
         <NavItem to="/ara-receteler" icon={Beaker}>Ara Reçeteler</NavItem>

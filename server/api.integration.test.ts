@@ -367,6 +367,61 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('PUT', `/api/subRecipes/${sub.id}`, { ...sub, stockTracked: false }, { cookie: admin, headers: { 'X-Force': '1' } });
   });
 
+  it('QR menü: girişsiz açılır, maliyet sızmaz, gizli/pasif/fiyatsız ürün çıkmaz, yanlış anahtar 404', async () => {
+    const raw = (path: string) => new Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }>((res) => http.get(base + path, (r) => {
+      let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => res({ status: r.statusCode ?? 0, body: b, headers: r.headers }));
+    }));
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const menu = data.menus[0];
+    const items = menu.categories.flatMap((c: any) => c.items);
+    const shown = data.products.find((p: any) => p.id === items[0].productId);
+    const hidden = data.products.find((p: any) => p.id === items[1].productId);
+    const putS = (qr: any) => call('PUT', '/api/settings', { ...data.settings, qrMenu: qr }, { cookie: admin, headers: { 'X-Force': '1' } });
+    const token = 'tok' + Date.now();
+    expect((await putS({ enabled: false, token, menuIds: [], title: 'Test <Lokanta>', color: '#123456' })).status).toBe(200);
+    expect((await raw(`/qr/${token}/${menu.id}`)).status).toBe(404);
+    expect((await putS({ enabled: true, token, menuIds: [], title: 'Test <Lokanta>', color: '#123456', footer: 'KDV dahil' })).status).toBe(200);
+    await call('PUT', `/api/products/${hidden.id}`, { ...hidden, hideInMenu: true }, { cookie: admin, headers: { 'X-Force': '1' } });
+    await call('PUT', `/api/products/${shown.id}`, { ...shown, hideInMenu: false, archived: false, card: { steps: [], prepMinutes: null, cookMinutes: null, serviceNote: 'GIZLI-SERVIS', description: 'Lezzetli <b>açıklama</b>', nameEn: 'EnglishName' } }, { cookie: admin, headers: { 'X-Force': '1' } });
+    const r = await raw(`/qr/${token}/${menu.id}?masa=7`);
+    expect(r.status).toBe(200);
+    expect(r.headers['content-type']).toMatch(/text\/html/);
+    expect(r.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(r.body).toContain('Test &lt;Lokanta&gt;');
+    expect(r.body).toContain('Masa 7');
+    expect(r.body).toContain(shown.name);
+    expect(r.body).toContain('Lezzetli &lt;b&gt;açıklama&lt;/b&gt;');
+    expect(r.body).not.toContain(hidden.name === shown.name ? '\u0000' : `<h3>${hidden.name}</h3>`);
+    expect(r.body).not.toContain('GIZLI-SERVIS');
+    expect(r.body).not.toMatch(/maliyet|food cost|tedarik/i);
+    expect(r.body).toContain('KDV dahil');
+    const en = await raw(`/qr/${token}/${menu.id}?lang=en`);
+    expect(en.body).toContain('EnglishName');
+    expect((await raw(`/qr/yanlis/${menu.id}`)).status).toBe(404);
+    expect((await raw(`/qr/${token}/olmayan-menu`)).status).toBe(404);
+    // menü seçimi: listede olmayan menü açılmaz
+    if (data.menus.length > 1) {
+      await putS({ enabled: true, token, menuIds: [data.menus[1].id], title: 'x', color: '#123456' });
+      expect((await raw(`/qr/${token}/${menu.id}`)).status).toBe(404);
+    }
+    // görsel: yalnızca görünür ürünün fotoğrafı
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]).toString('base64');
+    const img = (await call('POST', '/api/images', { mimeType: 'image/jpeg', data: jpeg }, { cookie: admin })).body;
+    const imgId = img.url.split('/').pop();
+    await putS({ enabled: true, token, menuIds: [], title: 'x', color: '#123456' });
+    expect((await raw(`/qr/${token}/img/${imgId}`)).status).toBe(404);
+    await call('PUT', `/api/products/${hidden.id}`, { ...hidden, imageUrl: img.url, hideInMenu: true }, { cookie: admin, headers: { 'X-Force': '1' } });
+    expect((await raw(`/qr/${token}/img/${imgId}`)).status).toBe(404);
+    await call('PUT', `/api/products/${shown.id}`, { ...shown, imageUrl: img.url }, { cookie: admin, headers: { 'X-Force': '1' } });
+    const ok = await raw(`/qr/${token}/img/${imgId}`);
+    expect(ok.status).toBe(200);
+    expect(ok.headers['content-type']).toBe('image/jpeg');
+    // geri al
+    await call('PUT', `/api/products/${hidden.id}`, hidden, { cookie: admin, headers: { 'X-Force': '1' } });
+    await call('PUT', `/api/products/${shown.id}`, shown, { cookie: admin, headers: { 'X-Force': '1' } });
+    await putS({ enabled: false, token, menuIds: [], title: '', color: '#ea580c' });
+  });
+
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const a = data.ingredients[7].id, b = data.ingredients[8].id;

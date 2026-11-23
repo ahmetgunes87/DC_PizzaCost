@@ -36,10 +36,10 @@ export async function getImage(id) {
 }
 
 /** Görsel çıktısı: yalnızca izinli resim türleri, içerik türü tahmini kapalı */
-export function sendImage(res, img) {
+export function sendImage(res, img, cache = 'private, max-age=31536000, immutable') {
   res.setHeader('Content-Type', TYPES.has(img.mimeType) ? img.mimeType : 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('Cache-Control', cache);
   res.setHeader('Content-Security-Policy', "default-src 'none'");
   res.end(img.data);
 }

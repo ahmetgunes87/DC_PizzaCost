@@ -165,6 +165,25 @@ export interface Settings {
   orderSafetyDays?: number;
   /** Tedarikçide tanımlı değilse varsayılan tedarik süresi (gün) */
   defaultLeadDays?: number;
+  /** Herkese açık dijital (QR) menü */
+  qrMenu?: QrMenuSettings;
+}
+
+export interface QrMenuSettings {
+  enabled: boolean;
+  /** Bağlantıdaki gizli anahtar; değiştirilince eski QR kodları çalışmaz */
+  token: string;
+  /** Gösterilecek menüler (boş = hepsi) */
+  menuIds: string[];
+  title: string;
+  color: string;
+  logoUrl?: string;
+  showImages?: boolean;
+  showAllergens?: boolean;
+  showCalories?: boolean;
+  english?: boolean;
+  footer?: string;
+  footerEn?: string;
 }
 
 export type PoStatus = 'draft' | 'ordered' | 'received' | 'cancelled';
