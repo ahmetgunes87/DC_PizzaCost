@@ -18,7 +18,7 @@ const FIELD_LABEL = {
   name: 'Ad', group: 'Grup', unit: 'Birim', packageSize: 'Paket miktarı', packagePrice: 'Paket fiyatı', vatPct: 'KDV %', wastePct: 'Fire %',
   supplier: 'Tedarikçi', notes: 'Not', minStock: 'Min. stok', portions: 'Porsiyon', archived: 'Pasif', hideInMenu: 'Menüde gizli',
   yieldQty: 'Çıkan miktar', yieldUnit: 'Birim', costFactor: 'Ek katsayı', price: 'Satış fiyatı', phone: 'Telefon', ingredientId: 'Bağlı hammadde',
-  date: 'Tarih', imageUrl: 'Görsel', allergens: 'Alerjenler', nutrition: 'Besin değeri', card: 'Reçete kartı',
+  date: 'Tarih', imageUrl: 'Görsel', allergens: 'Alerjenler', nutrition: 'Besin değeri', card: 'Reçete kartı', stockTracked: 'Stokta takip',
   recommendedMultiplier: 'Tavsiye çarpanı', toppingMultiplier: 'Topping çarpanı', targetFoodCostPct: 'Hedef FC %', warningFoodCostPct: 'Uyarı eşiği %',
   currency: 'Para birimi', defaultVatPct: 'Alış KDV %', salesVatPct: 'Satış KDV %', priceIncludesVat: 'Fiyatlar KDV dahil', roundTo: 'Yuvarlama',
   businessName: 'İşletme adı',
@@ -93,23 +93,27 @@ export async function listHistory(collection, id) {
   if (!HISTORY.has(collection)) throw httpError(400, 'Bu kayıt türünde sürüm geçmişi yok');
   const pool = await getPool();
   const r = await pool.request().input('c', sql.NVarChar(30), collection).input('i', ID, id)
-    .query(`SELECT TOP 200 Version, At, ModifiedBy, Snapshot FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i ORDER BY Version DESC`);
-  const rows = r.recordset.map((x) => ({ version: x.Version, at: x.At?.toISOString?.() ?? null, by: x.ModifiedBy ?? '', snap: JSON.parse(x.Snapshot) }));
+    .query(`SELECT TOP 200 RowId, At, ModifiedBy, Snapshot, (SELECT COUNT(*) FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i) AS Total
+            FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i ORDER BY RowId DESC`);
+  // sürüm numarası kayıt sırasıdır (yedekten dönüşte EntityVersions sıfırlansa da geçmiş karışmaz)
+  const total = r.recordset[0]?.Total ?? 0;
+  const rows = r.recordset.map((x, k) => ({ version: total - k, id: x.RowId, at: x.At?.toISOString?.() ?? null, by: x.ModifiedBy ?? '', snap: JSON.parse(x.Snapshot) }));
   // her sürümün bir öncekine göre özeti
   return rows.map((x, k) => {
     const prev = rows[k + 1]?.snap;
     const changes = prev ? diffEntity(collection, prev, x.snap) : [];
-    return { version: x.version, at: x.at, by: x.by, name: x.snap?.name ?? '', lines: x.snap?.lines?.length ?? 0, changes: changes.slice(0, 20), first: !prev };
+    return { version: x.version, id: x.id, at: x.at, by: x.by, name: x.snap?.name ?? '', lines: x.snap?.lines?.length ?? 0, changes: changes.slice(0, 20), first: !prev && x.version === 1 };
   });
 }
 
-export async function getHistoryVersion(collection, id, version) {
+/** rowId: listHistory'deki id */
+export async function getHistoryVersion(collection, id, rowId) {
   if (!HISTORY.has(collection)) throw httpError(400, 'Bu kayıt türünde sürüm geçmişi yok');
   const pool = await getPool();
-  const r = await pool.request().input('c', sql.NVarChar(30), collection).input('i', ID, id).input('v', sql.Int, Number(version) || 0)
-    .query(`SELECT Snapshot, At, ModifiedBy FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i AND Version=@v`);
+  const r = await pool.request().input('c', sql.NVarChar(30), collection).input('i', ID, id).input('r', sql.Int, Number(rowId) || 0)
+    .query(`SELECT Snapshot, At, ModifiedBy FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i AND RowId=@r`);
   if (!r.recordset.length) throw httpError(404, 'Sürüm bulunamadı');
-  return { version: Number(version), at: r.recordset[0].At?.toISOString?.() ?? null, by: r.recordset[0].ModifiedBy ?? '', value: JSON.parse(r.recordset[0].Snapshot) };
+  return { id: Number(rowId), at: r.recordset[0].At?.toISOString?.() ?? null, by: r.recordset[0].ModifiedBy ?? '', value: JSON.parse(r.recordset[0].Snapshot) };
 }
 
 const nameOf = (collection, v) => (SINGLE.includes(collection) ? entityLabel(collection) : v?.name ?? null);

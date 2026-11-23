@@ -6,7 +6,7 @@ import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
 import { useCan } from '../lib/auth';
 import { useSync } from '../lib/sync';
-import { consumptionOfItems } from '../lib/stock';
+import { stockConsumptionOfItems, toIngList, toSubList } from '../lib/stock';
 import { fmtDate, money, pct, today, uid } from '../lib/format';
 import {
   FIELD_LABELS, REQUIRED, aggregate, dateAbove, detectHeader, distinctNames, extractLines, findTemplate, guessColumns, posKey, readFile,
@@ -145,11 +145,11 @@ export default function PosImportPage() {
         noRecipe: !p.lines.length,
       };
     }).sort((a, b) => b.qty - a.qty);
-    const consumption = consumptionOfItems(engine, items);
+    const { ingredients: consumption, subs: subConsumption } = stockConsumptionOfItems(engine, items);
     const revenue = items.reduce((a, i) => a + i.revenue, 0);
     const cost = items.reduce((a, i) => a + i.unitCost * i.qty, 0);
     return {
-      date: d.date, items, consumption, revenue, cost,
+      date: d.date, items, consumption, subConsumption, revenue, cost,
       qty: items.reduce((a, i) => a + i.qty, 0), discount: items.reduce((a, i) => a + i.discount, 0), comp: items.reduce((a, i) => a + i.compQty, 0),
     };
   }), [days, engine, listing]);
@@ -205,7 +205,7 @@ export default function PosImportPage() {
           unitPrice: i.unitPrice === null ? null : Math.round(i.unitPrice * 1e4) / 1e4,
           listPrice: i.listPrice, discount: i.discount || null, compQty: i.compQty || null,
         })),
-        consumption: [...d.consumption.entries()].map(([ingredientId, qty]) => ({ ingredientId, qty: Math.round(qty * 1e6) / 1e6 })),
+        consumption: toIngList(d.consumption), subConsumption: toSubList(d.subConsumption),
       }));
       // dosyada geçen tüm adların eşleştirmesi (öneriyle kabul edilenler dahil) hatırlanır
       const mappings = names.map((n) => edits.get(n.key)).filter((m): m is PosMapping => !!m);

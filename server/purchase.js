@@ -162,7 +162,7 @@ export async function deletePurchaseOrder(id) {
   await pool.request().input('id', ID, id).query(`DELETE FROM ${T('PurchaseOrders')} WHERE Id=@id`);
 }
 
-/** Hammadde başına son 7/14/28 günlük tüketim (satış + fire), temel birimde */
+/** Hammadde başına son 7/14/28 günlük tüketim (satış + fire + ara reçete üretimi), temel birimde */
 export async function usage() {
   const pool = await getPool();
   const r = await pool.request().query(`
@@ -173,7 +173,7 @@ export async function usage() {
       -SUM(Qty) AS D28,
       MIN(MoveDate) AS FirstUse
     FROM ${T('StockMovements')}
-    WHERE MoveType IN ('sale','waste') AND MoveDate > DATEADD(day, -28, @t) AND MoveDate <= @t
+    WHERE MoveType IN ('sale','waste','prep') AND MoveDate > DATEADD(day, -28, @t) AND MoveDate <= @t
     GROUP BY IngredientId`);
   return r.recordset.map((x) => ({ ingredientId: x.IngredientId, d7: num(x.D7), d14: num(x.D14), d28: num(x.D28), firstUse: isoDate(x.FirstUse) }));
 }

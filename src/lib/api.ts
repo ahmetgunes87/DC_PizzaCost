@@ -8,7 +8,7 @@ export interface NutritionSuggestion {
 }
 
 export interface HistoryEntry {
-  version: number; at: string | null; by: string; name: string; lines: number; first: boolean;
+  version: number; id: number; at: string | null; by: string; name: string; lines: number; first: boolean;
   changes: { f: string; from?: unknown; to?: unknown }[];
 }
 
@@ -85,8 +85,17 @@ export const api = {
     request<{ added: number }>('POST', '/api/stock/count', body),
   uploadImage: (img: { mimeType: string; data: string; width: number; height: number }) => request<{ id: string; url: string }>('POST', '/api/images', img),
   history: (collection: 'products' | 'subRecipes', id: string) => request<HistoryEntry[]>('GET', `/api/history/${collection}/${encodeURIComponent(id)}`),
-  historyVersion: <T,>(collection: 'products' | 'subRecipes', id: string, version: number) =>
-    request<{ version: number; at: string; by: string; value: T }>('GET', `/api/history/${collection}/${encodeURIComponent(id)}/${version}`),
+  historyVersion: <T,>(collection: 'products' | 'subRecipes', id: string, rowId: number) =>
+    request<{ id: number; at: string; by: string; value: T }>('GET', `/api/history/${collection}/${encodeURIComponent(id)}/${rowId}`),
+  prepForecast: (date: string, weeks: number) => request<{ date: string; weekday: number; weeks: number; days: string[]; daysWithSales: string[]; products: { productId: string; name: string; avg: number; samples: Record<string, number> }[] }>('GET', `/api/prep/forecast?${qs({ date, weeks })}`),
+  prepStock: () => request<{ subRecipeId: string; qty: number; lastMove: string; lastProduction: string | null }[]>('GET', '/api/prep/stock'),
+  prepMoves: (q: { subRecipeId?: string; from?: string; to?: string; limit?: number } = {}) =>
+    request<{ id: string; date: string; type: string; subRecipeId: string; qty: number; orderId: string | null; batchId: string | null; note: string; createdBy: string }[]>('GET', `/api/prep/moves?${qs(q)}`),
+  prepProduction: (b: { date: string; note?: string; items: { subRecipeId: string; qty: number; consumption: { ingredientId: string; qty: number }[]; subConsumption: { subRecipeId: string; qty: number }[] }[] }) =>
+    request<{ produced: number; ingredientMoves: number }>('POST', '/api/prep/production', b),
+  prepCount: (b: { date: string; counts: { subRecipeId: string; counted: number }[] }) => request<{ added: number }>('POST', '/api/prep/count', b),
+  prepWaste: (b: { date: string; note?: string; items: { subRecipeId: string; qty: number }[] }) => request<{ added: number }>('POST', '/api/prep/waste', b),
+  deletePrepMove: (id: string) => request<{ deleted: number }>('DELETE', `/api/prep/moves/${encodeURIComponent(id)}`),
   aiStatus: () => request<{ enabled: boolean }>('GET', '/api/ai/status'),
   suggestNutrition: (items: { id: string; name: string; group: string; basis: string }[]) =>
     request<{ items: NutritionSuggestion[]; model: string }>('POST', '/api/ai/nutrition', { items }),

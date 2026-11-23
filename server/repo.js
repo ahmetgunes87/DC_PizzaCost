@@ -77,7 +77,7 @@ export async function loadAll() {
     })),
     subRecipes: subs.map((r) => ({
       id: r.Id, name: r.Name, yieldQty: num(r.YieldQty), yieldUnit: r.YieldUnit, costFactor: num(r.CostFactor), notes: r.Notes ?? '', lines: linesOf('sub', r.Id),
-      ...(r.ImageUrl ? { imageUrl: r.ImageUrl } : {}), ...(r.Card ? { card: parseJson(r.Card) } : {}),
+      ...(r.ImageUrl ? { imageUrl: r.ImageUrl } : {}), ...(r.Card ? { card: parseJson(r.Card) } : {}), ...(r.StockTracked ? { stockTracked: true } : {}),
     })),
     products: prods.map((r) => ({
       id: r.Id, name: r.Name, portions: num(r.Portions), notes: r.Notes ?? '', lines: linesOf('product', r.Id),
@@ -211,7 +211,7 @@ const writers = {
     await upsert(tx, 'SubRecipes', x.id, {
       Name: [sql.NVarChar(200), str(x.name, 200)], YieldQty: [DEC, num(x.yieldQty) ?? 1], YieldUnit: [sql.NVarChar(20), str(x.yieldUnit || 'g', 20)],
       CostFactor: [DEC, num(x.costFactor) ?? 1], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null],
-      ImageUrl: [sql.NVarChar(1000), str(x.imageUrl, 1000)], Card: [sql.NVarChar(sql.MAX), cleanCard(x.card)],
+      ImageUrl: [sql.NVarChar(1000), str(x.imageUrl, 1000)], Card: [sql.NVarChar(sql.MAX), cleanCard(x.card)], StockTracked: [sql.Bit, !!x.stockTracked],
     });
     await replaceLines(tx, 'sub', x.id, x.lines);
   },
@@ -378,6 +378,6 @@ export function replaceAll(data) {
     await writeSales(tx, data.sales ?? {});
     await writeIssues(tx, data.importIssues ?? []);
     // yedekte stok/satış girişleri varsa geri yükle (Excel başlangıç verisinde yoktur)
-    await importStock(tx, { salesOrders: data.salesOrders ?? [], stockMovements: data.stockMovements ?? [] });
+    await importStock(tx, { salesOrders: data.salesOrders ?? [], stockMovements: data.stockMovements ?? [], subStockMovements: data.subStockMovements ?? [] });
   });
 }

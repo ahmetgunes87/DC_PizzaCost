@@ -6,7 +6,7 @@ import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
 import { useSync } from '../lib/sync';
 import { useCan } from '../lib/auth';
-import { consumptionOfItems, fmtStock } from '../lib/stock';
+import { fmtStock, stockConsumptionOfItems, toSubList } from '../lib/stock';
 import { fmtDate, money, pct, today, trIncludes, uid } from '../lib/format';
 import {
   Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, PageHeader, ReadOnly, SearchInput, Stat, tableCls, useConfirm, useToast,
@@ -65,7 +65,8 @@ export default function SalesEntryPage() {
   };
 
   const valid = rows.filter((r) => r.qty > 0 && engine.product(r.productId));
-  const consumption = useMemo(() => consumptionOfItems(engine, valid), [engine, valid]);
+  const split = useMemo(() => stockConsumptionOfItems(engine, valid), [engine, valid]);
+  const consumption = split.ingredients;
   const consRows = [...consumption.entries()]
     .map(([id, qty]) => ({ ing: engine.ingredient(id)!, qty, cost: qty * engine.ingredientUnitCost(id), before: stock.get(id) ?? 0 }))
     .filter((x) => x.ing)
@@ -82,6 +83,7 @@ export default function SalesEntryPage() {
       <ul className="list-disc pl-5">
         <li>{valid.length} ürün, toplam {totalQty.toLocaleString('tr-TR')} adet · ciro {money(revenue, '₺', 0)}</li>
         <li>{consRows.length} hammadde stoktan düşülecek{negatives ? `; ${negatives} kalem eksiye düşecek` : ''}</li>
+        {split.subs.size > 0 && <li>{split.subs.size} ara reçete hazırlık stoğundan düşülecek</li>}
       </ul>
       <p className="text-xs text-slate-500">Kayıt hemen veritabanına yazılır. Gerekirse geçmiş girişlerden silerek stoku geri alabilirsiniz.</p>
     </div>, { title: 'Satışı kaydet', okLabel: 'Kaydet ve stoktan düş', tone: 'primary' });
@@ -95,6 +97,7 @@ export default function SalesEntryPage() {
           unitCost: Math.round(engine.productCost(r.productId) * 1e6) / 1e6, unitPrice: listing.get(r.productId)?.price ?? null,
         })),
         consumption: consRows.map((c) => ({ ingredientId: c.ing.id, qty: Math.round(c.qty * 1e6) / 1e6 })),
+        subConsumption: toSubList(split.subs),
       });
       toast(`Satış kaydedildi; ${consRows.length} hammadde stoktan düşüldü`);
       setRows([]); setNote('');

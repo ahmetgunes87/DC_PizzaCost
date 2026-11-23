@@ -16,7 +16,11 @@ function gross(l: RecipeLine) {
   return l.qty / ((l.yieldPct || 100) / 100);
 }
 
-function walkLines(engine: CostEngine, lines: RecipeLine[], factor: number, acc: Map<string, number>, depth: number) {
+/**
+ * subs verilirse "stokta takip edilen" ara reçeteler açılmaz: ihtiyaç ara reçete stoğundan (çıkış biriminde) düşülmek üzere subs'a yazılır.
+ * Hammaddeleri o ara reçetenin üretim kaydı düşer.
+ */
+function walkLines(engine: CostEngine, lines: RecipeLine[], factor: number, acc: Map<string, number>, depth: number, subs?: Map<string, number>) {
   if (depth > 25) return; // döngü koruması
   for (const l of lines) {
     if (l.type === 'fixed' || !l.refId) continue;
@@ -26,25 +30,47 @@ function walkLines(engine: CostEngine, lines: RecipeLine[], factor: number, acc:
       if (engine.ingredient(l.refId)) acc.set(l.refId, (acc.get(l.refId) ?? 0) + need);
     } else if (l.type === 'sub') {
       const s = engine.sub(l.refId);
-      if (s && s.yieldQty) walkLines(engine, s.lines, need / s.yieldQty, acc, depth + 1);
+      if (s && subs && s.stockTracked) subs.set(s.id, (subs.get(s.id) ?? 0) + need);
+      else if (s && s.yieldQty) walkLines(engine, s.lines, need / s.yieldQty, acc, depth + 1, subs);
     } else if (l.type === 'product') {
-      walkProduct(engine, l.refId, need, acc, depth + 1);
+      walkProduct(engine, l.refId, need, acc, depth + 1, subs);
     }
   }
 }
 
-function walkProduct(engine: CostEngine, productId: string, qty: number, acc: Map<string, number>, depth: number) {
+function walkProduct(engine: CostEngine, productId: string, qty: number, acc: Map<string, number>, depth: number, subs?: Map<string, number>) {
   const p = engine.product(productId);
   if (!p) return;
-  walkLines(engine, p.lines, qty / (p.portions || 1), acc, depth);
+  walkLines(engine, p.lines, qty / (p.portions || 1), acc, depth, subs);
 }
 
-/** Birden çok ürün satırının toplam tüketimi */
+/** Birden çok ürün satırının toplam tüketimi (hammaddeler tamamen açılır) */
 export function consumptionOfItems(engine: CostEngine, items: { productId: string; qty: number }[]) {
   const acc = new Map<string, number>();
   for (const it of items) if (it.qty > 0) walkProduct(engine, it.productId, it.qty, acc, 0);
   return acc;
 }
+
+/** Satışta stoktan düşülecekler: hammaddeler + stokta takip edilen ara reçeteler */
+export function stockConsumptionOfItems(engine: CostEngine, items: { productId: string; qty: number }[]) {
+  const ingredients = new Map<string, number>();
+  const subs = new Map<string, number>();
+  for (const it of items) if (it.qty > 0) walkProduct(engine, it.productId, it.qty, ingredients, 0, subs);
+  return { ingredients, subs };
+}
+
+/** Bir ara reçeteden `qty` (çıkış biriminde) üretmek için gereken hammaddeler ve takip edilen iç ara reçeteler */
+export function productionConsumption(engine: CostEngine, subId: string, qty: number) {
+  const ingredients = new Map<string, number>();
+  const subs = new Map<string, number>();
+  const s = engine.sub(subId);
+  if (s && s.yieldQty) walkLines(engine, s.lines, qty / s.yieldQty, ingredients, 1, subs);
+  return { ingredients, subs };
+}
+
+const r6 = (q: number) => Math.round(q * 1e6) / 1e6;
+export const toIngList = (m: Map<string, number>) => [...m.entries()].filter(([, q]) => q > 0).map(([ingredientId, q]) => ({ ingredientId, qty: r6(q) }));
+export const toSubList = (m: Map<string, number>) => [...m.entries()].filter(([, q]) => q > 0).map(([subRecipeId, q]) => ({ subRecipeId, qty: r6(q) }));
 
 /** Temel birimdeki miktarı okunur biçimde gösterir (g → kg, ml → lt) */
 export function fmtStock(v: number | null | undefined, unit: string) {

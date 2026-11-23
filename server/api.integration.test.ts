@@ -294,26 +294,77 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const p0 = data.products.find((p: any) => p.id === 'p2');
     const put = (v: any) => call('PUT', `/api/products/${v.id}`, v, { cookie: admin, headers: { 'X-Force': '1' } });
-    const card = { steps: [{ id: 's1', text: 'Hamuru açın', imageUrl: img.url }, { id: 's2', text: '' }], prepMinutes: '10', cookMinutes: 8, serviceNote: 'Sıcak servis', description: 'Domates, peynir' };
+    const card = { steps: [{ id: 's1', text: 'Hamuru açın', imageUrl: img.url }, { id: 's2', text: '' }], prepMinutes: '10', cookMinutes: 8, serviceNote: `Sıcak servis ${Date.now()}`, description: 'Domates, peynir' };
     expect((await put({ ...p0, imageUrl: img.url, card })).status).toBe(200);
     const v2 = { ...p0, imageUrl: img.url, card, lines: p0.lines.map((l: any, k: number) => (k === 0 ? { ...l, qty: l.qty + 5 } : l)) };
     expect((await put(v2)).status).toBe(200);
     const back = (await call('GET', '/api/data', undefined, { cookie: admin })).body.products.find((p: any) => p.id === 'p2');
     // boş adım atılır, süre sayıya çevrilir
-    expect(back.card).toEqual({ steps: [{ id: 's1', text: 'Hamuru açın', imageUrl: img.url }], prepMinutes: 10, cookMinutes: 8, serviceNote: 'Sıcak servis', description: 'Domates, peynir' });
+    expect(back.card).toEqual({ steps: [{ id: 's1', text: 'Hamuru açın', imageUrl: img.url }], prepMinutes: 10, cookMinutes: 8, serviceNote: card.serviceNote, description: 'Domates, peynir' });
     expect(back.imageUrl).toBe(img.url);
 
     const hist = (await call('GET', '/api/history/products/p2', undefined, { cookie: viewer })).body;
     expect(hist.length).toBeGreaterThanOrEqual(2);
     expect(hist[0].version).toBeGreaterThan(hist[1].version);
     expect(hist[0].changes.length).toBeGreaterThan(0);
-    const old = (await call('GET', `/api/history/products/p2/${hist[1].version}`, undefined, { cookie: viewer })).body;
+    const old = (await call('GET', `/api/history/products/p2/${hist[1].id}`, undefined, { cookie: viewer })).body;
     expect(old.value.lines[0].qty).toBe(p0.lines[0].qty);
     expect((await call('GET', '/api/history/menus/m1', undefined, { cookie: admin })).status).toBe(400);
     expect((await call('GET', '/api/history/products/p2', undefined, { cookie: cashier })).status).toBe(403);
     // geri al: eski hali yeniden kaydet
     expect((await put({ ...back, lines: old.value.lines })).status).toBe(200);
     expect((await call('GET', '/api/history/products/p2', undefined, { cookie: admin })).body.length).toBe(hist.length + 1);
+  });
+
+  it('hazırlık: tahmin, takip edilen ara reçete üretimi, satışta ara reçete stoğundan düşme, sayım, geri alma', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const sub = data.subRecipes[0];
+    const ing = data.ingredients[11].id;
+    // takip kapalıyken üretim reddedilir
+    const prod = (b: any) => call('POST', '/api/prep/production', b, { cookie: admin });
+    const item = { subRecipeId: sub.id, qty: 2000, consumption: [{ ingredientId: ing, qty: 500 }], subConsumption: [] };
+    expect((await prod({ date: '2026-11-18', items: [item] })).status).toBe(400);
+    expect((await call('PUT', `/api/subRecipes/${sub.id}`, { ...sub, stockTracked: true }, { cookie: admin, headers: { 'X-Force': '1' } })).status).toBe(200);
+    expect((await call('GET', '/api/data', undefined, { cookie: admin })).body.subRecipes[0].stockTracked).toBe(true);
+    expect((await call('POST', '/api/prep/production', { date: '2026-11-18', items: [item] }, { cookie: viewer })).status).toBe(403);
+    const ingBefore = (await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((r: any) => r.ingredientId === ing)?.qty ?? 0;
+    expect((await prod({ date: '2026-11-18', note: 'Sabah', items: [item] })).body).toMatchObject({ produced: 1, ingredientMoves: 1 });
+    const stockOf = async () => (await call('GET', '/api/prep/stock', undefined, { cookie: viewer })).body.find((r: any) => r.subRecipeId === sub.id)?.qty ?? 0;
+    expect(await stockOf()).toBe(2000);
+    expect((await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((r: any) => r.ingredientId === ing).qty).toBe(ingBefore - 500);
+
+    // satış ara reçete stoğundan düşer; satış silinince geri gelir
+    const o = (await call('POST', '/api/orders', { date: '2026-11-18', note: '', items: [{ productId: 'p1', productName: 'Margarita', qty: 3, unitCost: 1, unitPrice: 1 }], consumption: [], subConsumption: [{ subRecipeId: sub.id, qty: 300 }] }, { cookie: admin })).body;
+    expect(await stockOf()).toBe(1700);
+    const orders = (await call('GET', '/api/orders?from=2026-11-18&to=2026-11-18', undefined, { cookie: admin })).body;
+    expect(orders.find((x: any) => x.id === o.id).subConsumption).toEqual([{ subRecipeId: sub.id, qty: 300 }]);
+
+    // tahmin: 7 gün sonrası için 1 haftalık ortalama
+    const fc = (await call('GET', '/api/prep/forecast?date=2026-11-25&weeks=1', undefined, { cookie: viewer })).body;
+    expect(fc.days).toEqual(['2026-11-18']);
+    expect(fc.products.find((p: any) => p.productId === 'p1').avg).toBeGreaterThanOrEqual(3);
+    expect((await call('GET', '/api/prep/forecast?date=2026-11-25', undefined, { cookie: cashier })).status).toBe(403);
+
+    await call('DELETE', `/api/orders/${o.id}`, undefined, { cookie: admin });
+    expect(await stockOf()).toBe(2000);
+
+    // sayım ve fire
+    expect((await call('POST', '/api/prep/count', { date: '2026-11-19', counts: [{ subRecipeId: sub.id, counted: 1800 }] }, { cookie: admin })).body.added).toBe(1);
+    expect(await stockOf()).toBe(1800);
+    expect((await call('POST', '/api/prep/waste', { date: '2026-11-19', items: [{ subRecipeId: sub.id, qty: 100 }] }, { cookie: admin })).status).toBe(200);
+    expect(await stockOf()).toBe(1700);
+
+    // üretim silinince hammadde düşümü de geri alınır
+    const moves = (await call('GET', `/api/prep/moves?subRecipeId=${sub.id}`, undefined, { cookie: admin })).body;
+    const pm = moves.find((m: any) => m.type === 'production');
+    expect(pm).toMatchObject({ qty: 2000, note: 'Sabah', createdBy: 'Yönetici' });
+    expect((await call('DELETE', `/api/prep/moves/${pm.id}`, undefined, { cookie: admin })).body.deleted).toBe(2);
+    expect((await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((r: any) => r.ingredientId === ing)?.qty ?? 0).toBe(ingBefore);
+    expect(await stockOf()).toBe(-300);
+    // kullanım hızı üretimi de sayar (sipariş önerisi)
+    expect(Array.isArray((await call('GET', '/api/stock/usage', undefined, { cookie: admin })).body)).toBe(true);
+    for (const m of (await call('GET', `/api/prep/moves?subRecipeId=${sub.id}`, undefined, { cookie: admin })).body) await call('DELETE', `/api/prep/moves/${m.id}`, undefined, { cookie: admin });
+    await call('PUT', `/api/subRecipes/${sub.id}`, { ...sub, stockTracked: false }, { cookie: admin, headers: { 'X-Force': '1' } });
   });
 
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {

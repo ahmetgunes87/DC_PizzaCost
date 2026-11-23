@@ -148,15 +148,15 @@ Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve sat�
 
 ---
 
-## 9. Hazırlık (prep) planı — **Öncelik: Orta** · Efor: M
+## 9. Hazırlık (prep) planı — **Öncelik: Orta** · Efor: M · ✅ Tamamlandı
 
 Gereksinim: satış geçmişi (madde 2).
 
-- [ ] Gün ve hafta günü bazında beklenen satış tahmini (geçmiş haftaların ortalaması)
-- [ ] Beklenen satışa göre gereken ara reçete miktarı (domates sos, hamur vb.) ve mevcut hazırlık stoğu
-- [ ] Günlük hazırlık listesi (yazdırılabilir; mutfak tableti görünümü)
-- [ ] Ara reçete üretim kaydı (üretilen miktar stoğa girer, hammaddeler düşer; satışta ara reçete stoğundan düşülür)
-- [ ] Sipariş önerisine (madde 4) hazırlık planındaki ihtiyacın eklenmesi
+- [x] Gün ve hafta günü bazında beklenen satış tahmini (geçmiş haftaların ortalaması)
+- [x] Beklenen satışa göre gereken ara reçete miktarı (domates sos, hamur vb.) ve mevcut hazırlık stoğu
+- [x] Günlük hazırlık listesi (yazdırılabilir; mutfak tableti görünümü)
+- [x] Ara reçete üretim kaydı (üretilen miktar stoğa girer, hammaddeler düşer; satışta ara reçete stoğundan düşülür)
+- [x] Sipariş önerisine (madde 4) hazırlık planındaki ihtiyacın eklenmesi (ara reçete üretiminde düşen hammaddeler tüketim hızına sayılır)
 
 **Kabul:** Her sabah "bugün 3 kg domates sos, 45 top hamur hazırla" listesi oluşur.
 
@@ -242,6 +242,7 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Hazırlık planı: haftanın günü bazında satış tahmini, ara reçete ihtiyacı, hazırlık stoğu, üretim kaydı, mutfak görünümü (madde 9)
 - [x] Reçete kartı: ürün/ara reçete fotoğrafı, hazırlanış adımları, A4/A5 yazdırma (maliyetli/maliyetsiz), sürüm geçmişi ve geri alma (madde 8)
 - [x] Alerjen ve besin değerleri: hammaddede 14 alerjen + 100 g başına değer, toplu giriş ve yapay zeka önerisi, ürün/ara reçetede otomatik (madde 7)
 - [x] Stok: ürün bazlı fire (reçeteden hammaddeye açılır, tek kayıt olarak silinir); mal girişinde tedarikçi, fatura no ve fatura tarihi

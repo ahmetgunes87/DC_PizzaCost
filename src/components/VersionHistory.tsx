@@ -18,7 +18,7 @@ const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' 
 export function VersionHistory({ kind, id }: { kind: 'products' | 'subRecipes'; id: string }) {
   const toast = useToast();
   const [list, setList] = useState<HistoryEntry[] | null>(null);
-  const [view, setView] = useState<number | null>(null);
+  const [view, setView] = useState<{ id: number; version: number } | null>(null);
   const version = useStore((s) => (kind === 'products' ? s.products.find((p) => p.id === id) : s.subRecipes.find((x) => x.id === id)));
   useEffect(() => { api.history(kind, id).then(setList).catch((e) => { toast((e as Error).message, 'err'); setList([]); }); }, [kind, id, toast, version]);
   return (
@@ -26,30 +26,30 @@ export function VersionHistory({ kind, id }: { kind: 'products' | 'subRecipes'; 
       {list === null ? <p className="p-4 text-sm text-slate-500">Yükleniyor…</p> : list.length ? (
         <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-sm dark:divide-slate-800">
           {list.map((h, k) => (
-            <li key={h.version} className="flex items-start gap-2 px-4 py-2">
+            <li key={h.id} className="flex items-start gap-2 px-4 py-2">
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2"><b>Sürüm {h.version}</b>{k === 0 && <Badge tone="green">Güncel</Badge>}</p>
                 <p className="text-xs text-slate-500">{fmtAt(h.at)} · {h.by || '—'}</p>
                 {h.changes.length > 0 && <p className="mt-0.5 truncate text-xs text-slate-500" title={h.changes.map((c) => c.f).join(', ')}>{h.changes.map((c) => c.f).slice(0, 4).join(', ')}{h.changes.length > 4 ? '…' : ''}</p>}
                 {h.first && <p className="text-xs text-slate-400">İlk kayıtlı hal</p>}
               </div>
-              {k > 0 && <Button size="sm" keepEnabled onClick={() => setView(h.version)}>Görüntüle</Button>}
+              {k > 0 && <Button size="sm" keepEnabled onClick={() => setView({ id: h.id, version: h.version })}>Görüntüle</Button>}
             </li>
           ))}
         </ul>
       ) : <p className="p-4 text-sm text-slate-500">Reçete kaydedildikçe sürümler burada listelenir.</p>}
-      {view !== null && <VersionModal kind={kind} id={id} version={view} onClose={() => setView(null)} />}
+      {view !== null && <VersionModal kind={kind} id={id} rowId={view.id} version={view.version} onClose={() => setView(null)} />}
     </Card>
   );
 }
 
-function VersionModal({ kind, id, version, onClose }: { kind: 'products' | 'subRecipes'; id: string; version: number; onClose: () => void }) {
+function VersionModal({ kind, id, rowId, version, onClose }: { kind: 'products' | 'subRecipes'; id: string; rowId: number; version: number; onClose: () => void }) {
   const data = useStore();
   const toast = useToast();
   const canEdit = useCan('recipes');
   const { confirm, dialog } = useConfirm();
   const [v, setV] = useState<{ at: string; by: string; value: Product | SubRecipe } | null>(null);
-  useEffect(() => { api.historyVersion<Product | SubRecipe>(kind, id, version).then(setV).catch((e) => { toast((e as Error).message, 'err'); onClose(); }); }, [kind, id, version, toast, onClose]);
+  useEffect(() => { api.historyVersion<Product | SubRecipe>(kind, id, rowId).then(setV).catch((e) => { toast((e as Error).message, 'err'); onClose(); }); }, [kind, id, rowId, toast, onClose]);
   const current = kind === 'products' ? data.products.find((p) => p.id === id) : data.subRecipes.find((s) => s.id === id);
   if (!v || !current) return null;
   // eski sürümün bugünkü fiyatlarla maliyeti

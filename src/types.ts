@@ -64,6 +64,8 @@ export interface SubRecipe {
   notes: string;
   imageUrl?: string;
   card?: RecipeCard | null;
+  /** Hazırlık stoğunda takip edilir: üretim kaydıyla stoğa girer, satışta bu stoktan düşer */
+  stockTracked?: boolean;
 }
 
 /** Reçete kartı: mutfak için hazırlanış bilgisi ve menü açıklaması */
@@ -228,7 +230,7 @@ export interface AppData {
 }
 
 // ------------------------------------------------------------------- stok
-export type MoveType = 'sale' | 'purchase' | 'count' | 'waste' | 'adjust';
+export type MoveType = 'sale' | 'purchase' | 'count' | 'waste' | 'adjust' | 'prep';
 
 export interface StockRow {
   ingredientId: string;
@@ -319,4 +321,6 @@ export interface SalesOrder {
   sourceRef?: string;
   items: SalesOrderItem[];
   consumption: { ingredientId: string; qty: number }[];
+  /** Stokta takip edilen ara reçetelerden düşülen (çıkış biriminde) */
+  subConsumption?: { subRecipeId: string; qty: number }[];
 }

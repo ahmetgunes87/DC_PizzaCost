@@ -27,6 +27,7 @@ import UsersPage from './pages/UsersPage';
 import AuditPage from './pages/AuditPage';
 import AllergensPage from './pages/AllergensPage';
 import RecipeCardPage from './pages/RecipeCardPage';
+import PrepPage from './pages/PrepPage';
 
 const PERM_TEXT: Partial<Record<Perm, string>> = {
   menus: 'menü ve topping fiyatlarını', recipes: 'reçeteleri', ingredients: 'hammaddeleri', suppliers: 'tedarikçi kayıtlarını', stock: 'stok kayıtlarını',
@@ -68,6 +69,7 @@ export default function App() {
         <Route path="satis-girisi" element={<SalesEntryPage />} />
         <Route path="pos-aktarim" element={<PosImportPage />} />
         <Route path="stok" element={<Guard perm="stock"><StockPage /></Guard>} />
+        <Route path="hazirlik" element={<PrepPage />} />
         <Route path="kullanicilar" element={<UsersPage />} />
         <Route path="degisiklik-gecmisi" element={<AuditPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

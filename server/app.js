@@ -16,6 +16,7 @@ import {
 } from './auth.js';
 import { audit, entityLabel, getHistoryVersion, listAudit, listHistory, rebuildVersions, versionMap, versionedDelete, versionedPut } from './audit.js';
 import { getImage, saveImage, sendImage } from './images.js';
+import { deleteSubMove, forecast, listSubMoves, recordProduction, subCount, subStock, subWaste } from './prep.js';
 import { COLLECTION_PERM, ROLES, can } from './perms.js';
 import {
   STATUS_LABEL, createPurchaseOrder, deletePurchaseOrder, listPurchaseOrders, receivePurchaseOrder, updatePurchaseOrder, usage,
@@ -278,6 +279,23 @@ export function createApp() {
   app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings() })));
   app.get('/api/invoices', notCashier, wrap(async (req, res) => res.json(await listInvoices(req.query))));
   app.get('/api/invoices/find', notCashier, wrap(async (req, res) => res.json(await findInvoice(String(req.query.no ?? ''), String(req.query.supplier ?? '')))));
+  // ---- hazırlık planı ve ara reçete stoğu
+  app.get('/api/prep/forecast', notCashier, wrap(async (req, res) => res.json(await forecast(req.query))));
+  app.get('/api/prep/stock', notCashier, wrap(async (_req, res) => res.json(await subStock())));
+  app.get('/api/prep/moves', notCashier, wrap(async (req, res) => res.json(await listSubMoves(req.query))));
+  app.post('/api/prep/production', requirePerm('stock'), wrap(async (req, res) => {
+    const r = await recordProduction(req.body ?? {}, req.user?.displayName);
+    await audit(null, { user: req.user, action: 'create', entity: 'stock', entityName: `Ara reçete üretimi (${req.body?.date}) · ${r.produced} kalem` });
+    res.json(r);
+  }));
+  app.post('/api/prep/count', requirePerm('stock'), wrap(async (req, res) => res.json({ added: await subCount(req.body ?? {}, req.user?.displayName) })));
+  app.post('/api/prep/waste', requirePerm('stock'), wrap(async (req, res) => res.json({ added: await subWaste(req.body ?? {}, req.user?.displayName) })));
+  app.delete('/api/prep/moves/:id', requirePerm('stock'), wrap(async (req, res) => {
+    const r = await deleteSubMove(req.params.id);
+    await audit(null, { user: req.user, action: 'delete', entity: 'stock', entityId: req.params.id, entityName: `Ara reçete hareketi silindi (${r.deleted} kayıt)` });
+    res.json(r);
+  }));
+
   // ---- reçete fotoğrafları ve sürüm geçmişi
   app.post('/api/images', requirePerm('recipes'), wrap(async (req, res) => res.json(await saveImage(req.body ?? {}, req.user?.displayName))));
   app.get('/api/images/:id', wrap(async (req, res) => sendImage(res, await getImage(req.params.id))));

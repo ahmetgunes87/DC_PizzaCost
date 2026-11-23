@@ -141,12 +141,26 @@ const tables = [
   ['StockMovements', `
     Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
     MoveDate     DATE          NOT NULL,
-    MoveType     NVARCHAR(12)  NOT NULL,   -- sale | purchase | count | waste | adjust
+    MoveType     NVARCHAR(12)  NOT NULL,   -- sale | purchase | count | waste | adjust | prep (ara reçete üretiminde kullanılan)
     IngredientId NVARCHAR(64)  NOT NULL REFERENCES ${T('Ingredients')}(Id) ON DELETE CASCADE,
     Qty          DECIMAL(19,6) NOT NULL,
     UnitPrice    DECIMAL(19,6) NULL,       -- alışta paket fiyatı
     OrderId      NVARCHAR(64)  NULL REFERENCES ${T('SalesOrders')}(Id) ON DELETE CASCADE,
     Note         NVARCHAR(500) NULL,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
+  // Ara reçete (hazırlık) stoğu: yalnızca "stokta takip et" işaretli ara reçeteler. Qty ara reçetenin çıkış biriminde.
+  // production (+, üretim) · sale (−, satışta) · use (−, başka ara reçetenin üretiminde) · count (sayım farkı) · waste (−)
+  ['SubStockMovements', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    MoveDate     DATE          NOT NULL,
+    MoveType     NVARCHAR(12)  NOT NULL,
+    SubRecipeId  NVARCHAR(64)  NOT NULL REFERENCES ${T('SubRecipes')}(Id) ON DELETE CASCADE,
+    Qty          DECIMAL(19,6) NOT NULL,
+    OrderId      NVARCHAR(64)  NULL REFERENCES ${T('SalesOrders')}(Id) ON DELETE CASCADE,
+    BatchId      NVARCHAR(64)  NULL,
+    Note         NVARCHAR(500) NULL,
+    CreatedBy    NVARCHAR(200) NULL,
     CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
 
   // ---- kullanıcılar ve güvenlik
@@ -319,6 +333,7 @@ const columns = [
   ['Products', 'Card', 'NVARCHAR(MAX) NULL'],
   ['SubRecipes', 'Card', 'NVARCHAR(MAX) NULL'],
   ['SubRecipes', 'ImageUrl', 'NVARCHAR(1000) NULL'],
+  ['SubRecipes', 'StockTracked', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_SubRecipes_StockTracked DEFAULT 0`],
   ['Ingredients', 'Nutrition', 'NVARCHAR(400) NULL'],
   ['Products', 'HideInMenu', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_Products_HideInMenu DEFAULT 0`],
   // POS aktarımı: kaynak (manual | pos), dosya adı; kalemde menü fiyatı, indirim ve ikram adedi
@@ -346,6 +361,9 @@ const indexes = [
   ['IX_SalesOrders_Date', 'SalesOrders', '(OrderDate)'],
   ['IX_StockMovements_Invoice', 'StockMovements', '(InvoiceId)'],
   ['IX_StockMovements_Batch', 'StockMovements', '(BatchId)'],
+  ['IX_SubStock_Sub', 'SubStockMovements', '(SubRecipeId, MoveDate)'],
+  ['IX_SubStock_Batch', 'SubStockMovements', '(BatchId)'],
+  ['IX_SubStock_Order', 'SubStockMovements', '(OrderId)'],
   ['IX_EntityHistory_Entity', 'EntityHistory', '(Collection, EntityId, Version DESC)'],
   ['IX_Notifications_At', 'Notifications', '(Kind, At DESC)'],
   ['IX_Invoices_No', 'Invoices', '(InvoiceNo, SupplierName)'],

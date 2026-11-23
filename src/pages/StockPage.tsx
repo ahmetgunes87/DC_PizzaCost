@@ -13,8 +13,8 @@ import {
 import type { Ingredient, MoveType, StockMovement, StockRow } from '../types';
 import { IngredientPicker, type PickItem } from '../components/IngredientPicker';
 
-export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme' };
-const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber' };
+export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme', prep: 'Ara reçete üretimi' };
+const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber', prep: 'slate' };
 
 type K = 'name' | 'group' | 'qty' | 'value' | 'last';
 

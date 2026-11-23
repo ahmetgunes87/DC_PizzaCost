@@ -5,7 +5,7 @@ import { useEngine, useStore } from '../store';
 import { affectedProducts, usageIndex } from '../lib/calc';
 import { money, qty } from '../lib/format';
 import { LineEditor } from '../components/LineEditor';
-import { Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, Select, Textarea, useConfirm } from '../components/ui';
+import { Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, Select, Textarea, Toggle, useConfirm } from '../components/ui';
 import { perUnitLabel } from './SubRecipesPage';
 import type { Unit } from '../types';
 import { RecordHistory } from '../components/AuditList';
@@ -60,6 +60,10 @@ export default function SubRecipeDetail() {
           <Card title="Notlar"><Textarea value={s.notes} onChange={(e) => st.updateSubRecipe(s.id, { notes: e.target.value })} /></Card>
         </div>
         <div className="space-y-4">
+          <Card title="Hazırlık stoğu">
+            <Toggle checked={!!s.stockTracked} onChange={(v) => st.updateSubRecipe(s.id, { stockTracked: v })} label="Stokta takip et" />
+            <p className="mt-2 text-xs text-slate-500">Önceden hazırlanıp saklanıyorsa açın: üretim kaydıyla (Hazırlık Planı) stoğa girer ve hammaddeler o an düşer; satışta hammadde yerine bu stoktan düşülür.</p>
+          </Card>
           <Card title="Fotoğraf"><PhotoPicker url={s.imageUrl} onChange={(imageUrl) => st.updateSubRecipe(s.id, { imageUrl })} /></Card>
           <Card title="Verim ve birim maliyet">
             <div className="grid grid-cols-2 gap-3">
