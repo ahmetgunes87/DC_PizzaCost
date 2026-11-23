@@ -26,6 +26,7 @@ import StockPage from './pages/StockPage';
 import UsersPage from './pages/UsersPage';
 import AuditPage from './pages/AuditPage';
 import AllergensPage from './pages/AllergensPage';
+import RecipeCardPage from './pages/RecipeCardPage';
 
 const PERM_TEXT: Partial<Record<Perm, string>> = {
   menus: 'menü ve topping fiyatlarını', recipes: 'reçeteleri', ingredients: 'hammaddeleri', suppliers: 'tedarikçi kayıtlarını', stock: 'stok kayıtlarını',
@@ -71,6 +72,7 @@ export default function App() {
         <Route path="degisiklik-gecmisi" element={<AuditPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
+      <Route path="kart/:kind/:id" element={<RecipeCardPage />} />
     </Routes>
   );
 }

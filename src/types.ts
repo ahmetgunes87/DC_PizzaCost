@@ -62,6 +62,20 @@ export interface SubRecipe {
   costFactor: number;
   lines: RecipeLine[];
   notes: string;
+  imageUrl?: string;
+  card?: RecipeCard | null;
+}
+
+/** Reçete kartı: mutfak için hazırlanış bilgisi ve menü açıklaması */
+export interface RecipeCard {
+  steps: { id: string; text: string; imageUrl?: string }[];
+  prepMinutes: number | null;
+  cookMinutes: number | null;
+  serviceNote: string;
+  /** Menüde (QR) görünen kısa açıklama */
+  description: string;
+  nameEn?: string;
+  descriptionEn?: string;
 }
 
 export interface Product {
@@ -76,6 +90,7 @@ export interface Product {
   archived?: boolean;
   /** Menüde gösterilmez (menüdeki yeri ve fiyatı korunur) */
   hideInMenu?: boolean;
+  card?: RecipeCard | null;
 }
 
 export interface MenuItem {

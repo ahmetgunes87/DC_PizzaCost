@@ -14,7 +14,8 @@ import {
   authenticate, checkRateLimit, checkSetupCode, clearFailures, createSession, createUser, destroySession, finishSetup, listUsers,
   loadSession, recordFailure, requirePerm, revokeSessions, setPassword, setupRequired, updateUser, verifyUserPassword,
 } from './auth.js';
-import { audit, entityLabel, listAudit, rebuildVersions, versionMap, versionedDelete, versionedPut } from './audit.js';
+import { audit, entityLabel, getHistoryVersion, listAudit, listHistory, rebuildVersions, versionMap, versionedDelete, versionedPut } from './audit.js';
+import { getImage, saveImage, sendImage } from './images.js';
 import { COLLECTION_PERM, ROLES, can } from './perms.js';
 import {
   STATUS_LABEL, createPurchaseOrder, deletePurchaseOrder, listPurchaseOrders, receivePurchaseOrder, updatePurchaseOrder, usage,
@@ -277,6 +278,12 @@ export function createApp() {
   app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings() })));
   app.get('/api/invoices', notCashier, wrap(async (req, res) => res.json(await listInvoices(req.query))));
   app.get('/api/invoices/find', notCashier, wrap(async (req, res) => res.json(await findInvoice(String(req.query.no ?? ''), String(req.query.supplier ?? '')))));
+  // ---- reçete fotoğrafları ve sürüm geçmişi
+  app.post('/api/images', requirePerm('recipes'), wrap(async (req, res) => res.json(await saveImage(req.body ?? {}, req.user?.displayName))));
+  app.get('/api/images/:id', wrap(async (req, res) => sendImage(res, await getImage(req.params.id))));
+  app.get('/api/history/:collection/:id', notCashier, wrap(async (req, res) => res.json(await listHistory(req.params.collection, req.params.id))));
+  app.get('/api/history/:collection/:id/:version', notCashier, wrap(async (req, res) => res.json(await getHistoryVersion(req.params.collection, req.params.id, req.params.version))));
+
   app.get('/api/invoices/:id/file', notCashier, wrap(async (req, res) => {
     const f = await getInvoiceFile(req.params.id);
     // yalnızca PDF ve görseller tarayıcıda açılır; XML düz metin, diğerleri indirilir (yüklenen HTML/SVG çalışamaz)

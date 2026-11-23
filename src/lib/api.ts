@@ -7,6 +7,11 @@ export interface NutritionSuggestion {
   confidence: 'high' | 'medium' | 'low'; note: string;
 }
 
+export interface HistoryEntry {
+  version: number; at: string | null; by: string; name: string; lines: number; first: boolean;
+  changes: { f: string; from?: unknown; to?: unknown }[];
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly details?: Record<string, unknown>) {
     super(message);
@@ -78,6 +83,10 @@ export const api = {
   addMovements: (list: Omit<StockMovement, 'id' | 'orderId'>[]) => request<{ added: number }>('POST', '/api/stock/movements', list),
   stockCount: (body: { date: string; note?: string; counts: { ingredientId: string; counted: number }[] }) =>
     request<{ added: number }>('POST', '/api/stock/count', body),
+  uploadImage: (img: { mimeType: string; data: string; width: number; height: number }) => request<{ id: string; url: string }>('POST', '/api/images', img),
+  history: (collection: 'products' | 'subRecipes', id: string) => request<HistoryEntry[]>('GET', `/api/history/${collection}/${encodeURIComponent(id)}`),
+  historyVersion: <T,>(collection: 'products' | 'subRecipes', id: string, version: number) =>
+    request<{ version: number; at: string; by: string; value: T }>('GET', `/api/history/${collection}/${encodeURIComponent(id)}/${version}`),
   aiStatus: () => request<{ enabled: boolean }>('GET', '/api/ai/status'),
   suggestNutrition: (items: { id: string; name: string; group: string; basis: string }[]) =>
     request<{ items: NutritionSuggestion[]; model: string }>('POST', '/api/ai/nutrition', { items }),

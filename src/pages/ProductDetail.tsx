@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Copy, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Plus, Printer, Trash2 } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useEngine, useStore } from '../store';
 import { analyze, roundUp, usageIndex, productListings } from '../lib/calc';
@@ -15,6 +15,8 @@ import { RecordHistory } from '../components/AuditList';
 import { useCan } from '../lib/auth';
 import { productNutrition } from '../lib/nutrition';
 import { NutritionPanel } from '../components/Allergens';
+import { PhotoPicker, RecipeCardEditor } from '../components/RecipeCardEditor';
+import { VersionHistory } from '../components/VersionHistory';
 
 export default function ProductDetail() {
   const { id = '' } = useParams();
@@ -58,6 +60,7 @@ export default function ProductDetail() {
           </span>
         </div>
         <div className="ml-auto flex gap-2">
+          <Link to={`/kart/urun/${p.id}`}><Button keepEnabled icon={<Printer className="h-4 w-4" />}>Reçete kartı</Button></Link>
           <Button icon={<Copy className="h-4 w-4" />} onClick={() => nav(`/urunler/${st.duplicateProduct(p.id)}`)}>Kopyala</Button>
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={async () => {
             if (await confirm(<>"{p.name}" silinsin mi? {listings.length > 0 && `${listings.length} menü kaydı da silinecek.`}{usedIn.length > 0 && ` ${usedIn.length} reçetede kullanılıyor; o satırlar maliyetsiz kalır.`}</>)) {
@@ -87,6 +90,10 @@ export default function ProductDetail() {
             <LineEditor lines={p.lines} onChange={(lines) => st.setLines({ kind: 'product', id: p.id }, lines)} engine={engine} excludeId={p.id} total={total} />
           </Card>
 
+          <Card title="Hazırlanış ve servis" actions={<Link to={`/kart/urun/${p.id}`} className="text-xs text-brand-700 hover:underline">Yazdırılabilir kart</Link>}>
+            <RecipeCardEditor card={p.card} onChange={(card) => st.updateProduct(p.id, { card })} />
+          </Card>
+
           <Card title="Maliyet dağılımı">
             {breakdown.length ? (
               <div style={{ height: Math.max(160, breakdown.length * 30) }}>
@@ -109,6 +116,10 @@ export default function ProductDetail() {
         </div>
 
         <div className="space-y-4">
+          <Card title="Fotoğraf">
+            <PhotoPicker url={p.imageUrl} onChange={(imageUrl) => st.updateProduct(p.id, { imageUrl })} />
+          </Card>
+
           <Card title="Maliyet">
             <div className="space-y-2 text-sm">
               <Row label="Reçete toplamı" value={money(total)} />
@@ -161,6 +172,7 @@ export default function ProductDetail() {
             {s.priceIncludesVat && <p className="mt-2 text-xs text-slate-500">Fiyatlar KDV dahil (%{s.salesVatPct}) kabul ediliyor; food cost net fiyat üzerinden hesaplanır.</p>}
           </Card>
 
+          <VersionHistory kind="products" id={p.id} />
           <RecordHistory entity="products" entityId={p.id} />
 
           {usedIn.length > 0 && (

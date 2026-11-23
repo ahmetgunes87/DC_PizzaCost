@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Copy, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Printer, Trash2 } from 'lucide-react';
 import { useEngine, useStore } from '../store';
 import { affectedProducts, usageIndex } from '../lib/calc';
 import { money, qty } from '../lib/format';
@@ -11,6 +11,8 @@ import type { Unit } from '../types';
 import { RecordHistory } from '../components/AuditList';
 import { subNutrition } from '../lib/nutrition';
 import { NutritionPanel } from '../components/Allergens';
+import { PhotoPicker, RecipeCardEditor } from '../components/RecipeCardEditor';
+import { VersionHistory } from '../components/VersionHistory';
 
 export default function SubRecipeDetail() {
   const { id = '' } = useParams();
@@ -39,6 +41,7 @@ export default function SubRecipeDetail() {
         <Input value={s.name} onChange={(e) => st.updateSubRecipe(s.id, { name: e.target.value })} className="h-11 max-w-md text-xl font-bold" />
         <Badge tone="blue">Ara reçete</Badge>
         <div className="ml-auto flex gap-2">
+          <Link to={`/kart/ara/${s.id}`}><Button keepEnabled icon={<Printer className="h-4 w-4" />}>Reçete kartı</Button></Link>
           <Button icon={<Copy className="h-4 w-4" />} onClick={() => nav(`/ara-receteler/${st.duplicateSubRecipe(s.id)}`)}>Kopyala</Button>
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={async () => {
             if (await confirm(usage.length ? `Bu ara reçete ${usage.length} yerde kullanılıyor. Silinirse o satırlar maliyetsiz kalır. Devam edilsin mi?` : `"${s.name}" silinsin mi?`)) { st.deleteSubRecipe(s.id); nav('/ara-receteler'); }
@@ -51,9 +54,13 @@ export default function SubRecipeDetail() {
           <Card title="Reçete">
             <LineEditor lines={s.lines} onChange={(lines) => st.setLines({ kind: 'sub', id: s.id }, lines)} engine={engine} excludeId={s.id} total={total} allowProducts={false} />
           </Card>
+          <Card title="Hazırlanış">
+            <RecipeCardEditor menuText={false} card={s.card} onChange={(card) => st.updateSubRecipe(s.id, { card })} />
+          </Card>
           <Card title="Notlar"><Textarea value={s.notes} onChange={(e) => st.updateSubRecipe(s.id, { notes: e.target.value })} /></Card>
         </div>
         <div className="space-y-4">
+          <Card title="Fotoğraf"><PhotoPicker url={s.imageUrl} onChange={(imageUrl) => st.updateSubRecipe(s.id, { imageUrl })} /></Card>
           <Card title="Verim ve birim maliyet">
             <div className="grid grid-cols-2 gap-3">
               <Field label="Çıkan miktar"><NumInput value={s.yieldQty} onChange={(v) => st.updateSubRecipe(s.id, { yieldQty: v && v > 0 ? v : 1 })} /></Field>
@@ -90,6 +97,7 @@ export default function SubRecipeDetail() {
             ) : <p className="text-sm text-slate-500">Henüz kullanılmıyor.</p>}
             {indirect.length > usage.length && <p className="mt-3 text-xs text-slate-500">Dolaylı dahil toplam {indirect.length} ürünün maliyetini etkiler.</p>}
           </Card>
+          <VersionHistory kind="subRecipes" id={s.id} />
           <RecordHistory entity="subRecipes" entityId={s.id} />
         </div>
       </div>

@@ -278,6 +278,44 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     } finally { process.env.ANTHROPIC_API_KEY = saved; }
   });
 
+  it('reçete kartı, fotoğraf ve sürüm geçmişi; eski sürüm geri okunur', async () => {
+    // en küçük geçerli JPEG başlığı yeterli (imza kontrolü)
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]).toString('base64');
+    expect((await call('POST', '/api/images', { mimeType: 'image/jpeg', data: jpeg }, { cookie: viewer })).status).toBe(403);
+    expect((await call('POST', '/api/images', { mimeType: 'image/png', data: jpeg }, { cookie: admin })).status).toBe(400);
+    expect((await call('POST', '/api/images', { mimeType: 'image/svg+xml', data: jpeg }, { cookie: admin })).status).toBe(400);
+    const img = (await call('POST', '/api/images', { mimeType: 'image/jpeg', data: jpeg, width: 10, height: 10 }, { cookie: admin })).body;
+    expect(img.url).toMatch(/^\/api\/images\/[0-9a-f-]{36}$/);
+    const got = await new Promise<http.IncomingMessage>((res) => http.get(base + img.url, { headers: { Cookie: viewer } }, (r) => { r.resume(); res(r); }));
+    expect(got.statusCode).toBe(200);
+    expect(got.headers['content-type']).toBe('image/jpeg');
+    expect(got.headers['x-content-type-options']).toBe('nosniff');
+
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const p0 = data.products.find((p: any) => p.id === 'p2');
+    const put = (v: any) => call('PUT', `/api/products/${v.id}`, v, { cookie: admin, headers: { 'X-Force': '1' } });
+    const card = { steps: [{ id: 's1', text: 'Hamuru açın', imageUrl: img.url }, { id: 's2', text: '' }], prepMinutes: '10', cookMinutes: 8, serviceNote: 'Sıcak servis', description: 'Domates, peynir' };
+    expect((await put({ ...p0, imageUrl: img.url, card })).status).toBe(200);
+    const v2 = { ...p0, imageUrl: img.url, card, lines: p0.lines.map((l: any, k: number) => (k === 0 ? { ...l, qty: l.qty + 5 } : l)) };
+    expect((await put(v2)).status).toBe(200);
+    const back = (await call('GET', '/api/data', undefined, { cookie: admin })).body.products.find((p: any) => p.id === 'p2');
+    // boş adım atılır, süre sayıya çevrilir
+    expect(back.card).toEqual({ steps: [{ id: 's1', text: 'Hamuru açın', imageUrl: img.url }], prepMinutes: 10, cookMinutes: 8, serviceNote: 'Sıcak servis', description: 'Domates, peynir' });
+    expect(back.imageUrl).toBe(img.url);
+
+    const hist = (await call('GET', '/api/history/products/p2', undefined, { cookie: viewer })).body;
+    expect(hist.length).toBeGreaterThanOrEqual(2);
+    expect(hist[0].version).toBeGreaterThan(hist[1].version);
+    expect(hist[0].changes.length).toBeGreaterThan(0);
+    const old = (await call('GET', `/api/history/products/p2/${hist[1].version}`, undefined, { cookie: viewer })).body;
+    expect(old.value.lines[0].qty).toBe(p0.lines[0].qty);
+    expect((await call('GET', '/api/history/menus/m1', undefined, { cookie: admin })).status).toBe(400);
+    expect((await call('GET', '/api/history/products/p2', undefined, { cookie: cashier })).status).toBe(403);
+    // geri al: eski hali yeniden kaydet
+    expect((await put({ ...back, lines: old.value.lines })).status).toBe(200);
+    expect((await call('GET', '/api/history/products/p2', undefined, { cookie: admin })).body.length).toBe(hist.length + 1);
+  });
+
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const a = data.ingredients[7].id, b = data.ingredients[8].id;

@@ -77,10 +77,12 @@ export async function loadAll() {
     })),
     subRecipes: subs.map((r) => ({
       id: r.Id, name: r.Name, yieldQty: num(r.YieldQty), yieldUnit: r.YieldUnit, costFactor: num(r.CostFactor), notes: r.Notes ?? '', lines: linesOf('sub', r.Id),
+      ...(r.ImageUrl ? { imageUrl: r.ImageUrl } : {}), ...(r.Card ? { card: parseJson(r.Card) } : {}),
     })),
     products: prods.map((r) => ({
       id: r.Id, name: r.Name, portions: num(r.Portions), notes: r.Notes ?? '', lines: linesOf('product', r.Id),
       ...(r.ImageUrl ? { imageUrl: r.ImageUrl } : {}), ...(r.Archived ? { archived: true } : {}), ...(r.HideInMenu ? { hideInMenu: true } : {}),
+      ...(r.Card ? { card: parseJson(r.Card) } : {}),
     })),
     menus: menus.map((m) => ({
       id: m.Id, name: m.Name,
@@ -172,6 +174,22 @@ function cleanNutrition(n) {
   return Object.values(o).every((v) => v === null) ? null : JSON.stringify(o);
 }
 
+/** Reçete kartı: adımlar (metin + isteğe bağlı fotoğraf), hazırlık/pişirme süresi, servis notu, menü açıklaması */
+function cleanCard(c) {
+  if (!c || typeof c !== 'object') return null;
+  const mins = (v) => { const n = Number(v); return v === null || v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? null : Math.round(n); };
+  const out = {
+    steps: (Array.isArray(c.steps) ? c.steps : []).slice(0, 60).map((s, k) => ({
+      id: String(s?.id ?? `s${k}`).slice(0, 64), text: String(s?.text ?? '').slice(0, 2000), ...(s?.imageUrl ? { imageUrl: String(s.imageUrl).slice(0, 1000) } : {}),
+    })).filter((s) => s.text || s.imageUrl),
+    prepMinutes: mins(c.prepMinutes), cookMinutes: mins(c.cookMinutes),
+    serviceNote: String(c.serviceNote ?? '').slice(0, 2000), description: String(c.description ?? '').slice(0, 1000),
+    ...(c.descriptionEn ? { descriptionEn: String(c.descriptionEn).slice(0, 1000) } : {}), ...(c.nameEn ? { nameEn: String(c.nameEn).slice(0, 200) } : {}),
+  };
+  const empty = !out.steps.length && out.prepMinutes === null && out.cookMinutes === null && !out.serviceNote && !out.description && !out.descriptionEn && !out.nameEn;
+  return empty ? null : JSON.stringify(out);
+}
+
 const writers = {
   async ingredients(tx, x) {
     need(x, 'id', 'name');
@@ -193,6 +211,7 @@ const writers = {
     await upsert(tx, 'SubRecipes', x.id, {
       Name: [sql.NVarChar(200), str(x.name, 200)], YieldQty: [DEC, num(x.yieldQty) ?? 1], YieldUnit: [sql.NVarChar(20), str(x.yieldUnit || 'g', 20)],
       CostFactor: [DEC, num(x.costFactor) ?? 1], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null],
+      ImageUrl: [sql.NVarChar(1000), str(x.imageUrl, 1000)], Card: [sql.NVarChar(sql.MAX), cleanCard(x.card)],
     });
     await replaceLines(tx, 'sub', x.id, x.lines);
   },
@@ -201,6 +220,7 @@ const writers = {
     await upsert(tx, 'Products', x.id, {
       Name: [sql.NVarChar(200), str(x.name, 200)], Portions: [DEC, num(x.portions) ?? 1], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null],
       ImageUrl: [sql.NVarChar(1000), str(x.imageUrl, 1000)], Archived: [sql.Bit, !!x.archived], HideInMenu: [sql.Bit, !!x.hideInMenu],
+      Card: [sql.NVarChar(sql.MAX), cleanCard(x.card)],
     });
     await replaceLines(tx, 'product', x.id, x.lines);
   },
@@ -344,7 +364,7 @@ export function replaceAll(data) {
   need(data, 'ingredients', 'products', 'menus');
   return withTx(async (tx) => {
     // kullanıcılar, oturumlar, değişiklik kaydı ve sürümler veri değildir; geri yükleme/sıfırlamada korunur
-    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'PurchaseOrders', 'PurchaseOrderItems', 'Invoices', 'InvoiceMappings', 'Notifications', 'NotificationReads']);
+    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'PurchaseOrders', 'PurchaseOrderItems', 'Invoices', 'InvoiceMappings', 'Notifications', 'NotificationReads', 'Images', 'EntityHistory']);
     for (const t of [...TABLE_ORDER].reverse().filter((x) => !KEEP.has(x))) await req(tx).query(`DELETE FROM ${T(t)}`);
     await writeSettings(tx, data.settings ?? {}, data.meta ?? { source: '', importedAt: '' });
     for (const x of data.ingredients) await writers.ingredients(tx, x);

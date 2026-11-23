@@ -18,7 +18,7 @@ const FIELD_LABEL = {
   name: 'Ad', group: 'Grup', unit: 'Birim', packageSize: 'Paket miktarı', packagePrice: 'Paket fiyatı', vatPct: 'KDV %', wastePct: 'Fire %',
   supplier: 'Tedarikçi', notes: 'Not', minStock: 'Min. stok', portions: 'Porsiyon', archived: 'Pasif', hideInMenu: 'Menüde gizli',
   yieldQty: 'Çıkan miktar', yieldUnit: 'Birim', costFactor: 'Ek katsayı', price: 'Satış fiyatı', phone: 'Telefon', ingredientId: 'Bağlı hammadde',
-  date: 'Tarih', imageUrl: 'Görsel', allergens: 'Alerjenler', nutrition: 'Besin değeri',
+  date: 'Tarih', imageUrl: 'Görsel', allergens: 'Alerjenler', nutrition: 'Besin değeri', card: 'Reçete kartı',
   recommendedMultiplier: 'Tavsiye çarpanı', toppingMultiplier: 'Topping çarpanı', targetFoodCostPct: 'Hedef FC %', warningFoodCostPct: 'Uyarı eşiği %',
   currency: 'Para birimi', defaultVatPct: 'Alış KDV %', salesVatPct: 'Satış KDV %', priceIncludesVat: 'Fiyatlar KDV dahil', roundTo: 'Yuvarlama',
   businessName: 'İşletme adı',
@@ -86,6 +86,32 @@ export function diffEntity(collection, before, after, names = new Map()) {
   return out;
 }
 
+export const HISTORY = new Set(['products', 'subRecipes']);
+
+/** Sürüm listesi (en yeni önce); ilk kayıtlı sürümden önceki hal EntityVersions'taki ilk görüntü olarak eklenmez */
+export async function listHistory(collection, id) {
+  if (!HISTORY.has(collection)) throw httpError(400, 'Bu kayıt türünde sürüm geçmişi yok');
+  const pool = await getPool();
+  const r = await pool.request().input('c', sql.NVarChar(30), collection).input('i', ID, id)
+    .query(`SELECT TOP 200 Version, At, ModifiedBy, Snapshot FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i ORDER BY Version DESC`);
+  const rows = r.recordset.map((x) => ({ version: x.Version, at: x.At?.toISOString?.() ?? null, by: x.ModifiedBy ?? '', snap: JSON.parse(x.Snapshot) }));
+  // her sürümün bir öncekine göre özeti
+  return rows.map((x, k) => {
+    const prev = rows[k + 1]?.snap;
+    const changes = prev ? diffEntity(collection, prev, x.snap) : [];
+    return { version: x.version, at: x.at, by: x.by, name: x.snap?.name ?? '', lines: x.snap?.lines?.length ?? 0, changes: changes.slice(0, 20), first: !prev };
+  });
+}
+
+export async function getHistoryVersion(collection, id, version) {
+  if (!HISTORY.has(collection)) throw httpError(400, 'Bu kayıt türünde sürüm geçmişi yok');
+  const pool = await getPool();
+  const r = await pool.request().input('c', sql.NVarChar(30), collection).input('i', ID, id).input('v', sql.Int, Number(version) || 0)
+    .query(`SELECT Snapshot, At, ModifiedBy FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i AND Version=@v`);
+  if (!r.recordset.length) throw httpError(404, 'Sürüm bulunamadı');
+  return { version: Number(version), at: r.recordset[0].At?.toISOString?.() ?? null, by: r.recordset[0].ModifiedBy ?? '', value: JSON.parse(r.recordset[0].Snapshot) };
+}
+
 const nameOf = (collection, v) => (SINGLE.includes(collection) ? entityLabel(collection) : v?.name ?? null);
 
 // ------------------------------------------------------------------- kayıt
@@ -144,6 +170,19 @@ export function versionedPut({ user, collection, id, value, sort = 0, expected, 
     await r.query(`
       UPDATE ${T('EntityVersions')} SET Version=@v, ModifiedAt=SYSUTCDATETIME(), ModifiedBy=@by, Snapshot=@s WHERE Collection=@c AND EntityId=@i;
       IF @@ROWCOUNT = 0 INSERT INTO ${T('EntityVersions')} (Collection, EntityId, Version, ModifiedBy, Snapshot) VALUES (@c, @i, @v, @by, @s);`);
+    // ürün ve ara reçetelerde her değişen sürüm saklanır (eski reçeteye bakma / geri alma)
+    if (HISTORY.has(collection) && (!row || changes.length)) {
+      // geçmiş tutulmaya başlamadan önceki hal de ilk sürüm olarak saklanır
+      if (before) {
+        await new sql.Request(tx).input('c', sql.NVarChar(30), collection).input('i', ID, eid).input('v', sql.Int, current)
+          .input('by', sql.NVarChar(200), row.ModifiedBy ?? null).input('at', sql.DateTime2(0), row.ModifiedAt ?? null).input('s', sql.NVarChar(sql.MAX), row.Snapshot)
+          .query(`IF NOT EXISTS (SELECT 1 FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i)
+                  INSERT INTO ${T('EntityHistory')} (Collection, EntityId, Version, At, ModifiedBy, Snapshot) VALUES (@c, @i, @v, ISNULL(@at, SYSUTCDATETIME()), @by, @s)`);
+      }
+      await new sql.Request(tx).input('c', sql.NVarChar(30), collection).input('i', ID, eid).input('v', sql.Int, version)
+        .input('by', sql.NVarChar(200), user?.displayName ?? null).input('s', sql.NVarChar(sql.MAX), JSON.stringify(value))
+        .query(`INSERT INTO ${T('EntityHistory')} (Collection, EntityId, Version, ModifiedBy, Snapshot) VALUES (@c, @i, @v, @by, @s)`);
+    }
     if (!row || changes.length || force) {
       await audit(tx, { user, action: row ? 'update' : 'create', entity: collection, entityId: single ? null : id, entityName: nameOf(collection, value),
         changes: row ? (changes.length ? changes : [{ f: 'Değişiklik yok (üzerine yazıldı)' }]) : null });

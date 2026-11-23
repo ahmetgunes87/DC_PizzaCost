@@ -288,6 +288,26 @@ const tables = [
     Area         NVARCHAR(200) NULL,
     Item         NVARCHAR(300) NULL,
     Message      NVARCHAR(MAX) NULL`],
+
+  // Ürün / ara reçete / adım fotoğrafları (fatura arşivi gibi veritabanında)
+  ['Images', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    MimeType     NVARCHAR(50)  NOT NULL,
+    Data         VARBINARY(MAX) NOT NULL,
+    Width        INT           NULL,
+    Height       INT           NULL,
+    CreatedBy    NVARCHAR(200) NULL,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
+  // Reçete sürüm geçmişi (ürün ve ara reçetenin her kaydedilen hali)
+  ['EntityHistory', `
+    RowId        INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    Collection   NVARCHAR(30)  NOT NULL,
+    EntityId     NVARCHAR(64)  NOT NULL,
+    Version      INT           NOT NULL,
+    At           DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    ModifiedBy   NVARCHAR(200) NULL,
+    Snapshot     NVARCHAR(MAX) NOT NULL`],
 ];
 
 /** Sonradan eklenen sütunlar (mevcut tablolara ALTER ile eklenir) */
@@ -295,6 +315,10 @@ const columns = [
   ['Ingredients', 'MinStock', 'DECIMAL(19,6) NULL'],
   // alerjen kodları (JSON dizi; NULL = girilmemiş) ve 100 g/ml başına besin değeri (JSON)
   ['Ingredients', 'Allergens', 'NVARCHAR(400) NULL'],
+  // reçete kartı: hazırlanış adımları, süreler, servis notu (JSON); ara reçete fotoğrafı
+  ['Products', 'Card', 'NVARCHAR(MAX) NULL'],
+  ['SubRecipes', 'Card', 'NVARCHAR(MAX) NULL'],
+  ['SubRecipes', 'ImageUrl', 'NVARCHAR(1000) NULL'],
   ['Ingredients', 'Nutrition', 'NVARCHAR(400) NULL'],
   ['Products', 'HideInMenu', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_Products_HideInMenu DEFAULT 0`],
   // POS aktarımı: kaynak (manual | pos), dosya adı; kalemde menü fiyatı, indirim ve ikram adedi
@@ -322,6 +346,7 @@ const indexes = [
   ['IX_SalesOrders_Date', 'SalesOrders', '(OrderDate)'],
   ['IX_StockMovements_Invoice', 'StockMovements', '(InvoiceId)'],
   ['IX_StockMovements_Batch', 'StockMovements', '(BatchId)'],
+  ['IX_EntityHistory_Entity', 'EntityHistory', '(Collection, EntityId, Version DESC)'],
   ['IX_Notifications_At', 'Notifications', '(Kind, At DESC)'],
   ['IX_Invoices_No', 'Invoices', '(InvoiceNo, SupplierName)'],
   ['IX_PurchaseOrderItems_Order', 'PurchaseOrderItems', '(OrderId, SortOrder)'],

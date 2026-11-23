@@ -137,12 +137,12 @@ Para kaybının nerede olduğunu göstermek. Gereksinim: düzenli sayım ve sat�
 
 ---
 
-## 8. Reçete kartı ve fotoğraf — **Öncelik: Orta** · Efor: S → M
+## 8. Reçete kartı ve fotoğraf — **Öncelik: Orta** · Efor: S → M · ✅ Tamamlandı
 
-- [ ] Ürün ve ara reçeteye fotoğraf yükleme (veritabanında, fatura arşivi gibi)
-- [ ] Hazırlanış adımları (sıralı, isteğe bağlı adım fotoğrafı), pişirme süresi, servis notu
-- [ ] Yazdırılabilir A4/A5 mutfak reçete kartı (maliyetsiz sürüm de)
-- [ ] Reçete sürüm geçmişi: eski reçeteye bakma ve geri alma (değişiklik kaydı ve kayıt anlık görüntüleri mevcut, madde 1)
+- [x] Ürün ve ara reçeteye fotoğraf yükleme (veritabanında, fatura arşivi gibi)
+- [x] Hazırlanış adımları (sıralı, isteğe bağlı adım fotoğrafı), pişirme süresi, servis notu
+- [x] Yazdırılabilir A4/A5 mutfak reçete kartı (maliyetsiz sürüm de)
+- [x] Reçete sürüm geçmişi: eski reçeteye bakma ve geri alma (değişiklik kaydı ve kayıt anlık görüntüleri mevcut, madde 1)
 
 **Kabul:** Her ürün için mutfağa asılabilecek reçete kartı tek tıkla yazdırılır.
 
@@ -242,5 +242,6 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Reçete kartı: ürün/ara reçete fotoğrafı, hazırlanış adımları, A4/A5 yazdırma (maliyetli/maliyetsiz), sürüm geçmişi ve geri alma (madde 8)
 - [x] Alerjen ve besin değerleri: hammaddede 14 alerjen + 100 g başına değer, toplu giriş ve yapay zeka önerisi, ürün/ara reçetede otomatik (madde 7)
 - [x] Stok: ürün bazlı fire (reçeteden hammaddeye açılır, tek kayıt olarak silinir); mal girişinde tedarikçi, fatura no ve fatura tarihi
