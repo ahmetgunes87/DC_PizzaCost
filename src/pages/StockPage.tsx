@@ -4,14 +4,14 @@ import { AlertTriangle, ClipboardCheck, History, PackagePlus, Paperclip, Plus, S
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
-import { fmtStock, inputUnits } from '../lib/stock';
+import { consumptionOf, fmtStock, inputUnits } from '../lib/stock';
 import { fmtDate, money, today, trIncludes, uid } from '../lib/format';
 import {
   Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, NumInput, PageHeader, SearchInput, Select, Stat, Tabs, Th, Toggle,
   compare, tableCls, useConfirm, useSort, useToast,
 } from '../components/ui';
 import type { Ingredient, MoveType, StockMovement, StockRow } from '../types';
-import { IngredientPicker } from '../components/IngredientPicker';
+import { IngredientPicker, type PickItem } from '../components/IngredientPicker';
 
 export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme' };
 const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber' };
@@ -156,52 +156,113 @@ function MinStockInput({ ing }: { ing: Ingredient }) {
 
 // ---------------------------------------------------------- mal girişi / fire
 interface MoveRow { key: string; ingredientId: string; qty: number | null; unitIdx: number; price: number | null }
+interface ProductRow { key: string; productId: string; qty: number | null }
+
+/** Ürün seçici için liste: reçetesi olan aktif ürünler, menü kategorisine göre gruplu */
+function useProductPickItems(): PickItem[] {
+  const products = useStore((s) => s.products);
+  const menus = useStore((s) => s.menus);
+  return useMemo(() => {
+    const cat = new Map<string, string>();
+    menus.forEach((m) => m.categories.forEach((c) => c.items.forEach((it) => { if (!cat.has(it.productId)) cat.set(it.productId, c.name); })));
+    return products.filter((p) => !p.archived && p.lines.length).map((p) => ({ id: p.id, name: p.name, group: cat.get(p.id) ?? 'Menüde değil' }));
+  }, [products, menus]);
+}
 
 function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind: 'purchase' | 'waste'; initialIngredient?: string; stock: Map<string, StockRow> | null; onClose: () => void; onSaved: () => void }) {
   const ingredients = useStore((s) => s.ingredients);
+  const suppliers = useStore((s) => s.suppliers);
+  const engine = useEngine();
   const toast = useToast();
+  const productItems = useProductPickItems();
   const stockQty = useMemo(() => new Map([...(stock ?? new Map<string, StockRow>()).values()].map((r) => [r.ingredientId, r.qty])), [stock]);
   const newRow = (id = ''): MoveRow => ({ key: uid('m'), ingredientId: id, qty: null, unitIdx: 0, price: ingredients.find((i) => i.id === id)?.packagePrice ?? null });
+  const newProductRow = (): ProductRow => ({ key: uid('p'), productId: '', qty: null });
   const [rows, setRows] = useState<MoveRow[]>([newRow(initialIngredient)]);
+  const [productRows, setProductRows] = useState<ProductRow[]>([newProductRow()]);
+  const [mode, setMode] = useState<'ingredient' | 'product'>('ingredient');
   const [date, setDate] = useState(today());
   const [note, setNote] = useState('');
+  const [supplierId, setSupplierId] = useState('');
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState('');
   const [updatePrice, setUpdatePrice] = useState(true);
   const [saving, setSaving] = useState(false);
   const upd = (key: string, p: Partial<MoveRow>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  const updP = (key: string, p: Partial<ProductRow>) => setProductRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const purchase = kind === 'purchase';
+  const byProduct = !purchase && mode === 'product';
+  const supplier = suppliers.find((x) => x.id === supplierId);
+  const sortedSuppliers = useMemo(() => [...suppliers].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [suppliers]);
+  // fatura no girilip tarih boş bırakılırsa giriş tarihi fatura tarihi sayılır
+  const effInvoiceDate = invoiceDate || (invoiceNo.trim() ? date : '');
+  const invoiceDateBad = !!invoiceDate && invoiceDate > date;
 
   const { confirm, dialog } = useConfirm();
   const ready = rows.filter((r) => r.ingredientId && r.qty && r.qty > 0);
+  const readyProducts = productRows.filter((r) => r.productId && r.qty && r.qty > 0);
+  // ürün bazlı firede her ürünün reçeteden açılan hammadde tüketimi
+  const productUse = useMemo(() => readyProducts.map((r) => ({ row: r, use: consumptionOf(engine, r.productId, r.qty!) })), [readyProducts, engine]);
+  const productTotal = useMemo(() => {
+    const acc = new Map<string, number>();
+    productUse.forEach(({ use }) => use.forEach((q, id) => acc.set(id, (acc.get(id) ?? 0) + q)));
+    return [...acc.entries()].map(([id, q]) => ({ ing: engine.ingredient(id)!, q })).filter((x) => x.ing).sort((a, b) => a.ing.name.localeCompare(b.ing.name, 'tr'));
+  }, [productUse, engine]);
+  const productCost = readyProducts.reduce((a, r) => a + engine.productCost(r.productId) * r.qty!, 0);
+  const count = byProduct ? readyProducts.length : ready.length;
+  const canSave = byProduct ? productTotal.length > 0 : ready.length > 0;
+
   const save = async () => {
-    const lines = ready.map((r) => {
-      const ing = ingredients.find((i) => i.id === r.ingredientId)!;
-      const u = inputUnits(ing)[r.unitIdx];
-      return `${ing.name}: ${purchase ? '+' : '−'}${r.qty!.toLocaleString('tr-TR')} ${u?.label.split(' ')[0] ?? ing.unit}${purchase && r.price !== ing.packagePrice && updatePrice ? ` (yeni paket fiyatı ${money(r.price)})` : ''}`;
-    });
+    const lines = byProduct
+      ? productUse.map(({ row, use }) => `${engine.product(row.productId)?.name}: ${row.qty!.toLocaleString('tr-TR')} porsiyon (${use.size} hammadde, maliyet ${money(engine.productCost(row.productId) * row.qty!)})`)
+      : ready.map((r) => {
+        const ing = ingredients.find((i) => i.id === r.ingredientId)!;
+        const u = inputUnits(ing)[r.unitIdx];
+        return `${ing.name}: ${purchase ? '+' : '−'}${r.qty!.toLocaleString('tr-TR')} ${u?.label.split(' ')[0] ?? ing.unit}${purchase && r.price !== ing.packagePrice && updatePrice ? ` (yeni paket fiyatı ${money(r.price)})` : ''}`;
+      });
     const ok = await confirm(<div className="space-y-2">
-      <p><b>{fmtDate(date)}</b> tarihli {purchase ? 'mal girişi' : 'fire kaydı'} kaydedilsin mi?</p>
+      <p><b>{fmtDate(date)}</b> tarihli {purchase ? 'mal girişi' : byProduct ? 'ürün firesi' : 'fire kaydı'} kaydedilsin mi?</p>
+      {purchase && (supplier || invoiceNo.trim()) && <p className="text-sm">{supplier && <>Tedarikçi: <b>{supplier.name}</b></>}{supplier && invoiceNo.trim() && ' · '}{invoiceNo.trim() && <>Fatura: <b>{invoiceNo.trim()}</b> ({fmtDate(effInvoiceDate)})</>}</p>}
       <ul className="list-disc pl-5">{lines.map((l, k) => <li key={k}>{l}</li>)}</ul>
-      <p className="text-xs text-slate-500">Stok hareketleri hemen veritabanına yazılır.{purchase && updatePrice ? ' Fiyat değişiklikleri ayrıca alttaki Kaydet ile onaylanır.' : ''}</p>
+      <p className="text-xs text-slate-500">Stok hareketleri hemen veritabanına yazılır.{byProduct ? ' Hammaddeler reçetedeki miktarlarla stoktan düşer.' : ''}{purchase && updatePrice ? ' Fiyat değişiklikleri ayrıca alttaki Kaydet ile onaylanır.' : ''}</p>
     </div>, { title: purchase ? 'Mal girişini kaydet' : 'Fire kaydını kaydet', okLabel: 'Kaydet', tone: 'primary' });
     if (!ok) return;
     setSaving(true);
     try {
-      const list = ready.map((r) => {
-        const ing = ingredients.find((i) => i.id === r.ingredientId)!;
-        const f = inputUnits(ing)[r.unitIdx]?.factor ?? 1;
-        const q = r.qty! * f;
-        return { date, type: kind as MoveType, ingredientId: ing.id, qty: purchase ? q : -q, unitPrice: purchase ? r.price : null, note };
-      });
+      type NewMove = Parameters<typeof api.addMovements>[0][number];
+      let list: NewMove[];
+      if (byProduct) {
+        list = productUse.flatMap(({ row, use }) => {
+          const batchId = uid('fire');
+          const name = engine.product(row.productId)?.name ?? '';
+          return [...use.entries()].filter(([, q]) => q > 0).map(([ingredientId, q]): NewMove => ({
+            date, type: 'waste', ingredientId, qty: -Math.round(q * 1e6) / 1e6, unitPrice: null,
+            note: note.trim() || `Ürün firesi: ${name}`, productId: row.productId, productQty: row.qty, batchId,
+          }));
+        });
+      } else {
+        list = ready.map((r): NewMove => {
+          const ing = ingredients.find((i) => i.id === r.ingredientId)!;
+          const f = inputUnits(ing)[r.unitIdx]?.factor ?? 1;
+          const q = r.qty! * f;
+          return {
+            date, type: kind as MoveType, ingredientId: ing.id, qty: purchase ? q : -q, unitPrice: purchase ? r.price : null, note,
+            ...(purchase ? { supplierId: supplierId || null, invoiceNo: invoiceNo.trim() || null, invoiceDate: effInvoiceDate || null } : {}),
+          };
+        });
+      }
       await api.addMovements(list);
+      const priceNote = note || [supplier?.name, invoiceNo.trim() && `Fatura ${invoiceNo.trim()}`].filter(Boolean).join(' · ') || 'Mal girişi';
       if (purchase && updatePrice) {
         const st = useStore.getState();
         ready.forEach((r) => {
           const ing = ingredients.find((i) => i.id === r.ingredientId)!;
-          if (r.price && r.price !== ing.packagePrice) st.setIngredientPrice(ing.id, r.price, note || 'Mal girişi', date);
+          if (r.price && r.price !== ing.packagePrice) st.setIngredientPrice(ing.id, r.price, priceNote, date);
         });
       }
       const priceChanged = purchase && updatePrice && ready.some((r) => r.price !== ingredients.find((i) => i.id === r.ingredientId)!.packagePrice);
-      toast(priceChanged ? `${list.length} kalem stoğa işlendi. Fiyat güncellemeleri Kaydet ile onaylanmayı bekliyor.` : `${list.length} kalem kaydedildi`);
+      toast(priceChanged ? `${list.length} kalem stoğa işlendi. Fiyat güncellemeleri Kaydet ile onaylanmayı bekliyor.`
+        : byProduct ? `${readyProducts.length} ürünün firesi kaydedildi (${list.length} hammadde)` : `${list.length} kalem kaydedildi`);
       onSaved();
       onClose();
     } catch (e) {
@@ -212,41 +273,109 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
   return (
     <Modal open onClose={onClose} title={purchase ? 'Mal girişi' : 'Fire / zayi kaydı'} size="xl" footer={<>
       <Button onClick={onClose}>Vazgeç</Button>
-      <Button variant="primary" disabled={!ready.length || saving} onClick={save}>{saving ? 'Kaydediliyor…' : `${ready.length} kalemi kaydet`}</Button>
+      <Button variant="primary" disabled={!canSave || saving || invoiceDateBad} onClick={save}>{saving ? 'Kaydediliyor…' : byProduct ? `${count} ürünün firesini kaydet` : `${count} kalemi kaydet`}</Button>
     </>}>
-      <div className="mb-3 grid gap-3 sm:grid-cols-[160px_1fr]">
-        <Field label="Tarih"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
-        <Field label="Not"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={purchase ? 'ör. Metro fatura no 12345' : 'ör. Bozulan ürün, düşen tabak'} /></Field>
-      </div>
-      <table className={tableCls}>
-        <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-          <th className="px-3 py-2">Hammadde</th><th className="w-32 px-3 py-2 text-right">Miktar</th><th className="w-44 px-3 py-2">Birim</th>
-          {purchase && <th className="w-36 px-3 py-2 text-right">Paket fiyatı</th>}<th className="w-10"></th>
-        </tr></thead>
-        <tbody>
-          {rows.map((r) => {
-            const ing = ingredients.find((i) => i.id === r.ingredientId);
-            const units = ing ? inputUnits(ing) : [];
-            return (
-              <tr key={r.key}>
-                <td>
-                  <IngredientPicker value={r.ingredientId} ingredients={ingredients} stock={stockQty} autoFocus={!r.ingredientId}
-                    onChange={(id) => upd(r.key, { ingredientId: id, unitIdx: 0, price: ingredients.find((i) => i.id === id)?.packagePrice ?? null })} />
-                  {ing && <p className="mt-0.5 px-1 text-xs text-slate-500">Mevcut: {fmtStock(stockQty.get(ing.id) ?? 0, ing.unit)} · Paket: {fmtStock(ing.packageSize, ing.unit)}</p>}
-                </td>
-                <td><NumInput compact allowEmpty value={r.qty} digits={3} onChange={(v) => upd(r.key, { qty: v })} /></td>
-                <td><Select className="h-8" value={r.unitIdx} disabled={!ing} onChange={(e) => upd(r.key, { unitIdx: Number(e.target.value) })}>{units.map((u, k) => <option key={k} value={k}>{u.label}</option>)}</Select></td>
-                {purchase && <td><NumInput compact allowEmpty value={r.price} suffix="₺" onChange={(v) => upd(r.key, { price: v })} /></td>}
-                <td><IconButton title="Kaldır" onClick={() => setRows(rows.length > 1 ? rows.filter((x) => x.key !== r.key) : [newRow()])}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setRows([...rows, newRow()])}>Satır ekle</Button>
-        {purchase && <Toggle checked={updatePrice} onChange={setUpdatePrice} label="Farklı paket fiyatlarını hammadde fiyatına işle (fiyat geçmişine eklenir)" />}
-      </div>
+      {purchase ? (
+        <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[150px_1fr_170px_150px]">
+          <Field label="Giriş tarihi"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="Tedarikçi">
+            <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              <option value="">— Seçilmedi —</option>
+              {sortedSuppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Fatura no"><Input value={invoiceNo} maxLength={100} onChange={(e) => setInvoiceNo(e.target.value)} placeholder="ör. ABC2026000123" /></Field>
+          <Field label="Fatura tarihi" hint={invoiceDateBad ? <span className="text-rose-600">Giriş tarihinden sonra olamaz</span> : invoiceNo.trim() && !invoiceDate ? 'Boşsa giriş tarihi kullanılır' : undefined}>
+            <Input type="date" value={invoiceDate} max={date} onChange={(e) => setInvoiceDate(e.target.value)} />
+          </Field>
+          <Field label="Not" className="sm:col-span-2 lg:col-span-4"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ör. Eksik gelen kalem, iade" /></Field>
+        </div>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <Tabs value={mode} onChange={setMode} items={[{ value: 'ingredient', label: 'Hammadde bazlı' }, { value: 'product', label: 'Ürün bazlı (reçeteden)' }]} />
+            <span className="text-xs text-slate-500">{byProduct ? 'Hazırlanıp atılan ürünü seçin; reçetedeki hammaddeler stoktan düşer.' : 'Bozulan, dökülen hammaddeyi doğrudan seçin.'}</span>
+          </div>
+          <div className="mb-3 grid gap-3 sm:grid-cols-[160px_1fr]">
+            <Field label="Tarih"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+            <Field label="Not"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={byProduct ? 'ör. Yanlış sipariş, iade edilen tabak' : 'ör. Bozulan ürün, düşen tabak'} /></Field>
+          </div>
+        </>
+      )}
+      {byProduct ? (
+        <>
+          <table className={tableCls}>
+            <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <th className="px-3 py-2">Ürün</th><th className="w-32 px-3 py-2 text-right">Porsiyon</th><th className="w-36 px-3 py-2 text-right">Maliyet</th><th className="w-10"></th>
+            </tr></thead>
+            <tbody>
+              {productRows.map((r) => {
+                const p = r.productId ? engine.product(r.productId) : undefined;
+                return (
+                  <tr key={r.key}>
+                    <td>
+                      <IngredientPicker value={r.productId} ingredients={productItems} noun="ürün" placeholder="Ürün ara…" autoFocus={!r.productId}
+                        onChange={(id) => updP(r.key, { productId: id })} />
+                      {p && <p className="mt-0.5 px-1 text-xs text-slate-500">Porsiyon maliyeti: {money(engine.productCost(p.id))}</p>}
+                    </td>
+                    <td><NumInput compact allowEmpty value={r.qty} digits={2} onChange={(v) => updP(r.key, { qty: v })} /></td>
+                    <td className="text-right tabular-nums text-slate-600 dark:text-slate-300">{p && r.qty ? money(engine.productCost(p.id) * r.qty) : '—'}</td>
+                    <td><IconButton title="Kaldır" onClick={() => setProductRows(productRows.length > 1 ? productRows.filter((x) => x.key !== r.key) : [newProductRow()])}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setProductRows([...productRows, newProductRow()])}>Satır ekle</Button>
+            {productCost > 0 && <span className="text-sm">Toplam fire maliyeti: <b className="tabular-nums">{money(productCost)}</b></span>}
+          </div>
+          {readyProducts.length > 0 && (
+            <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
+              <p className="mb-2 font-medium">Stoktan düşülecek hammaddeler</p>
+              {productTotal.length ? (
+                <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+                  {productTotal.map(({ ing, q }) => (
+                    <li key={ing.id} className="flex justify-between gap-3"><span className="truncate">{ing.name}</span><span className="shrink-0 tabular-nums text-rose-600">−{fmtStock(q, ing.unit)}</span></li>
+                  ))}
+                </ul>
+              ) : <p className="text-xs text-slate-500">Seçilen ürünlerin reçetesinde hammadde yok.</p>}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <table className={tableCls}>
+            <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <th className="px-3 py-2">Hammadde</th><th className="w-32 px-3 py-2 text-right">Miktar</th><th className="w-44 px-3 py-2">Birim</th>
+              {purchase && <th className="w-36 px-3 py-2 text-right">Paket fiyatı</th>}<th className="w-10"></th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => {
+                const ing = ingredients.find((i) => i.id === r.ingredientId);
+                const units = ing ? inputUnits(ing) : [];
+                return (
+                  <tr key={r.key}>
+                    <td>
+                      <IngredientPicker value={r.ingredientId} ingredients={ingredients} stock={stockQty} autoFocus={!r.ingredientId}
+                        onChange={(id) => upd(r.key, { ingredientId: id, unitIdx: 0, price: ingredients.find((i) => i.id === id)?.packagePrice ?? null })} />
+                      {ing && <p className="mt-0.5 px-1 text-xs text-slate-500">Mevcut: {fmtStock(stockQty.get(ing.id) ?? 0, ing.unit)} · Paket: {fmtStock(ing.packageSize, ing.unit)}</p>}
+                    </td>
+                    <td><NumInput compact allowEmpty value={r.qty} digits={3} onChange={(v) => upd(r.key, { qty: v })} /></td>
+                    <td><Select className="h-8" value={r.unitIdx} disabled={!ing} onChange={(e) => upd(r.key, { unitIdx: Number(e.target.value) })}>{units.map((u, k) => <option key={k} value={k}>{u.label}</option>)}</Select></td>
+                    {purchase && <td><NumInput compact allowEmpty value={r.price} suffix="₺" onChange={(v) => upd(r.key, { price: v })} /></td>}
+                    <td><IconButton title="Kaldır" onClick={() => setRows(rows.length > 1 ? rows.filter((x) => x.key !== r.key) : [newRow()])}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setRows([...rows, newRow()])}>Satır ekle</Button>
+            {purchase && <Toggle checked={updatePrice} onChange={setUpdatePrice} label="Farklı paket fiyatlarını hammadde fiyatına işle (fiyat geçmişine eklenir)" />}
+          </div>
+        </>
+      )}
       {dialog}
     </Modal>
   );
@@ -325,12 +454,26 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
 }
 
 // ------------------------------------------------------------- hareketler
+/** Hareketin açıklaması: ürün firesi, tedarikçi ve fatura bilgisi, not */
+function moveDetail(m: StockMovement, engine: ReturnType<typeof useEngine>, supplierName: (id: string) => string | undefined) {
+  const parts: string[] = [];
+  if (m.productId) parts.push(`${engine.product(m.productId)?.name ?? 'silinmiş ürün'} × ${(m.productQty ?? 0).toLocaleString('tr-TR')}`);
+  if (m.supplierId) parts.push(supplierName(m.supplierId) ?? 'silinmiş tedarikçi');
+  if (m.invoiceNo && !m.invoiceId) parts.push(`Fatura ${m.invoiceNo}${m.invoiceDate && m.invoiceDate !== m.date ? ` (${fmtDate(m.invoiceDate)})` : ''}`);
+  const generic = m.productId && m.note.startsWith('Ürün firesi:');
+  if (m.note && !generic && !parts.some((p) => m.note.includes(p))) parts.push(m.note);
+  if (m.unitPrice) parts.push(`${money(m.unitPrice)}/paket`);
+  return parts.join(' · ');
+}
+
 function MovementList({ moves, onDelete }: { moves: StockMovement[]; onDelete: (m: StockMovement) => void }) {
   const engine = useEngine();
+  const suppliers = useStore((s) => s.suppliers);
+  const supplierName = useCallback((id: string) => suppliers.find((x) => x.id === id)?.name, [suppliers]);
   return (
     <table className={tableCls}>
       <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-        <th className="px-3 py-2">Tarih</th><th className="px-3 py-2">Tür</th><th className="px-3 py-2">Hammadde</th><th className="px-3 py-2 text-right">Miktar</th><th className="px-3 py-2">Not</th><th className="w-10"></th>
+        <th className="px-3 py-2">Tarih</th><th className="px-3 py-2">Tür</th><th className="px-3 py-2">Hammadde</th><th className="px-3 py-2 text-right">Miktar</th><th className="px-3 py-2">Açıklama</th><th className="w-10"></th>
       </tr></thead>
       <tbody>
         {moves.map((m) => {
@@ -341,9 +484,9 @@ function MovementList({ moves, onDelete }: { moves: StockMovement[]; onDelete: (
               <td><Badge tone={MOVE_TONE[m.type]}>{MOVE_LABEL[m.type]}</Badge></td>
               <td className="font-medium">{ing?.name ?? '—'}</td>
               <td className={clsx('text-right font-medium tabular-nums', m.qty < 0 ? 'text-rose-600' : 'text-emerald-600')}>{m.qty > 0 ? '+' : ''}{fmtStock(m.qty, ing?.unit ?? '')}</td>
-              <td className="max-w-[260px] truncate text-xs text-slate-500">
+              <td className="max-w-[340px] truncate text-xs text-slate-500" title={moveDetail(m, engine, supplierName)}>
                 {m.invoiceId && <a href={`/api/invoices/${encodeURIComponent(m.invoiceId)}/file`} target="_blank" rel="noreferrer noopener" title="Faturayı aç" className="mr-1 inline-flex align-middle text-brand-700"><Paperclip className="h-3.5 w-3.5" /></a>}
-                {m.note}{m.unitPrice ? ` · ${money(m.unitPrice)}/paket` : ''}
+                {moveDetail(m, engine, supplierName)}
               </td>
               <td>{m.type !== 'sale' && <IconButton title="Hareketi sil" className="hover:text-rose-600" onClick={() => onDelete(m)}><Trash2 className="h-3.5 w-3.5" /></IconButton>}</td>
             </tr>
@@ -358,8 +501,15 @@ function useDeleteMove(reload: () => void, onChanged: () => void) {
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const del = async (m: StockMovement) => {
-    if (!(await confirm(`Bu ${MOVE_LABEL[m.type].toLocaleLowerCase('tr')} hareketi silinsin mi? Stok buna göre düzeltilir.`))) return;
-    try { await api.deleteMovement(m.id); toast('Hareket silindi'); reload(); onChanged(); } catch (e) { toast((e as Error).message, 'err'); }
+    const product = m.batchId && m.productId ? useStore.getState().products.find((p) => p.id === m.productId)?.name ?? 'ürün' : null;
+    const msg = product
+      ? `Bu kayıt "${product} × ${(m.productQty ?? 0).toLocaleString('tr-TR')}" ürün firesine ait. Firenin tüm hammadde hareketleri birlikte silinsin mi? Stok buna göre düzeltilir.`
+      : `Bu ${MOVE_LABEL[m.type].toLocaleLowerCase('tr')} hareketi silinsin mi? Stok buna göre düzeltilir.`;
+    if (!(await confirm(msg))) return;
+    try {
+      const r = await api.deleteMovement(m.id);
+      toast(r.deleted && r.deleted > 1 ? `${r.deleted} hareket silindi` : 'Hareket silindi'); reload(); onChanged();
+    } catch (e) { toast((e as Error).message, 'err'); }
   };
   return { del, dialog };
 }

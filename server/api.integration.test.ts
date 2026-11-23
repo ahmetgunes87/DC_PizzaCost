@@ -254,6 +254,32 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('DELETE', `/api/orders/${o.body.id}`, undefined, { cookie: admin });
   });
 
+  it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const a = data.ingredients[7].id, b = data.ingredients[8].id;
+    const sup = data.suppliers[0];
+    const mv = (list: any[]) => call('POST', '/api/stock/movements', list, { cookie: admin });
+    const base = { date: '2026-11-20', type: 'purchase', ingredientId: a, qty: 1000, unitPrice: 40, note: '' };
+    expect((await mv([{ ...base, supplierId: 'yok' }])).status).toBe(400);
+    expect((await mv([{ ...base, invoiceNo: 'X1', invoiceDate: '2026-11-21' }])).status).toBe(400);
+    expect((await mv([{ ...base, supplierId: sup.id, invoiceNo: 'ABC2026000123', invoiceDate: '2026-11-19' }])).status).toBe(200);
+    const p = (await call('GET', `/api/stock/movements?ingredientId=${a}&type=purchase&from=2026-11-20&to=2026-11-20`, undefined, { cookie: admin })).body[0];
+    expect(p).toMatchObject({ supplierId: sup.id, invoiceNo: 'ABC2026000123', invoiceDate: '2026-11-19', productId: null });
+
+    // ürün bazlı fire: aynı batch, birini silince hepsi silinir; firede tedarikçi alanı yok sayılır
+    const w = { date: '2026-11-20', type: 'waste', unitPrice: null, note: 'Ürün firesi: Margarita', productId: 'p1', productQty: 2, batchId: 'fire-test-1', supplierId: sup.id };
+    expect((await mv([{ ...w, ingredientId: a, qty: -150 }, { ...w, ingredientId: b, qty: -80 }])).status).toBe(200);
+    const ws = (await call('GET', '/api/stock/movements?type=waste&from=2026-11-20&to=2026-11-20', undefined, { cookie: admin })).body.filter((m: any) => m.batchId === 'fire-test-1');
+    expect(ws).toHaveLength(2);
+    expect(ws[0]).toMatchObject({ productId: 'p1', productQty: 2, supplierId: null });
+    const backup = (await call('GET', '/api/backup', undefined, { cookie: admin })).body;
+    expect(backup.stockMovements.find((m: any) => m.batchId === 'fire-test-1')).toMatchObject({ productId: 'p1', productQty: 2 });
+    expect(backup.stockMovements.find((m: any) => m.invoiceNo === 'ABC2026000123')).toMatchObject({ supplierId: sup.id, invoiceDate: '2026-11-19' });
+    expect((await call('DELETE', `/api/stock/movements/${ws[0].id}`, undefined, { cookie: admin })).body).toMatchObject({ deleted: 2 });
+    expect((await call('GET', '/api/stock/movements?type=waste&from=2026-11-20&to=2026-11-20', undefined, { cookie: admin })).body.some((m: any) => m.batchId === 'fire-test-1')).toBe(false);
+    expect((await call('DELETE', `/api/stock/movements/${p.id}`, undefined, { cookie: admin })).body).toMatchObject({ deleted: 1 });
+  });
+
   it('satın alma siparişi: taslak → verildi → teslim alındı; stoğa girer; tüketim hızı', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const ing = data.ingredients[9];
@@ -281,7 +307,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const after = (await call('GET', '/api/stock', undefined, { cookie: admin })).body.find((x: any) => x.ingredientId === ing.id).qty;
     expect(after - before).toBe(2500);
     const mv = (await call('GET', `/api/stock/movements?ingredientId=${ing.id}&type=purchase`, undefined, { cookie: admin })).body[0];
-    expect(mv).toMatchObject({ qty: 2500, unitPrice: 55, note: `Sipariş #${o.number} · ${sup.name}` });
+    expect(mv).toMatchObject({ qty: 2500, unitPrice: 55, note: `Sipariş #${o.number} · ${sup.name}`, supplierId: sup.id });
 
     expect((await call('PUT', `/api/purchase-orders/${o.id}`, { note: 'x' }, { cookie: admin })).status).toBe(400);
     expect((await call('DELETE', `/api/purchase-orders/${o.id}`, undefined, { cookie: admin })).status).toBe(400);
@@ -323,7 +349,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const r = (await call('POST', '/api/invoices', body, { cookie: admin })).body;
     expect(r.movements).toBe(1);
     const mv = (await call('GET', `/api/stock/movements?ingredientId=${ing.id}&type=purchase`, undefined, { cookie: admin })).body[0];
-    expect(mv).toMatchObject({ qty: 5000, unitPrice: 180, invoiceId: r.id, note: 'Fatura TST2026000001 · Test Tedarik' });
+    expect(mv).toMatchObject({ qty: 5000, unitPrice: 180, invoiceId: r.id, note: 'Fatura TST2026000001 · Test Tedarik', invoiceNo: 'TST2026000001', invoiceDate: body.date });
 
     const cfg = (await call('GET', '/api/invoices/config', undefined, { cookie: admin })).body;
     expect(cfg.mappings.find((m: any) => m.key === 'mozzarella')).toMatchObject({ ingredientId: ing.id, factor: 1000, ignored: false });

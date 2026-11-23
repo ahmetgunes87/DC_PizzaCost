@@ -73,7 +73,7 @@ export const api = {
   addMovements: (list: Omit<StockMovement, 'id' | 'orderId'>[]) => request<{ added: number }>('POST', '/api/stock/movements', list),
   stockCount: (body: { date: string; note?: string; counts: { ingredientId: string; counted: number }[] }) =>
     request<{ added: number }>('POST', '/api/stock/count', body),
-  deleteMovement: (id: string) => request<{ ok: boolean }>('DELETE', `/api/stock/movements/${encodeURIComponent(id)}`),
+  deleteMovement: (id: string) => request<{ ok: boolean; deleted?: number }>('DELETE', `/api/stock/movements/${encodeURIComponent(id)}`),
 
   orders: (q: { from?: string; to?: string; limit?: number } = {}) => request<SalesOrder[]>('GET', `/api/orders?${qs(q)}`),
   createOrder: (o: Omit<SalesOrder, 'id' | 'createdAt'> & { id?: string }) => request<{ id: string; movements: number }>('POST', '/api/orders', o),

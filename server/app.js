@@ -204,9 +204,9 @@ export function createApp() {
     res.json({ added });
   }));
   app.delete('/api/stock/movements/:id', requirePerm('stock'), wrap(async (req, res) => {
-    await deleteMovement(req.params.id);
-    await audit(null, { user: req.user, action: 'delete', entity: 'stock', entityId: req.params.id, entityName: 'Stok hareketi silindi' });
-    res.json({ ok: true });
+    const { deleted } = await deleteMovement(req.params.id);
+    await audit(null, { user: req.user, action: 'delete', entity: 'stock', entityId: req.params.id, entityName: deleted > 1 ? `Stok hareketi silindi (${deleted} kalem)` : 'Stok hareketi silindi' });
+    res.json({ ok: true, deleted });
   }));
 
   // ---- satış girişleri

@@ -244,6 +244,14 @@ export interface StockMovement {
   note: string;
   /** Faturadan oluşan girişlerde fatura kaydı */
   invoiceId?: string | null;
+  /** Mal girişinde tedarikçi ve fatura bilgisi */
+  supplierId?: string | null;
+  invoiceNo?: string | null;
+  invoiceDate?: string | null;
+  /** Ürün bazlı firede: hangi üründen kaç adet; aynı kaydın hareketleri aynı batchId'yi taşır */
+  productId?: string | null;
+  productQty?: number | null;
+  batchId?: string | null;
 }
 
 export interface InvoiceRecord {

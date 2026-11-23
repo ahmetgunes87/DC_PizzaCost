@@ -30,7 +30,7 @@ const ITEM_COLS = [
 const MOVE_COLS = [
   { name: 'Id', type: ID }, { name: 'MoveDate', type: sql.Date }, { name: 'MoveType', type: sql.NVarChar(12) },
   { name: 'IngredientId', type: ID }, { name: 'Qty', type: DEC }, { name: 'UnitPrice', type: DEC },
-  { name: 'OrderId', type: ID }, { name: 'Note', type: sql.NVarChar(500) },
+  { name: 'OrderId', type: ID }, { name: 'Note', type: sql.NVarChar(500) }, { name: 'SupplierId', type: ID },
 ];
 
 function mapOrder(o, items) {
@@ -145,7 +145,7 @@ export function receivePurchaseOrder(id, { date, lines } = {}) {
       await new sql.Request(tx).input('id', ID, id).input('k', sql.Int, k).input('q', DEC, qty).input('p', sql.Decimal(19, 4), price)
         .query(`UPDATE ${T('PurchaseOrderItems')} SET ReceivedQty=@q, PackagePrice=@p WHERE OrderId=@id AND SortOrder=@k`);
       // birim fiyat alanı, Stok sayfasındaki mal girişiyle aynı şekilde paket fiyatıdır (KDV hariç)
-      if (qty > 0) moves.push([randomUUID(), d, 'purchase', it.ingredientId, qty, price, null, `Sipariş #${cur.number}${cur.supplierName ? ` · ${cur.supplierName}` : ''}`.slice(0, 500)]);
+      if (qty > 0) moves.push([randomUUID(), d, 'purchase', it.ingredientId, qty, price, null, `Sipariş #${cur.number}${cur.supplierName ? ` · ${cur.supplierName}` : ''}`.slice(0, 500), cur.supplierId ?? null]);
     }
     await insertMany(tx, 'StockMovements', MOVE_COLS, moves);
     await new sql.Request(tx).input('id', ID, id).input('d', sql.Date, d)

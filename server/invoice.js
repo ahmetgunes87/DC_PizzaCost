@@ -146,6 +146,7 @@ const MOVE_COLS = [
   { name: 'Id', type: ID }, { name: 'MoveDate', type: sql.Date }, { name: 'MoveType', type: sql.NVarChar(12) },
   { name: 'IngredientId', type: ID }, { name: 'Qty', type: DEC }, { name: 'UnitPrice', type: DEC },
   { name: 'OrderId', type: ID }, { name: 'Note', type: sql.NVarChar(500) }, { name: 'InvoiceId', type: ID },
+  { name: 'SupplierId', type: ID }, { name: 'InvoiceNo', type: sql.NVarChar(100) }, { name: 'InvoiceDate', type: sql.Date },
 ];
 
 /** Aynı tedarikçiden aynı numaralı fatura daha önce işlendi mi */
@@ -190,7 +191,7 @@ export function saveInvoice(b, userName) {
     const note = `Fatura ${b.invoiceNo ?? ''}${b.supplierName ? ` · ${b.supplierName}` : ''}`.trim().slice(0, 500);
     const rows = lines.map((l) => {
       if (!ings.has(l.ingredientId)) throw httpError(400, `Hammadde bulunamadı: ${l.name}`);
-      return [randomUUID(), d, 'purchase', l.ingredientId, Number(l.baseQty), num(l.packagePrice), null, note, id];
+      return [randomUUID(), d, 'purchase', l.ingredientId, Number(l.baseQty), num(l.packagePrice), null, note, id, str(b.supplierId, 64), str(b.invoiceNo, 100), d];
     });
     await insertMany(tx, 'StockMovements', MOVE_COLS, rows);
     await saveMappingsTx(tx, b.mappings);

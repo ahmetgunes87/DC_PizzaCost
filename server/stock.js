@@ -20,6 +20,23 @@ const MOVE_COLS = [
   { name: 'IngredientId', type: ID }, { name: 'Qty', type: DEC }, { name: 'UnitPrice', type: DEC },
   { name: 'OrderId', type: ID }, { name: 'Note', type: sql.NVarChar(500) },
 ];
+/** Elle eklenen hareketler: tedarikçi/fatura (mal girişi) ve ürün (ürün bazlı fire) bilgisiyle */
+const FULL_COLS = [
+  ...MOVE_COLS.filter((c) => c.name !== 'OrderId'),
+  { name: 'SupplierId', type: ID }, { name: 'InvoiceNo', type: sql.NVarChar(100) }, { name: 'InvoiceDate', type: sql.Date },
+  { name: 'ProductId', type: ID }, { name: 'ProductQty', type: sql.Decimal(19, 4) }, { name: 'BatchId', type: ID },
+];
+const optDate = (s) => (s ? toDate(s) : null);
+/** FULL_COLS sırasıyla bir satır */
+const fullRow = (id, m, q) => {
+  const purchase = m.type === 'purchase';
+  const product = m.type === 'waste' && m.productId;
+  return [
+    id, toDate(m.date), m.type, m.ingredientId, q, num(m.unitPrice), str(m.note, 500),
+    purchase ? str(m.supplierId, 64) : null, purchase ? str(m.invoiceNo, 100) : null, purchase ? optDate(m.invoiceDate) : null,
+    product ? str(m.productId, 64) : null, product && Number(m.productQty) > 0 ? Number(m.productQty) : null, str(m.batchId, 64),
+  ];
+};
 const ITEM_COLS = [
   { name: 'OrderId', type: ID }, { name: 'SortOrder', type: sql.Int }, { name: 'ProductId', type: ID },
   { name: 'ProductName', type: sql.NVarChar(200) }, { name: 'Qty', type: sql.Decimal(19, 4) },
@@ -69,24 +86,32 @@ export async function listMovements({ ingredientId, from, to, type, limit = 500 
   return r.recordset.map((m) => ({
     id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, ingredientId: m.IngredientId, qty: num(m.Qty),
     unitPrice: num(m.UnitPrice), orderId: m.OrderId ?? null, note: m.Note ?? m.OrderNote ?? '', invoiceId: m.InvoiceId ?? null,
+    supplierId: m.SupplierId ?? null, invoiceNo: m.InvoiceNo ?? null, invoiceDate: m.InvoiceDate ? isoDate(m.InvoiceDate) : null,
+    productId: m.ProductId ?? null, productQty: num(m.ProductQty), batchId: m.BatchId ?? null,
   }));
 }
 
-/** Mal girişi / fire / düzeltme. Giriş pozitif, fire negatif olmalı. */
+/**
+ * Mal girişi / fire / düzeltme. Giriş pozitif, fire negatif olmalı.
+ * Mal girişinde supplierId, invoiceNo, invoiceDate; ürün bazlı firede productId, productQty ve batchId (aynı kaydın hareketleri) gelebilir.
+ */
 export function addMovements(list) {
   if (!Array.isArray(list) || !list.length) throw httpError(400, 'Hareket listesi boş');
   return withTx(async (tx) => {
     const ings = await existingIngredients(tx);
+    const sups = new Set((await new sql.Request(tx).query(`SELECT Id FROM ${T('Suppliers')}`)).recordset.map((r) => r.Id));
     const rows = list.map((m) => {
+      if (m.type === 'purchase' && m.supplierId && !sups.has(m.supplierId)) throw httpError(400, 'Tedarikçi bulunamadı');
+      if (m.invoiceDate && m.invoiceDate > m.date) throw httpError(400, 'Fatura tarihi giriş tarihinden sonra olamaz');
       if (!['purchase', 'waste', 'adjust'].includes(m.type)) throw httpError(400, `Bu türde hareket elle eklenemez: ${m.type}`);
       if (!ings.has(m.ingredientId)) throw httpError(400, `Hammadde bulunamadı: ${m.ingredientId}`);
       const q = Number(m.qty);
       if (!Number.isFinite(q) || q === 0) throw httpError(400, 'Miktar sıfır olamaz');
       if (m.type === 'purchase' && q < 0) throw httpError(400, 'Giriş miktarı pozitif olmalı');
       if (m.type === 'waste' && q > 0) throw httpError(400, 'Fire miktarı negatif olmalı');
-      return [randomUUID(), toDate(m.date), m.type, m.ingredientId, q, num(m.unitPrice), null, str(m.note, 500)];
+      return fullRow(randomUUID(), m, q);
     });
-    await insertMany(tx, 'StockMovements', MOVE_COLS, rows);
+    await insertMany(tx, 'StockMovements', FULL_COLS, rows);
     return rows.length;
   });
 }
@@ -113,12 +138,16 @@ export function stockCount({ date, note, counts }) {
   });
 }
 
+/** Hareketi siler. Ürün bazlı firede aynı kayda ait tüm hammadde hareketleri birlikte silinir. */
 export async function deleteMovement(id) {
   const pool = await getPool();
-  const r = await pool.request().input('id', ID, id).query(`SELECT MoveType, OrderId FROM ${T('StockMovements')} WHERE Id=@id`);
+  const r = await pool.request().input('id', ID, id).query(`SELECT MoveType, OrderId, BatchId FROM ${T('StockMovements')} WHERE Id=@id`);
   if (!r.recordset.length) throw httpError(404, 'Hareket bulunamadı');
   if (r.recordset[0].OrderId) throw httpError(400, 'Satış hareketleri satış girişi silinerek geri alınır');
-  await pool.request().input('id', ID, id).query(`DELETE FROM ${T('StockMovements')} WHERE Id=@id`);
+  const batch = r.recordset[0].BatchId;
+  const d = await pool.request().input('id', ID, id).input('b', ID, batch)
+    .query(`DELETE FROM ${T('StockMovements')} WHERE Id=@id OR (@b IS NOT NULL AND BatchId=@b AND OrderId IS NULL); SELECT @@ROWCOUNT AS n`);
+  return { deleted: d.recordset[0].n };
 }
 
 // ------------------------------------------------------------- varyans
@@ -340,6 +369,8 @@ export async function exportStock() {
     salesOrders: orders,
     stockMovements: moves.map((m) => ({
       id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, ingredientId: m.IngredientId, qty: num(m.Qty), unitPrice: num(m.UnitPrice), note: m.Note ?? '',
+      supplierId: m.SupplierId ?? null, invoiceNo: m.InvoiceNo ?? null, invoiceDate: m.InvoiceDate ? isoDate(m.InvoiceDate) : null,
+      productId: m.ProductId ?? null, productQty: num(m.ProductQty), batchId: m.BatchId ?? null,
     })),
   };
 }
@@ -355,6 +386,8 @@ export async function importStock(tx, { salesOrders = [], stockMovements = [] } 
     await insertMany(tx, 'StockMovements', MOVE_COLS, (o.consumption ?? []).filter((c) => ings.has(c.ingredientId))
       .map((c, k) => [`${o.id}_${k}`.slice(0, 64), toDate(o.date), 'sale', c.ingredientId, -num(c.qty), null, o.id, null]));
   }
-  await insertMany(tx, 'StockMovements', MOVE_COLS, stockMovements.filter((m) => ings.has(m.ingredientId) && MOVE_TYPES.includes(m.type) && m.type !== 'sale')
-    .map((m) => [m.id || randomUUID(), toDate(m.date), m.type, m.ingredientId, num(m.qty), num(m.unitPrice), null, str(m.note, 500)]));
+  // tedarikçiler bu noktada geri yüklenmiş olur; artık olmayan tedarikçi bağı boşaltılır
+  const sups = new Set((await new sql.Request(tx).query(`SELECT Id FROM ${T('Suppliers')}`)).recordset.map((r) => r.Id));
+  await insertMany(tx, 'StockMovements', FULL_COLS, stockMovements.filter((m) => ings.has(m.ingredientId) && MOVE_TYPES.includes(m.type) && m.type !== 'sale')
+    .map((m) => fullRow(m.id || randomUUID(), { ...m, supplierId: sups.has(m.supplierId) ? m.supplierId : null }, num(m.qty))));
 }

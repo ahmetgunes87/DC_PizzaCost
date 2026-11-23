@@ -52,6 +52,9 @@ export function IngredientPicker({ value, onChange, ingredients, stock, placehol
   const [rect, setRect] = useState<DOMRect | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // odak kaybında liste gecikmeli kapanır (listeye tıklama yetişsin); hızla geri odaklanınca bu kapanma iptal edilir
+  const blurTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(blurTimer.current), []);
   const results = useMemo(() => filterIngredients(ingredients, query), [ingredients, query]);
 
   useEffect(() => { setHi(0); }, [query]);
@@ -90,8 +93,8 @@ export function IngredientPicker({ value, onChange, ingredients, stock, placehol
         autoFocus={autoFocus && !readOnly}
         value={open ? query : selected?.name ?? ''}
         placeholder={open && selected ? selected.name : placeholder}
-        onFocus={() => { setOpen(true); setQuery(''); }}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onFocus={() => { clearTimeout(blurTimer.current); setOpen(true); setQuery(''); }}
+        onBlur={() => { blurTimer.current = setTimeout(() => setOpen(false), 120); }}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, results.length - 1)); }
