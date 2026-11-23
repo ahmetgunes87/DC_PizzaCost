@@ -27,7 +27,7 @@ import {
   STATUS_LABEL, createPurchaseOrder, deletePurchaseOrder, listPurchaseOrders, receivePurchaseOrder, updatePurchaseOrder, usage,
 } from './purchase.js';
 import {
-  aiEnabled, deleteInvoice, extractInvoice, findInvoice, getInvoiceFile, listInvoiceMappings, listInvoices, saveInvoice,
+  aiEnabled, deleteInvoice, deletePdfTemplate, extractInvoice, listPdfTemplates, savePdfTemplate, findInvoice, getInvoiceFile, listInvoiceMappings, listInvoices, saveInvoice,
 } from './invoice.js';
 import {
   evaluateAlerts, getPrefs, listNotifications, mailEnabled, markRead, scheduleAlerts, sendTestMail, setPrefs,
@@ -324,7 +324,9 @@ export function createApp() {
   app.post('/api/alerts/run', requirePerm('users'), wrap(async (_req, res) => res.json({ created: (await evaluateAlerts()).length, smtp: mailEnabled() })));
 
   // ---- faturalar
-  app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings() })));
+  app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings(), pdfTemplates: await listPdfTemplates() })));
+  app.put('/api/invoices/pdf-templates', requirePerm('stock'), wrap(async (req, res) => res.json(await savePdfTemplate(req.body ?? {}, req.user?.displayName))));
+  app.delete('/api/invoices/pdf-templates/:key', requirePerm('stock'), wrap(async (req, res) => { await deletePdfTemplate(req.params.key); res.json({ ok: true }); }));
   app.get('/api/invoices', notCashier, wrap(async (req, res) => res.json(await listInvoices(req.query))));
   app.get('/api/invoices/find', notCashier, wrap(async (req, res) => res.json(await findInvoice(String(req.query.no ?? ''), String(req.query.supplier ?? '')))));
   // ---- yapay zeka asistanı (kasa hariç; veriye salt okunur araçlarla, gizlilik ayarına göre)

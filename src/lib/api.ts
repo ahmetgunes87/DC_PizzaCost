@@ -1,4 +1,5 @@
 import type { InvoiceMapping, ParsedInvoice } from './invoice';
+import type { PdfTemplate } from './pdfInvoice';
 import type { AppData, InvoiceRecord, PosMapping, PosTemplate, PurchaseOrder, SalesOrder, StockMovement, StockRow, UsageRow, VarianceRow } from '../types';
 import type { Role, User } from './perms';
 
@@ -157,13 +158,14 @@ export const api = {
     request<{ order: PurchaseOrder; movements: number }>('POST', `/api/purchase-orders/${encodeURIComponent(id)}/receive`, b),
   deletePurchaseOrder: (id: string) => request<{ ok: boolean }>('DELETE', `/api/purchase-orders/${encodeURIComponent(id)}`),
 
-  invoiceConfig: () => request<{ ai: boolean; mappings: InvoiceMapping[] }>('GET', '/api/invoices/config'),
+  invoiceConfig: () => request<{ ai: boolean; mappings: InvoiceMapping[]; pdfTemplates: PdfTemplate[] }>('GET', '/api/invoices/config'),
+  savePdfTemplate: (t: PdfTemplate) => request<PdfTemplate>('PUT', '/api/invoices/pdf-templates', t),
   invoices: () => request<InvoiceRecord[]>('GET', '/api/invoices'),
   findInvoice: (no: string, supplier: string) => request<{ id: string; date: string; createdAt: string; createdBy: string } | null>('GET', `/api/invoices/find?${qs({ no, supplier })}`),
   extractInvoice: (b: { mimeType: string; data: string }) => request<ParsedInvoice & { model: string; usage: { input: number; output: number } }>('POST', '/api/invoices/extract', b),
   saveInvoice: (b: {
     invoiceNo: string | null; date: string; supplierId: string | null; supplierName: string; subtotal: number | null; total: number | null;
-    source: 'xml' | 'ai' | 'manual'; force?: boolean; file: { name: string; mimeType: string; data: string } | null;
+    source: 'xml' | 'pdf' | 'ai' | 'manual'; force?: boolean; file: { name: string; mimeType: string; data: string } | null;
     lines: { name: string; quantity: number; unit: string | null; ingredientId: string | null; factor: number | null; baseQty: number; packagePrice: number | null; lineTotal: number | null; vatPct: number | null }[];
     mappings: InvoiceMapping[];
   }) => request<{ id: string; movements: number }>('POST', '/api/invoices', b),

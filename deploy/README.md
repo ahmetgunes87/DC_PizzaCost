@@ -148,9 +148,17 @@ ve reçete bilgisi içermez. Basic Auth tanımlıysa da `/qr/` yolu şifre sorma
 `.env` içindeki `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` artık isteğe bağlıdır (uygulamanın kendi
 girişi var). Tanımlarsanız giriş ekranından önce tarayıcı ayrıca kullanıcı adı/şifre sorar.
 
-## Yapay zeka: fatura okuma, alerjen önerisi, asistan (isteğe bağlı)
+## Fatura okuma
 
-Fotoğraf/PDF fatura okuma, alerjen/besin değeri önerisi ve **Asistan** sayfası için https://console.anthropic.com
+- **e-Fatura / e-Arşiv XML** ve bilgisayarda üretilmiş **PDF** faturalar ücretsiz okunur (yapay zeka gerekmez).
+  PDF tarayıcıda okunur, hiçbir yere gönderilmez; GİB karekodu varsa fatura no, tarih ve toplamlar oradan alınır.
+- Kalem tablosunun başlığı tanınmayan bir tedarikçi için Faturalar ekranında **Sütunları eşleştir** ile bir kez
+  eşleştirme yapılır; o tedarikçinin sonraki faturaları otomatik okunur.
+- Fotoğraf ve taranmış (içinde metin olmayan) PDF'ler için yapay zeka gerekir; yoksa satırlar elle girilir.
+
+## Yapay zeka: fotoğraf fatura okuma, alerjen önerisi, asistan (isteğe bağlı)
+
+Fotoğraf / taranmış PDF fatura okuma, alerjen/besin değeri önerisi ve **Asistan** sayfası için https://console.anthropic.com
 adresinden bir API anahtarı oluşturup sunucudaki `.env` dosyasına `ANTHROPIC_API_KEY=...` satırını ekleyin ve servisi
 yeniden başlatın. Hesaba **Plans & Billing** bölümünden kredi yüklenmiş olmalı (kredi yoksa uygulama "kredi yok" der).
 Anahtar yoksa e-Fatura XML okuma ve elle giriş yine çalışır.

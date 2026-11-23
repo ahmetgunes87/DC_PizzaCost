@@ -201,6 +201,14 @@ const tables = [
     Text         NVARCHAR(MAX) NOT NULL,
     CreatedBy    NVARCHAR(200) NULL`],
 
+  // PDF faturada tanınmayan tablo başlıkları için tedarikçiye özel sütun eşleştirmesi (yapay zekasız okuma)
+  ['InvoicePdfTemplates', `
+    SupplierKey  NVARCHAR(120) NOT NULL PRIMARY KEY,   -- vkn:<vergi no> veya ad:<tedarikçi adı>
+    Name         NVARCHAR(200) NULL,
+    Config       NVARCHAR(MAX) NOT NULL,
+    UpdatedBy    NVARCHAR(200) NULL,
+    UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
   // ---- kullanıcılar ve güvenlik
   ['Users', `
     Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,

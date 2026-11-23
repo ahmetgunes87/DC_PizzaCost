@@ -89,6 +89,36 @@ export async function extractInvoice({ mimeType, data }) {
 }
 
 // ---------------------------------------------------------------- eşleştirme hafızası
+// ---------------------------------------------------------------- PDF sütun şablonları
+const PDF_FIELDS = ['name', 'qty', 'unit', 'price', 'discRate', 'discAmt', 'vatPct', 'vatAmt', 'total', 'code', 'seq', 'ignore'];
+
+/** Tedarikçiye özel PDF tablo sütun eşleştirmeleri (yapay zekasız PDF okuma) */
+export async function listPdfTemplates() {
+  const pool = await getPool();
+  const r = await pool.request().query(`SELECT * FROM ${T('InvoicePdfTemplates')}`);
+  return r.recordset.map((x) => ({ key: x.SupplierKey, name: x.Name ?? '', headers: JSON.parse(x.Config), updatedBy: x.UpdatedBy ?? '' }));
+}
+
+export async function savePdfTemplate({ key, name, headers } = {}, userName) {
+  const k = str(key, 120);
+  if (!k) throw httpError(400, 'Tedarikçi anahtarı gerekli');
+  if (!Array.isArray(headers) || !headers.length || headers.length > 40) throw httpError(400, 'Sütun listesi geçersiz');
+  const clean = headers.map((h) => ({ text: String(h?.text ?? '').slice(0, 120), field: PDF_FIELDS.includes(h?.field) ? h.field : 'ignore' }));
+  const f = new Set(clean.map((h) => h.field));
+  if (!f.has('name') || !(f.has('qty') || f.has('total')) || !(f.has('price') || f.has('total'))) throw httpError(400, 'En az ürün adı, miktar veya tutar ve fiyat veya tutar sütunu seçilmeli');
+  const pool = await getPool();
+  await pool.request().input('k', sql.NVarChar(120), k).input('n', sql.NVarChar(200), str(name, 200)).input('c', sql.NVarChar(sql.MAX), JSON.stringify(clean))
+    .input('by', sql.NVarChar(200), str(userName, 200)).query(`
+      UPDATE ${T('InvoicePdfTemplates')} SET Name=@n, Config=@c, UpdatedBy=@by, UpdatedAt=SYSUTCDATETIME() WHERE SupplierKey=@k;
+      IF @@ROWCOUNT = 0 INSERT INTO ${T('InvoicePdfTemplates')} (SupplierKey, Name, Config, UpdatedBy) VALUES (@k, @n, @c, @by);`);
+  return { key: k, name: str(name, 200) ?? '', headers: clean };
+}
+
+export async function deletePdfTemplate(key) {
+  const pool = await getPool();
+  await pool.request().input('k', sql.NVarChar(120), key).query(`DELETE FROM ${T('InvoicePdfTemplates')} WHERE SupplierKey=@k`);
+}
+
 export async function listInvoiceMappings() {
   const pool = await getPool();
   const r = await pool.request().query(`SELECT * FROM ${T('InvoiceMappings')}`);
@@ -150,7 +180,7 @@ export function saveInvoice(b, userName) {
       .input('sid', ID, str(b.supplierId, 64)).input('sn', sql.NVarChar(200), str(b.supplierName, 200))
       .input('sub', sql.Decimal(19, 4), num(b.subtotal)).input('tot', sql.Decimal(19, 4), num(b.total))
       .input('fn', sql.NVarChar(260), str(b.file?.name, 260)).input('mt', sql.NVarChar(100), str(b.file?.mimeType, 100))
-      .input('data', sql.VarBinary(sql.MAX), buf).input('src', sql.NVarChar(12), ['xml', 'ai', 'manual'].includes(b.source) ? b.source : 'manual')
+      .input('data', sql.VarBinary(sql.MAX), buf).input('src', sql.NVarChar(12), ['xml', 'pdf', 'ai', 'manual'].includes(b.source) ? b.source : 'manual')
       .input('lines', sql.NVarChar(sql.MAX), JSON.stringify(b.lines ?? []).slice(0, 2_000_000)).input('by', sql.NVarChar(200), str(userName, 200))
       .query(`INSERT INTO ${T('Invoices')} (Id, InvoiceNo, InvoiceDate, SupplierId, SupplierName, Subtotal, Total, FileName, MimeType, FileData, Source, Lines, CreatedBy, BranchId)
               VALUES (@id, @no, @d, @sid, @sn, @sub, @tot, @fn, @mt, @data, @src, @lines, @by, @br)`);

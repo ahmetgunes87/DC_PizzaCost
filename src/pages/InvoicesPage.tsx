@@ -11,12 +11,13 @@ import {
   guessFactor, lineKey, netUnitPrice, parseUbl, suggestLine, totalsMatch, type InvoiceLine, type InvoiceMapping, type ParsedInvoice,
 } from '../lib/invoice';
 import { IngredientPicker } from '../components/IngredientPicker';
+import { FIELD_LABEL, guessField, parsePdfInvoice, templateFrom, templateKey, type Field as PdfField, type PdfPage, type PdfParseResult, type PdfTemplate } from '../lib/pdfInvoice';
 import {
-  Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, PageHeader, ReadOnly, Select, tableCls, useConfirm, useToast,
+  Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, NumInput, PageHeader, ReadOnly, Select, tableCls, useConfirm, useToast,
 } from '../components/ui';
 import type { InvoiceRecord } from '../types';
 
-type Source = 'xml' | 'ai' | 'manual';
+type Source = 'xml' | 'pdf' | 'ai' | 'manual';
 interface Row extends InvoiceLine {
   key: string;
   ingredientId: string | null;
@@ -70,11 +71,16 @@ export default function InvoicesPage() {
   const [busy, setBusy] = useState<string>('');
   const [dup, setDup] = useState<{ date: string; createdBy: string } | null>(null);
   const [drag, setDrag] = useState(false);
+  // PDF (yapay zekasız): tedarikçiye özel sütun şablonları ve son okunan PDF (yeniden eşleştirme için)
+  const [templates, setTemplates] = useState<Map<string, PdfTemplate>>(new Map());
+  const [pdf, setPdf] = useState<{ pages: PdfPage[]; qr: string | null; result: PdfParseResult } | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const [c, l] = await Promise.all([api.invoiceConfig(), api.invoices()]);
       setAi(c.ai); setMem(new Map(c.mappings.map((m) => [m.key, m]))); setList(l);
+      setTemplates(new Map((c.pdfTemplates ?? []).map((t) => [t.key, t])));
     } catch (e) { toast((e as Error).message, 'err'); setList([]); }
   }, [toast]);
   useEffect(() => { void load(); }, [load]);
@@ -115,7 +121,26 @@ export default function InvoicesPage() {
         return;
       }
       if (!/^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(f.type)) { toast('Desteklenen dosyalar: e-Fatura XML, PDF, JPG, PNG', 'err'); return; }
-      if (!ai) { toast('Fotoğraf/PDF okuma kapalı: yapay zeka anahtarı tanımlı değil. e-Fatura XML yükleyin veya elle girin.', 'err'); return; }
+      // PDF: önce ücretsiz okuyucu (tarayıcıda, yapay zekasız)
+      if (f.type === 'application/pdf') {
+        setBusy('pdf');
+        const file = await readFile(f);
+        const { extractPdf } = await import('../lib/pdfExtract');
+        const { pages, qr } = await extractPdf(await f.arrayBuffer());
+        let result = parsePdfInvoice(pages, { qr });
+        const tpl = templates.get(templateKey(result.invoice));
+        if (tpl) {
+          const r2 = parsePdfInvoice(pages, { qr, template: tpl });
+          if (r2.headerFound) result = r2;
+        }
+        setPdf({ pages, qr, result });
+        start(result.invoice, 'pdf', { ...file, url: URL.createObjectURL(f) });
+        if (result.noText) toast(ai ? 'PDF taranmış görünüyor (içinde metin yok). "Yapay zeka ile oku" ile deneyin veya elle girin.' : 'PDF taranmış görünüyor (içinde metin yok). Satırları elle girin.', 'err');
+        else if (!result.headerFound) { toast('Kalem tablosu tanınmadı; sütunları bir kez eşleştirin', 'err'); setMapOpen(true); }
+        else toast(`PDF okundu: ${result.invoice.lines.length} satır${tpl ? ' (kayıtlı sütun eşleştirmesiyle)' : ''}`);
+        return;
+      }
+      if (!ai) { toast('Fotoğraf okuma yapay zeka gerektirir (anahtar tanımlı değil). PDF veya e-Fatura XML yükleyin ya da elle girin.', 'err'); return; }
       setBusy('read');
       const file = await readFile(f);
       const p = await api.extractInvoice({ mimeType: file.mimeType, data: file.data });
@@ -125,6 +150,31 @@ export default function InvoicesPage() {
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally { setBusy(''); }
+  };
+
+  /** Taslaktaki PDF'i yapay zeka ile yeniden okur (isteğe bağlı) */
+  const readWithAi = async () => {
+    if (!draft?.file) return;
+    setBusy('read');
+    try {
+      const p = await api.extractInvoice({ mimeType: draft.file.mimeType, data: draft.file.data });
+      start(p, 'ai', draft.file);
+      toast(`Yapay zeka ile okundu: ${p.lines.length} satır`);
+    } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
+  };
+  /** Eşleştirme kaydedilince PDF yeniden çözülür; taslağın başlık bilgileri korunur */
+  const applyTemplate = async (tpl: PdfTemplate) => {
+    if (!pdf || !draft) return;
+    try {
+      const saved = await api.savePdfTemplate(tpl);
+      setTemplates((m) => new Map(m).set(saved.key, saved));
+      const r = parsePdfInvoice(pdf.pages, { qr: pdf.qr, template: saved });
+      setPdf({ ...pdf, result: r });
+      setDraft({ ...draft, rows: r.invoice.lines.filter((l) => l.name?.trim()).map(toRow), warnings: r.invoice.warnings, subtotal: draft.subtotal ?? r.invoice.subtotal, total: draft.total ?? r.invoice.total });
+      setMapOpen(false);
+      if (r.invoice.lines.length) toast(`${r.invoice.lines.length} satır okundu; bu tedarikçinin sonraki faturaları otomatik okunacak`);
+      else toast('Bu eşleştirmeyle satır bulunamadı', 'err');
+    } catch (e) { toast((e as Error).message, 'err'); }
   };
 
   // aynı fatura daha önce işlendi mi
@@ -202,7 +252,7 @@ export default function InvoicesPage() {
 
   return (
     <div>
-      <PageHeader title="Faturalar" subtitle="Alış faturasını yükleyin: e-Fatura XML'i doğrudan, fotoğraf veya PDF yapay zeka ile okunur. Satırlar hammaddelerle eşleştirilir (hatırlanır), onaylayınca stoğa girer ve fiyatlar güncellenir; fatura dosyası arşivlenir." />
+      <PageHeader title="Faturalar" subtitle="Alış faturasını yükleyin: e-Fatura XML ve PDF ücretsiz okunur; fotoğraf ve taranmış PDF isteğe bağlı yapay zeka ile. Satırlar hammaddelerle eşleştirilir (hatırlanır), onaylayınca stoğa girer ve fiyatlar güncellenir; fatura dosyası arşivlenir." />
       <ReadOnly when={!canEdit}>
         {!draft ? (
           <Card className="mb-4">
@@ -210,12 +260,12 @@ export default function InvoicesPage() {
               onDrop={(e) => { e.preventDefault(); setDrag(false); void onFile(e.dataTransfer.files[0]); }}
               className={clsx('flex cursor-pointer flex-col items-center gap-3 rounded-xl border-2 border-dashed px-6 py-12 text-center',
                 drag ? 'border-brand-500 bg-brand-50 dark:bg-brand-950/30' : 'border-slate-200 hover:border-brand-400 dark:border-slate-700', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
-              {busy === 'read' ? <Loader2 className="h-8 w-8 animate-spin text-brand-600" /> : <Upload className="h-8 w-8 text-brand-600" />}
-              <span className="text-base font-semibold">{busy === 'read' ? 'Yapay zeka faturayı okuyor… (10-60 sn)' : 'Faturayı sürükleyip bırakın veya seçin'}</span>
+              {busy ? <Loader2 className="h-8 w-8 animate-spin text-brand-600" /> : <Upload className="h-8 w-8 text-brand-600" />}
+              <span className="text-base font-semibold">{busy === 'read' ? 'Yapay zeka faturayı okuyor… (10-60 sn)' : busy === 'pdf' ? 'PDF okunuyor…' : 'Faturayı sürükleyip bırakın veya seçin'}</span>
               <span className="max-w-xl text-sm text-slate-500">
-                e-Fatura / e-Arşiv <b>XML</b> her zaman okunur.{' '}
-                {ai === null ? '' : ai ? <>Fotoğraf (JPG, PNG) ve <b>PDF</b> yapay zeka ile okunur <Sparkles className="inline h-3.5 w-3.5 text-brand-600" />.</>
-                  : <span className="text-amber-700 dark:text-amber-400">Fotoğraf/PDF okuma kapalı: sunucunun .env dosyasına ANTHROPIC_API_KEY eklenmeli.</span>}
+                e-Fatura / e-Arşiv <b>XML</b> ve bilgisayarda üretilmiş <b>PDF</b> faturalar ücretsiz okunur (PDF tarayıcıda okunur, hiçbir yere gönderilmez).{' '}
+                {ai === null ? '' : ai ? <>Fotoğraf ve taranmış PDF yapay zeka ile okunur <Sparkles className="inline h-3.5 w-3.5 text-brand-600" />.</>
+                  : <span className="text-amber-700 dark:text-amber-400">Fotoğraf ve taranmış PDF için yapay zeka anahtarı gerekir; bunları elle girebilirsiniz.</span>}
               </span>
               <input type="file" className="hidden" accept=".xml,application/xml,text/xml,application/pdf,image/jpeg,image/png,image/webp" disabled={!canEdit || !!busy}
                 onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
@@ -230,8 +280,10 @@ export default function InvoicesPage() {
         ) : (
           <Card className="mb-4" padded={false}
             title={<span className="flex items-center gap-2"><FileText className="h-4 w-4" />Fatura önizleme
-              <Badge tone={draft.source === 'xml' ? 'green' : draft.source === 'ai' ? 'blue' : 'slate'}>{draft.source === 'xml' ? 'e-Fatura XML' : draft.source === 'ai' ? 'Yapay zeka ile okundu' : 'Elle'}</Badge></span>}
+              <Badge tone={draft.source === 'xml' || draft.source === 'pdf' ? 'green' : draft.source === 'ai' ? 'blue' : 'slate'}>{draft.source === 'xml' ? 'e-Fatura XML' : draft.source === 'pdf' ? 'PDF (ücretsiz okuma)' : draft.source === 'ai' ? 'Yapay zeka ile okundu' : 'Elle'}</Badge></span>}
             actions={<>
+              {draft.source === 'pdf' && pdf && !pdf.result.noText && <Button size="sm" variant="ghost" onClick={() => setMapOpen(true)}>Sütunları eşleştir</Button>}
+              {draft.source === 'pdf' && ai && <Button size="sm" variant="ghost" icon={busy === 'read' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} disabled={!!busy} onClick={readWithAi}>Yapay zeka ile oku</Button>}
               {draft.file?.url && <a href={draft.file.url} target="_blank" rel="noreferrer noopener" className="text-sm text-brand-700 hover:underline">Dosyayı aç</a>}
               <Button size="sm" variant="ghost" icon={<X className="h-3.5 w-3.5" />} onClick={() => { if (draft.file?.url) URL.revokeObjectURL(draft.file.url); setDraft(null); }}>Vazgeç</Button>
             </>}>
@@ -330,6 +382,10 @@ export default function InvoicesPage() {
       </ReadOnly>
 
       <InvoiceList list={list} canEdit={canEdit} onDeleted={load} confirm={confirm} />
+      {mapOpen && pdf && draft && (
+        <ColumnMapModal result={pdf.result} supplierName={(data.suppliers.find((x) => x.id === draft.supplierId)?.name ?? draft.supplierName) || pdf.result.invoice.supplierName || ''}
+          onClose={() => setMapOpen(false)} onSave={applyTemplate} />
+      )}
       {dialog}
     </div>
   );
@@ -355,7 +411,7 @@ function InvoiceList({ list, canEdit, onDeleted, confirm }: { list: InvoiceRecor
                 <td>{i.supplierName || '—'}</td>
                 <td className="text-right tabular-nums">{i.total !== null ? money(i.total, currency) : '—'}</td>
                 <td className="text-right tabular-nums">{i.movements} kalem</td>
-                <td><Badge tone={i.source === 'xml' ? 'green' : i.source === 'ai' ? 'blue' : 'slate'}>{i.source === 'xml' ? 'XML' : i.source === 'ai' ? 'Yapay zeka' : 'Elle'}</Badge></td>
+                <td><Badge tone={i.source === 'xml' || i.source === 'pdf' ? 'green' : i.source === 'ai' ? 'blue' : 'slate'}>{i.source === 'xml' ? 'XML' : i.source === 'pdf' ? 'PDF' : i.source === 'ai' ? 'Yapay zeka' : 'Elle'}</Badge></td>
                 <td>{i.size ? <a href={`/api/invoices/${encodeURIComponent(i.id)}/file`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-brand-700 hover:underline"><Paperclip className="h-3.5 w-3.5" />{i.fileName || 'dosya'}</a> : <span className="text-xs text-slate-400">yok</span>}</td>
                 <td className="text-xs text-slate-500">{i.createdBy}</td>
                 <td>{canEdit && <IconButton title="Sil (stok girişleri geri alınır)" className="hover:text-rose-600" onClick={async () => {
@@ -371,3 +427,52 @@ function InvoiceList({ list, canEdit, onDeleted, confirm }: { list: InvoiceRecor
   );
 }
 
+/**
+ * PDF'te tanınmayan tablo başlığı için sütun eşleştirme: başlık satırı seçilir, her hücreye alan atanır.
+ * Tedarikçinin vergi numarasına (yoksa adına) göre saklanır; sonraki faturaları otomatik okunur.
+ */
+function ColumnMapModal({ result, supplierName, onClose, onSave }: { result: PdfParseResult; supplierName: string; onClose: () => void; onSave: (t: PdfTemplate) => void }) {
+  const [sel, setSel] = useState<number | null>(result.candidates[0]?.index ?? null);
+  const line = sel === null ? null : result.lines[sel];
+  const [fields, setFields] = useState<PdfField[]>(() => (line ? line.cells.map((c) => guessField(c.text) ?? 'ignore') : []));
+  const pick = (index: number) => { setSel(index); setFields(result.lines[index].cells.map((c) => guessField(c.text) ?? 'ignore')); };
+  const key = templateKey(result.invoice) || (supplierName ? templateKey({ supplierTaxId: null, supplierName }) : '');
+  const f = new Set(fields);
+  const valid = f.has('name') && (f.has('qty') || f.has('total')) && (f.has('price') || f.has('total'));
+  const preview = sel === null ? [] : result.lines.slice(sel + 1, sel + 4).filter((l) => l.page === line?.page);
+  return (
+    <Modal open onClose={onClose} title="Sütunları eşleştir" size="xl" footer={<>
+      <span className="mr-auto text-xs text-slate-500">{key ? <>Bu eşleştirme <b>{supplierName || result.invoice.supplierTaxId}</b> için saklanır.</> : 'Tedarikçi tanınmadı: önce tedarikçiyi seçin.'}</span>
+      <Button onClick={onClose}>Vazgeç</Button>
+      <Button variant="primary" disabled={!valid || !key || !line} onClick={() => onSave(templateFrom(result.lines, sel!, fields, key, supplierName))}>Kaydet ve oku</Button>
+    </>}>
+      <p className="mb-3 text-sm text-slate-500">1) Kalem tablosunun <b>başlık satırını</b> seçin. 2) Her başlığın ne olduğunu belirtin (en az ürün adı, miktar ve fiyat ya da tutar).</p>
+      <div className="mb-4 max-h-48 space-y-1 overflow-y-auto">
+        {result.candidates.map((c) => (
+          <button key={c.index} onClick={() => pick(c.index)} className={clsx('block w-full truncate rounded-lg px-3 py-1.5 text-left text-xs ring-1', sel === c.index ? 'bg-brand-50 ring-brand-400 dark:bg-brand-950/40' : 'ring-slate-200 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800')}>
+            {c.cells.join('  |  ')}
+          </button>
+        ))}
+        {!result.candidates.length && <p className="text-sm text-slate-500">Başlık olabilecek satır bulunamadı.</p>}
+      </div>
+      {line && (
+        <div className="overflow-x-auto">
+          <table className={tableCls}>
+            <thead><tr>{line.cells.map((c, k) => <th key={k} className="min-w-[120px] px-2 py-1 text-left text-xs font-semibold">{c.text}</th>)}</tr></thead>
+            <tbody>
+              <tr>{line.cells.map((_, k) => (
+                <td key={k} className="px-1"><Select className="h-8 text-xs" aria-label={`Sütun ${k + 1}`} value={fields[k] ?? 'ignore'} onChange={(e) => setFields((x) => { const n = [...x]; n[k] = e.target.value as PdfField; return n; })}>
+                  {(Object.keys(FIELD_LABEL) as PdfField[]).map((fl) => <option key={fl} value={fl}>{FIELD_LABEL[fl]}</option>)}
+                </Select></td>
+              ))}</tr>
+            </tbody>
+          </table>
+          {preview.length > 0 && <div className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+            <p className="mb-1 font-medium">Altındaki satırlar:</p>
+            {preview.map((l, k) => <p key={k} className="truncate font-mono">{l.cells.map((c) => c.text).join('  |  ')}</p>)}
+          </div>}
+        </div>
+      )}
+    </Modal>
+  );
+}

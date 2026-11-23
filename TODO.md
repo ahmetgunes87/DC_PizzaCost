@@ -243,6 +243,7 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Ücretsiz PDF fatura okuma: tarayıcıda metin çıkarma, tablo başlığı tanıma (GİB şablonu dahil), GİB karekodu, tedarikçiye özel sütun eşleştirmesi; yapay zeka yalnız fotoğraf/taranmış PDF için
 - [x] Yapay zeka asistanı: veriyle soru-cevap, fiyat senaryosu, menü mühendisliği önerisi, haftalık içgörü raporu, veri gizliliği ayarı (madde 14)
 - [x] Mobil ve barkod: telefonla sayım ve mal girişi, kamerayla barkod, e-Fatura barkod eşleştirme, sayım şablonları, PWA, çevrimdışı taslak (madde 13)
 - [x] Bütçe ve hedefler: şube+ay hedefleri, ay sonu tahmini, Genel Bakış kartı, kategori food cost hedefi, sapma alarmı (madde 12)

@@ -309,7 +309,7 @@ export interface StockMovement {
 
 export interface InvoiceRecord {
   id: string; invoiceNo: string; date: string; supplierName: string; subtotal: number | null; total: number | null;
-  fileName: string; mimeType: string; size: number; source: 'xml' | 'ai' | 'manual'; createdBy: string; createdAt: string; movements: number;
+  fileName: string; mimeType: string; size: number; source: 'xml' | 'pdf' | 'ai' | 'manual'; createdBy: string; createdAt: string; movements: number;
 }
 
 export interface SalesOrderItem {

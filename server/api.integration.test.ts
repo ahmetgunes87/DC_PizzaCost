@@ -566,6 +566,17 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('PUT', '/api/settings', data.settings, { cookie: admin, headers: { 'X-Force': '1' } });
   });
 
+  it('PDF sütun şablonu: kaydedilir, yapılandırmayla gelir, geçersiz alan reddedilir', async () => {
+    const tpl = { key: 'vkn:7770001234', name: 'Özkan Et', headers: [{ text: 'ürün', field: 'name' }, { text: 'kg/adet', field: 'qty' }, { text: 'br. ücret', field: 'price' }, { text: 'bedel', field: 'total' }] };
+    expect((await call('PUT', '/api/invoices/pdf-templates', tpl, { cookie: viewer })).status).toBe(403);
+    expect((await call('PUT', '/api/invoices/pdf-templates', { ...tpl, headers: [{ text: 'x', field: 'qty' }] }, { cookie: admin })).status).toBe(400);
+    const saved = (await call('PUT', '/api/invoices/pdf-templates', { ...tpl, headers: [...tpl.headers, { text: 'y', field: 'hack' }] }, { cookie: admin })).body;
+    expect(saved.headers[4]).toEqual({ text: 'y', field: 'ignore' });
+    const cfg = (await call('GET', '/api/invoices/config', undefined, { cookie: admin })).body;
+    expect(cfg.pdfTemplates.find((t: any) => t.key === tpl.key)).toMatchObject({ name: 'Özkan Et', headers: expect.arrayContaining([{ text: 'bedel', field: 'total' }]) });
+    expect((await call('DELETE', `/api/invoices/pdf-templates/${encodeURIComponent(tpl.key)}`, undefined, { cookie: admin })).status).toBe(200);
+  });
+
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const a = data.ingredients[7].id, b = data.ingredients[8].id;
