@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { T, getPool, insertMany, sql, withTx } from './db.js';
 import { httpError } from './repo.js';
 import { SUB_COLS, trackedSubs } from './stock.js';
+import { branchId } from './branch.js';
+
+const br = (rq) => rq.input('br', sql.NVarChar(64), branchId());
 
 /**
  * Hazırlık (prep) planı: satış tahmini, ara reçete stoğu, üretim kaydı.
@@ -32,12 +35,12 @@ export async function forecast({ date, weeks = 4 } = {}) {
   const w = Math.min(Math.max(Number(weeks) || 4, 1), 12);
   const days = Array.from({ length: w }, (_, k) => new Date(d.getTime() - (k + 1) * 7 * 86400000));
   const pool = await getPool();
-  const rq = pool.request();
+  const rq = br(pool.request());
   days.forEach((x, k) => rq.input(`d${k}`, sql.Date, x));
   const r = await rq.query(`
     SELECT o.OrderDate, i.ProductId, MAX(i.ProductName) AS Name, SUM(i.Qty) AS Qty
     FROM ${T('SalesOrderItems')} i JOIN ${T('SalesOrders')} o ON o.Id = i.OrderId
-    WHERE o.OrderDate IN (${days.map((_, k) => `@d${k}`).join(',')})
+    WHERE o.BranchId=@br AND o.OrderDate IN (${days.map((_, k) => `@d${k}`).join(',')})
     GROUP BY o.OrderDate, i.ProductId`);
   const withSales = [...new Set(r.recordset.map((x) => isoDate(x.OrderDate)))].sort();
   const by = new Map();
@@ -57,22 +60,22 @@ export async function forecast({ date, weeks = 4 } = {}) {
 /** Takip edilen ara reçetelerin stoğu (çıkış biriminde) */
 export async function subStock() {
   const pool = await getPool();
-  const r = await pool.request().query(`
+  const r = await br(pool.request()).query(`
     SELECT SubRecipeId, SUM(Qty) AS Qty, MAX(MoveDate) AS LastMove,
            MAX(CASE WHEN MoveType='production' THEN MoveDate END) AS LastProduction
-    FROM ${T('SubStockMovements')} GROUP BY SubRecipeId`);
+    FROM ${T('SubStockMovements')} WHERE BranchId=@br GROUP BY SubRecipeId`);
   return r.recordset.map((x) => ({ subRecipeId: x.SubRecipeId, qty: num(x.Qty), lastMove: isoDate(x.LastMove), lastProduction: x.LastProduction ? isoDate(x.LastProduction) : null }));
 }
 
 export async function listSubMoves({ subRecipeId, from, to, limit = 500 } = {}) {
   const pool = await getPool();
-  const rq = pool.request();
-  const where = [];
+  const rq = br(pool.request());
+  const where = ['BranchId=@br'];
   if (subRecipeId) { rq.input('s', ID, subRecipeId); where.push('SubRecipeId=@s'); }
   if (from) { rq.input('f', sql.Date, toDate(from)); where.push('MoveDate>=@f'); }
   if (to) { rq.input('t', sql.Date, toDate(to)); where.push('MoveDate<=@t'); }
   rq.input('lim', sql.Int, Math.min(Math.max(Number(limit) || 500, 1), 5000));
-  const r = await rq.query(`SELECT TOP (@lim) * FROM ${T('SubStockMovements')} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY MoveDate DESC, CreatedAt DESC`);
+  const r = await rq.query(`SELECT TOP (@lim) * FROM ${T('SubStockMovements')} WHERE ${where.join(' AND ')} ORDER BY MoveDate DESC, CreatedAt DESC`);
   return r.recordset.map((m) => ({
     id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, subRecipeId: m.SubRecipeId, qty: num(m.Qty), orderId: m.OrderId ?? null,
     batchId: m.BatchId ?? null, note: m.Note ?? '', createdBy: m.CreatedBy ?? '',
@@ -116,7 +119,7 @@ export function subCount({ date, note, counts } = {}, userName) {
   if (!Array.isArray(counts) || !counts.length) throw httpError(400, 'Sayım listesi boş');
   return withTx(async (tx) => {
     const tracked = await trackedSubs(tx);
-    const cur = new Map((await new sql.Request(tx).query(`SELECT SubRecipeId, SUM(Qty) AS Q FROM ${T('SubStockMovements')} GROUP BY SubRecipeId`)).recordset.map((r) => [r.SubRecipeId, Number(r.Q)]));
+    const cur = new Map((await br(new sql.Request(tx)).query(`SELECT SubRecipeId, SUM(Qty) AS Q FROM ${T('SubStockMovements')} WHERE BranchId=@br GROUP BY SubRecipeId`)).recordset.map((r) => [r.SubRecipeId, Number(r.Q)]));
     const rows = [];
     for (const c of counts) {
       if (!tracked.has(c.subRecipeId)) continue;
@@ -149,7 +152,7 @@ export function subWaste({ date, note, items } = {}, userName) {
 /** Hareketi siler; üretimde aynı kaydın hammadde düşümleri de geri alınır */
 export async function deleteSubMove(id) {
   const pool = await getPool();
-  const r = await pool.request().input('id', ID, id).query(`SELECT MoveType, OrderId, BatchId FROM ${T('SubStockMovements')} WHERE Id=@id`);
+  const r = await br(pool.request()).input('id', ID, id).query(`SELECT MoveType, OrderId, BatchId FROM ${T('SubStockMovements')} WHERE Id=@id AND BranchId=@br`);
   if (!r.recordset.length) throw httpError(404, 'Hareket bulunamadı');
   if (r.recordset[0].OrderId) throw httpError(400, 'Satış hareketleri satış girişi silinerek geri alınır');
   const b = r.recordset[0].BatchId;

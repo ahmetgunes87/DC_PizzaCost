@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useBranch } from '../lib/branch';
 import { KeyRound, Plus, Power, PowerOff, ShieldCheck } from 'lucide-react';
 import { clsx } from 'clsx';
 import { api } from '../lib/api';
@@ -22,11 +23,13 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [shownPw, setShownPw] = useState<{ user: string; password: string } | null>(null);
+  const branches = useBranch((x) => x.branches);
+  const multi = branches.length > 1;
 
   const load = useCallback(() => { api.users().then(setUsers).catch((e) => toast((e as Error).message, 'err')); }, [toast]);
   useEffect(load, [load]);
 
-  const update = async (u: User, patch: Partial<Pick<User, 'displayName' | 'role' | 'active'>>) => {
+  const update = async (u: User, patch: Partial<Pick<User, 'displayName' | 'role' | 'active' | 'branches'>>) => {
     try { await api.updateUser(u.id, patch); toast('Kullanıcı güncellendi'); load(); } catch (e) { toast((e as Error).message, 'err'); }
   };
   const resetPw = async (u: User) => {
@@ -45,6 +48,7 @@ export default function UsersPage() {
           <table className={clsx(tableCls, 'min-w-[860px]')}>
             <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <th className="px-3 py-2">Ad soyad</th><th className="px-3 py-2">Kullanıcı adı</th><th className="w-48 px-3 py-2">Rol</th>
+              {multi && <th className="px-3 py-2">Şubeler</th>}
               <th className="px-3 py-2">Durum</th><th className="px-3 py-2">Son giriş</th><th className="w-24 px-3 py-2"></th>
             </tr></thead>
             <tbody>
@@ -60,6 +64,30 @@ export default function UsersPage() {
                         {(Object.keys(ROLES) as Role[]).map((r) => <option key={r} value={r}>{ROLES[r].label}</option>)}
                       </Select>
                     </td>
+                    {multi && <td className="text-xs">
+                      {u.role === 'admin' ? <span className="text-slate-500">Tümü (yönetici)</span> : (
+                        <details className="relative">
+                          <summary className="cursor-pointer list-none rounded-md px-2 py-1 ring-1 ring-slate-200 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800">
+                            {u.branches?.length ? u.branches.map((id) => branches.find((b) => b.id === id)?.name ?? id).join(', ') : 'Tümü'}
+                          </summary>
+                          <div className="absolute z-20 mt-1 w-56 space-y-1 rounded-lg bg-white p-2 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+                            {branches.map((b) => {
+                              const on = !u.branches?.length || u.branches.includes(b.id);
+                              return (
+                                <label key={b.id} className="flex items-center gap-2 py-0.5">
+                                  <input type="checkbox" checked={on} onChange={(e) => {
+                                    const cur = u.branches?.length ? u.branches : branches.map((x) => x.id);
+                                    const next = e.target.checked ? [...new Set([...cur, b.id])] : cur.filter((x) => x !== b.id);
+                                    if (!next.length) { toast('En az bir şube seçili olmalı', 'err'); return; }
+                                    void update(u, { branches: next.length === branches.length ? null : next });
+                                  }} />{b.name}{!b.active && <span className="text-slate-400">(pasif)</span>}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </details>
+                      )}
+                    </td>}
                     <td>
                       {u.active ? <Badge tone="green">Aktif</Badge> : <Badge>Pasif</Badge>}
                       {u.mustChangePassword && u.active && <Badge tone="amber" className="ml-1">İlk girişte şifre belirleyecek</Badge>}
@@ -81,7 +109,7 @@ export default function UsersPage() {
                   </tr>
                 );
               })}
-              {users === null && <tr><td colSpan={6} className="py-8 text-center text-slate-500">Yükleniyor…</td></tr>}
+              {users === null && <tr><td colSpan={multi ? 7 : 6} className="py-8 text-center text-slate-500">Yükleniyor…</td></tr>}
             </tbody>
           </table>
         </div>

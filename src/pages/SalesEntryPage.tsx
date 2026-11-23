@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCurrentBranch } from '../lib/branch';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight, FileUp, Minus, PackageMinus, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -37,11 +38,14 @@ export default function SalesEntryPage() {
   const canSettings = useCan('settings');
 
   // Ana menüdeki fiyat ve kategori bilgisi
+  const branchMenu = useCurrentBranch()?.menuId ?? null;
   const listing = useMemo(() => {
     const m = new Map<string, { price: number | null; category: string }>();
-    for (const menu of data.menus) for (const c of menu.categories) for (const it of c.items) if (!m.has(it.productId)) m.set(it.productId, { price: it.price, category: c.name });
+    // şubenin menüsü önce: aynı ürün birden çok menüdeyse şubenin fiyatı geçerli
+    const menus = [...data.menus].sort((a, b) => Number(b.id === branchMenu) - Number(a.id === branchMenu));
+    for (const menu of menus) for (const c of menu.categories) for (const it of c.items) if (!m.has(it.productId)) m.set(it.productId, { price: it.price, category: c.name });
     return m;
-  }, [data.menus]);
+  }, [data.menus, branchMenu]);
 
   const loadStock = useCallback(async () => {
     try { setStock(new Map((await api.stock()).map((r: StockRow) => [r.ingredientId, r.qty]))); } catch (e) { toast((e as Error).message, 'err'); }

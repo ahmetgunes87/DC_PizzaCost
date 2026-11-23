@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BranchesCard } from '../components/BranchesCard';
 import { BellRing, DatabaseBackup, Download, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
 import { getData, useStore } from '../store';
 import { api } from '../lib/api';
@@ -50,6 +51,8 @@ export default function SettingsPage() {
             <p className="mt-1 text-xs text-slate-500">Açıkken food cost ve kâr, satış fiyatından %{s.salesVatPct} KDV düşülerek hesaplanır (daha gerçekçi). Excel'deki hesap KDV'yi düşmüyordu; aynı sonuçlar için kapalı bırakın.</p>
           </div>
         </Card>
+
+        <BranchesCard />
 
         <Card title="Alarmlar" actions={<Button size="sm" icon={<BellRing className="h-3.5 w-3.5" />} onClick={async () => {
           try { const r = await api.runAlerts(); toast(r.created ? `${r.created} yeni bildirim oluştu` : 'Yeni uyarı yok'); } catch (e) { toast((e as Error).message, 'err'); }

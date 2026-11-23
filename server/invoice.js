@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { aiEnabled, structured } from './ai.js';
 import { T, getPool, insertMany, sql, withTx } from './db.js';
 import { httpError } from './repo.js';
+import { branchId } from './branch.js';
+
+const br = (rq) => rq.input('br', sql.NVarChar(64), branchId());
 
 /**
  * Faturalar: yapay zeka ile okuma (fotoğraf / PDF), arşiv (dosya veritabanında) ve mal girişi.
@@ -142,14 +145,14 @@ export function saveInvoice(b, userName) {
     }
     const ings = new Set((await new sql.Request(tx).query(`SELECT Id FROM ${T('Ingredients')}`)).recordset.map((r) => r.Id));
     const id = randomUUID();
-    await new sql.Request(tx).input('id', ID, id).input('no', sql.NVarChar(100), str(b.invoiceNo, 100)).input('d', sql.Date, d)
+    await br(new sql.Request(tx)).input('id', ID, id).input('no', sql.NVarChar(100), str(b.invoiceNo, 100)).input('d', sql.Date, d)
       .input('sid', ID, str(b.supplierId, 64)).input('sn', sql.NVarChar(200), str(b.supplierName, 200))
       .input('sub', sql.Decimal(19, 4), num(b.subtotal)).input('tot', sql.Decimal(19, 4), num(b.total))
       .input('fn', sql.NVarChar(260), str(b.file?.name, 260)).input('mt', sql.NVarChar(100), str(b.file?.mimeType, 100))
       .input('data', sql.VarBinary(sql.MAX), buf).input('src', sql.NVarChar(12), ['xml', 'ai', 'manual'].includes(b.source) ? b.source : 'manual')
       .input('lines', sql.NVarChar(sql.MAX), JSON.stringify(b.lines ?? []).slice(0, 2_000_000)).input('by', sql.NVarChar(200), str(userName, 200))
-      .query(`INSERT INTO ${T('Invoices')} (Id, InvoiceNo, InvoiceDate, SupplierId, SupplierName, Subtotal, Total, FileName, MimeType, FileData, Source, Lines, CreatedBy)
-              VALUES (@id, @no, @d, @sid, @sn, @sub, @tot, @fn, @mt, @data, @src, @lines, @by)`);
+      .query(`INSERT INTO ${T('Invoices')} (Id, InvoiceNo, InvoiceDate, SupplierId, SupplierName, Subtotal, Total, FileName, MimeType, FileData, Source, Lines, CreatedBy, BranchId)
+              VALUES (@id, @no, @d, @sid, @sn, @sub, @tot, @fn, @mt, @data, @src, @lines, @by, @br)`);
     const note = `Fatura ${b.invoiceNo ?? ''}${b.supplierName ? ` · ${b.supplierName}` : ''}`.trim().slice(0, 500);
     const rows = lines.map((l) => {
       if (!ings.has(l.ingredientId)) throw httpError(400, `Hammadde bulunamadı: ${l.name}`);
@@ -163,10 +166,10 @@ export function saveInvoice(b, userName) {
 
 export async function listInvoices({ limit = 100 } = {}) {
   const pool = await getPool();
-  const r = await pool.request().input('lim', sql.Int, Math.min(Math.max(Number(limit) || 100, 1), 500)).query(`
+  const r = await br(pool.request()).input('lim', sql.Int, Math.min(Math.max(Number(limit) || 100, 1), 500)).query(`
     SELECT TOP (@lim) i.Id, i.InvoiceNo, i.InvoiceDate, i.SupplierName, i.Subtotal, i.Total, i.FileName, i.MimeType, i.Source, i.CreatedBy, i.CreatedAt,
       DATALENGTH(i.FileData) AS Size, (SELECT COUNT(*) FROM ${T('StockMovements')} m WHERE m.InvoiceId = i.Id) AS Moves
-    FROM ${T('Invoices')} i ORDER BY i.InvoiceDate DESC, i.CreatedAt DESC`);
+    FROM ${T('Invoices')} i WHERE i.BranchId=@br ORDER BY i.InvoiceDate DESC, i.CreatedAt DESC`);
   return r.recordset.map((x) => ({
     id: x.Id, invoiceNo: x.InvoiceNo ?? '', date: isoDate(x.InvoiceDate), supplierName: x.SupplierName ?? '', subtotal: num(x.Subtotal), total: num(x.Total),
     fileName: x.FileName ?? '', mimeType: x.MimeType ?? '', size: x.Size ?? 0, source: x.Source, createdBy: x.CreatedBy ?? '',
@@ -176,7 +179,7 @@ export async function listInvoices({ limit = 100 } = {}) {
 
 export async function getInvoiceFile(id) {
   const pool = await getPool();
-  const x = (await pool.request().input('id', ID, id).query(`SELECT FileName, MimeType, FileData FROM ${T('Invoices')} WHERE Id=@id`)).recordset[0];
+  const x = (await br(pool.request()).input('id', ID, id).query(`SELECT FileName, MimeType, FileData FROM ${T('Invoices')} WHERE Id=@id AND BranchId=@br`)).recordset[0];
   if (!x || !x.FileData) throw httpError(404, 'Fatura dosyası yok');
   return { name: x.FileName || 'fatura', mimeType: x.MimeType || 'application/octet-stream', data: x.FileData };
 }
@@ -184,6 +187,8 @@ export async function getInvoiceFile(id) {
 /** Faturayı ve ondan oluşan stok girişlerini siler */
 export function deleteInvoice(id) {
   return withTx(async (tx) => {
+    const own = (await br(new sql.Request(tx)).input('id', ID, id).query(`SELECT 1 AS x FROM ${T('Invoices')} WHERE Id=@id AND BranchId=@br`)).recordset.length;
+    if (!own) throw httpError(404, 'Fatura bulunamadı');
     const r = await new sql.Request(tx).input('id', ID, id).query(`
       DELETE FROM ${T('StockMovements')} WHERE InvoiceId=@id; DECLARE @m INT = @@ROWCOUNT;
       DELETE FROM ${T('Invoices')} WHERE Id=@id; SELECT @@ROWCOUNT AS n, @m AS m`);

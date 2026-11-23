@@ -63,7 +63,13 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 const toUser = (r) => r && ({
   id: r.Id, username: r.Username, displayName: r.DisplayName, role: r.Role, active: !!r.Active,
   mustChangePassword: !!r.MustChangePassword, createdAt: r.CreatedAt?.toISOString?.() ?? null, lastLoginAt: r.LastLoginAt?.toISOString?.() ?? null,
+  // erişebildiği şubeler; null = tümü (yöneticiler her zaman tümü)
+  branches: r.Role === 'admin' ? null : parseBranches(r.Branches),
 });
+function parseBranches(v) {
+  if (!v) return null;
+  try { const a = JSON.parse(v); return Array.isArray(a) && a.length ? a.map(String) : null; } catch { return null; }
+}
 
 export async function userCount() {
   const pool = await getPool();
@@ -99,7 +105,7 @@ export async function createUser({ username, displayName, role, password, mustCh
   return toUser(await getUserRow('Id=@id', { id: [ID, id] }));
 }
 
-export async function updateUser(id, { displayName, role, active }) {
+export async function updateUser(id, { displayName, role, active, branches }) {
   const before = await getUserRow('Id=@id', { id: [ID, id] });
   if (!before) throw httpError(404, 'Kullanıcı bulunamadı');
   if (role !== undefined && !isRole(role)) throw httpError(400, 'Geçersiz rol');
@@ -114,7 +120,8 @@ export async function updateUser(id, { displayName, role, active }) {
   await pool.request().input('id', ID, id)
     .input('d', sql.NVarChar(200), displayName !== undefined ? String(displayName).slice(0, 200) : before.DisplayName)
     .input('r', sql.NVarChar(20), role ?? before.Role).input('a', sql.Bit, active ?? !!before.Active)
-    .query(`UPDATE ${T('Users')} SET DisplayName=@d, Role=@r, Active=@a WHERE Id=@id`);
+    .input('b', sql.NVarChar(sql.MAX), branches === undefined ? before.Branches ?? null : Array.isArray(branches) && branches.length ? JSON.stringify(branches.map(String).slice(0, 100)) : null)
+    .query(`UPDATE ${T('Users')} SET DisplayName=@d, Role=@r, Active=@a, Branches=@b WHERE Id=@id`);
   if (active === false || (role !== undefined && role !== before.Role)) await revokeSessions(id);
   return { before: toUser(before), after: toUser(await getUserRow('Id=@id', { id: [ID, id] })) };
 }

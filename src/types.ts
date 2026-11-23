@@ -249,7 +249,7 @@ export interface AppData {
 }
 
 // ------------------------------------------------------------------- stok
-export type MoveType = 'sale' | 'purchase' | 'count' | 'waste' | 'adjust' | 'prep';
+export type MoveType = 'sale' | 'purchase' | 'count' | 'waste' | 'adjust' | 'prep' | 'transfer';
 
 export interface StockRow {
   ingredientId: string;

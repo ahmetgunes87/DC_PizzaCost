@@ -29,6 +29,7 @@ import AllergensPage from './pages/AllergensPage';
 import RecipeCardPage from './pages/RecipeCardPage';
 import PrepPage from './pages/PrepPage';
 import QrMenuPage from './pages/QrMenuPage';
+import BranchComparePage from './pages/BranchComparePage';
 
 const PERM_TEXT: Partial<Record<Perm, string>> = {
   menus: 'menü ve topping fiyatlarını', recipes: 'reçeteleri', ingredients: 'hammaddeleri', suppliers: 'tedarikçi kayıtlarını', stock: 'stok kayıtlarını',
@@ -72,6 +73,7 @@ export default function App() {
         <Route path="stok" element={<Guard perm="stock"><StockPage /></Guard>} />
         <Route path="hazirlik" element={<PrepPage />} />
         <Route path="qr-menu" element={<Guard perm="settings"><QrMenuPage /></Guard>} />
+        <Route path="subeler" element={<BranchComparePage />} />
         <Route path="kullanicilar" element={<UsersPage />} />
         <Route path="degisiklik-gecmisi" element={<AuditPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

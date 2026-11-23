@@ -422,6 +422,63 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await putS({ enabled: false, token, menuIds: [], title: '', color: '#ea580c' });
   });
 
+  it('çoklu şube: ayrı stok ve satış, transfer, şube yetkisi, merkez karşılaştırma', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const ing = data.ingredients[13].id;
+    const list = (await call('GET', '/api/branches', undefined, { cookie: admin })).body;
+    expect(list.current).toBe('main');
+    expect(list.branches.some((b: any) => b.id === 'main')).toBe(true);
+    expect((await call('POST', '/api/branches', { name: 'Kadıköy' }, { cookie: viewer })).status).toBe(403);
+    const kb = (await call('POST', '/api/branches', { name: `Kadıköy ${Date.now()}`, menuId: data.menus[0].id }, { cookie: admin })).body;
+    const B = { 'X-Branch': kb.id };
+    const qtyIn = async (h: any = {}) => (await call('GET', '/api/stock', undefined, { cookie: admin, headers: h })).body.find((r: any) => r.ingredientId === ing)?.qty ?? 0;
+    const mainBefore = await qtyIn();
+    // B şubesine mal girişi ana şubeyi etkilemez
+    expect((await call('POST', '/api/stock/movements', [{ date: '2026-11-21', type: 'purchase', ingredientId: ing, qty: 3000, unitPrice: 10, note: '' }], { cookie: admin, headers: B })).status).toBe(200);
+    expect(await qtyIn(B)).toBe(3000);
+    expect(await qtyIn()).toBe(mainBefore);
+    // ana şubeden B'ye transfer
+    expect((await call('POST', '/api/stock/transfer', { date: '2026-11-21', toBranch: 'main', items: [{ ingredientId: ing, qty: 1 }] }, { cookie: admin })).status).toBe(400);
+    const tr = (await call('POST', '/api/stock/transfer', { date: '2026-11-21', toBranch: kb.id, note: 'takviye', items: [{ ingredientId: ing, qty: 500 }] }, { cookie: admin })).body;
+    expect(tr.items).toBe(1);
+    expect(await qtyIn()).toBe(mainBefore - 500);
+    expect(await qtyIn(B)).toBe(3500);
+    const ts = (await call('GET', '/api/stock/transfers', undefined, { cookie: admin, headers: B })).body;
+    expect(ts[0]).toMatchObject({ batchId: tr.batchId, outgoing: false, otherBranch: 'main' });
+    // alan şube geri alamaz, gönderen alır
+    expect((await call('DELETE', `/api/stock/transfers/${tr.batchId}`, undefined, { cookie: admin, headers: B })).status).toBe(404);
+    // satış şubeye yazılır; B'nin listesinde görünür, ana şubede görünmez
+    const o = (await call('POST', '/api/orders', { date: '2026-11-21', note: 'B', items: [{ productId: 'p1', productName: 'Margarita', qty: 2, unitCost: 100, unitPrice: 500 }], consumption: [{ ingredientId: ing, qty: 200 }] }, { cookie: admin, headers: B })).body;
+    expect(await qtyIn(B)).toBe(3300);
+    expect((await call('GET', '/api/orders?from=2026-11-21&to=2026-11-21', undefined, { cookie: admin })).body.some((x: any) => x.id === o.id)).toBe(false);
+    expect((await call('GET', '/api/orders?from=2026-11-21&to=2026-11-21', undefined, { cookie: admin, headers: B })).body.some((x: any) => x.id === o.id)).toBe(true);
+    // başka şubenin satışı silinemez
+    expect((await call('DELETE', `/api/orders/${o.id}`, undefined, { cookie: admin })).status).toBe(404);
+    // şube yetkisi: kasa yalnızca B
+    expect((await call('PUT', `/api/users/${ids.kasa}`, { branches: [kb.id] }, { cookie: admin })).status).toBe(200);
+    expect((await call('GET', '/api/branches', undefined, { cookie: cashier })).body).toMatchObject({ current: kb.id, branches: [expect.objectContaining({ id: kb.id })] });
+    expect((await call('GET', '/api/orders?from=2026-11-21&to=2026-11-21', undefined, { cookie: cashier, headers: { 'X-Branch': 'main' } })).status).toBe(403);
+    expect((await call('GET', '/api/orders?from=2026-11-21&to=2026-11-21', undefined, { cookie: cashier })).body.some((x: any) => x.id === o.id)).toBe(true);
+    expect((await call('PUT', `/api/users/${ids.kasa}`, { branches: null }, { cookie: admin })).status).toBe(200);
+    // merkez karşılaştırma
+    const cmp = (await call('GET', '/api/branches/compare?from=2026-11-21&to=2026-11-21', undefined, { cookie: viewer })).body;
+    const rb = cmp.find((x: any) => x.branchId === kb.id);
+    expect(rb).toMatchObject({ revenue: 1000, cost: 200, orders: 1 });
+    expect(rb.ingredients.find((x: any) => x.ingredientId === ing)).toMatchObject({ purchased: 3000, transfer: 500 });
+    expect((await call('GET', '/api/branches/compare?from=2026-11-21&to=2026-11-21', undefined, { cookie: cashier })).status).toBe(403);
+    // yedek şubeyi korur
+    const backup = (await call('GET', '/api/backup', undefined, { cookie: admin })).body;
+    expect(backup.salesOrders.find((x: any) => x.id === o.id).branchId).toBe(kb.id);
+    expect(backup.stockMovements.some((m: any) => m.branchId === kb.id && m.type === 'purchase')).toBe(true);
+    // temizlik: transferi geri al, kayıtlı şube silinemez → pasif
+    expect((await call('DELETE', `/api/stock/transfers/${tr.batchId}`, undefined, { cookie: admin })).body.deleted).toBe(2);
+    expect(await qtyIn()).toBe(mainBefore);
+    await call('DELETE', `/api/orders/${o.id}`, undefined, { cookie: admin, headers: B });
+    expect((await call('DELETE', `/api/branches/${kb.id}`, undefined, { cookie: admin })).status).toBe(400);
+    expect((await call('PUT', `/api/branches/${kb.id}`, { ...kb, active: false }, { cookie: admin })).body.active).toBe(false);
+    expect((await call('PUT', '/api/branches/main', { name: 'Merkez', active: false }, { cookie: admin })).status).toBe(400);
+  });
+
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const a = data.ingredients[7].id, b = data.ingredients[8].id;

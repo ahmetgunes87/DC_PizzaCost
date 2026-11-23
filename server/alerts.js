@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import { T, getPool, sql, withTx } from './db.js';
 import { loadAll } from './repo.js';
 import { countDates, stockSummary, variance } from './stock.js';
+import { MAIN, runInBranch } from './branch.js';
 import { affectedProducts, productFoodCosts } from './costing.js';
 import { httpError } from './repo.js';
 
@@ -259,50 +260,62 @@ export async function evaluateAlerts() {
     }
   } else for (const id of fcNow.keys()) next.set(`fc:${id}`, st.get(`fc:${id}`) ?? 'ok');
 
-  // 3) düşük stok
-  if (s.alertLowStock !== false) {
-    const stock = new Map((await stockSummary()).map((r) => [r.ingredientId, r.qty]));
-    const low = [];
-    for (const i of data.ingredients) {
-      if (!(i.minStock > 0)) continue;
-      const k = `stock:${i.id}`;
-      const q = stock.get(i.id) ?? 0;
-      const now = q < i.minStock ? 'low' : 'ok';
-      next.set(k, now);
-      if (!first && now === 'low' && st.get(k) !== 'low') low.push({ i, q });
-    }
-    if (low.length) {
-      const unit = (i, v) => {
-        const big = Math.abs(v) >= 1000 && (i.unit === 'g' || i.unit === 'ml');
-        return big ? `${(Math.round(v / 10) / 100).toLocaleString('tr-TR')} ${i.unit === 'g' ? 'kg' : 'lt'}` : `${(Math.round(v * 100) / 100).toLocaleString('tr-TR')} ${i.unit}`;
-      };
-      notes.push({
-        kind: 'stock', severity: low.some((x) => x.q <= 0) ? 'high' : 'medium',
-        title: low.length === 1 ? `${low[0].i.name} minimum stoğun altında` : `${low.length} hammadde minimum stoğun altında`,
-        body: low.slice(0, 15).map(({ i, q }) => `${i.name}: ${unit(i, q)} (min. ${unit(i, i.minStock)})`).join('\n'), link: '/siparis',
-      });
-    }
-  }
-
-  // 4) sayım kaybı (yeni sayım dönemi)
-  const varPct = Number(s.alertVariancePct ?? 10);
-  const dates = (await countDates()).map((d) => d.date);
-  if (dates.length >= 2) {
-    const [to, from] = dates;
-    const k = `variance:${from}:${to}`;
-    next.set(k, '1');
-    if (!first && !st.has(k) && varPct > 0) {
-      const rows = (await variance({ from, to })).map((r) => ({ ...r, ing: ingById.get(r.ingredientId) })).filter((r) => r.ing && r.counted && r.sold > 0);
-      const bad = rows.map((r) => ({ ...r, value: r.unexplained * stockValue(r.ing), pct: (r.unexplained / r.sold) * 100 }))
-        .filter((r) => r.pct > varPct && r.value >= 50).sort((a, b) => b.value - a.value);
-      if (bad.length) {
-        const total = bad.reduce((a, r) => a + r.value, 0);
-        notes.push({
-          kind: 'variance', severity: 'high', title: `Sayım ${from.slice(8)}.${from.slice(5, 7)}–${to.slice(8)}.${to.slice(5, 7)}: ${bad.length} hammaddede açıklanamayan kayıp (${money(total)})`,
-          body: bad.slice(0, 10).map((r) => `${r.ing.name}: ${money(r.value)} (teorik tüketimin ${p1(r.pct)}'i)`).join('\n'), link: '/varyans',
-        });
+  // 3–4) şube bazında: düşük stok ve sayım kaybı (birden çok şube varsa başlıkta şube adı)
+  const branches = (await getPool().then((pool) => pool.request().query(`SELECT Id, Name FROM ${T('Branches')} WHERE Active=1 ORDER BY SortOrder, Name`))).recordset;
+  const multi = branches.length > 1;
+  for (const branch of branches.length ? branches : [{ Id: MAIN, Name: '' }]) {
+    const bk = (k) => (branch.Id === MAIN ? k : k.replace(':', `:${branch.Id}:`));
+    const tag = multi ? `${branch.Name}: ` : '';
+    // yeni eklenen şubenin ilk değerlendirmesi sessizdir (mevcut durum bildirim yağdırmaz)
+    const bFirst = first || (branch.Id !== MAIN && !st.has(`binit:${branch.Id}`));
+    next.set(`binit:${branch.Id}`, '1');
+    await runInBranch(branch.Id, async () => {
+      if (s.alertLowStock !== false) {
+        const stock = new Map((await stockSummary()).map((r) => [r.ingredientId, r.qty]));
+        const low = [];
+        for (const i of data.ingredients) {
+          if (!(i.minStock > 0)) continue;
+          const k = bk(`stock:${i.id}`);
+          const q = stock.get(i.id) ?? 0;
+          const now = q < i.minStock ? 'low' : 'ok';
+          next.set(k, now);
+          if (!bFirst && now === 'low' && st.get(k) !== 'low') low.push({ i, q });
+        }
+        if (low.length) {
+          const unit = (i, v) => {
+            const big = Math.abs(v) >= 1000 && (i.unit === 'g' || i.unit === 'ml');
+            return big ? `${(Math.round(v / 10) / 100).toLocaleString('tr-TR')} ${i.unit === 'g' ? 'kg' : 'lt'}` : `${(Math.round(v * 100) / 100).toLocaleString('tr-TR')} ${i.unit}`;
+          };
+          notes.push({
+            kind: 'stock', severity: low.some((x) => x.q <= 0) ? 'high' : 'medium',
+            title: tag + (low.length === 1 ? `${low[0].i.name} minimum stoğun altında` : `${low.length} hammadde minimum stoğun altında`),
+            body: low.slice(0, 15).map(({ i, q }) => `${i.name}: ${unit(i, q)} (min. ${unit(i, i.minStock)})`).join('\n'), link: '/siparis',
+          });
+        }
       }
-    }
+
+      // 4) sayım kaybı (yeni sayım dönemi)
+      const varPct = Number(s.alertVariancePct ?? 10);
+      const dates = (await countDates()).map((d) => d.date);
+      if (dates.length >= 2) {
+        const [to, from] = dates;
+        const k = bk(`variance:${from}:${to}`);
+        next.set(k, '1');
+        if (!bFirst && !st.has(k) && varPct > 0) {
+          const rows = (await variance({ from, to })).map((r) => ({ ...r, ing: ingById.get(r.ingredientId) })).filter((r) => r.ing && r.counted && r.sold > 0);
+          const bad = rows.map((r) => ({ ...r, value: r.unexplained * stockValue(r.ing), pct: (r.unexplained / r.sold) * 100 }))
+            .filter((r) => r.pct > varPct && r.value >= 50).sort((a, b) => b.value - a.value);
+          if (bad.length) {
+            const total = bad.reduce((a, r) => a + r.value, 0);
+            notes.push({
+              kind: 'variance', severity: 'high', title: `${tag}Sayım ${from.slice(8)}.${from.slice(5, 7)}–${to.slice(8)}.${to.slice(5, 7)}: ${bad.length} hammaddede açıklanamayan kayıp (${money(total)})`,
+              body: bad.slice(0, 10).map((r) => `${r.ing.name}: ${money(r.value)} (teorik tüketimin ${p1(r.pct)}'i)`).join('\n'), link: '/varyans',
+            });
+          }
+        }
+      }
+
+    });
   }
   next.set('init', '1');
 

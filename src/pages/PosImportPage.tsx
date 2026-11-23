@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCurrentBranch } from '../lib/branch';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Check, CheckCheck, FileSpreadsheet, RotateCcw, Save, Trash2, Upload, Wand2, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -89,11 +90,14 @@ export default function PosImportPage() {
 
   // ---- ürün eşleştirme (kayıtlı + bu oturumdaki düzenlemeler)
   const [edits, setEdits] = useState<Map<string, PosMapping>>(new Map());
+  const branchMenu = useCurrentBranch()?.menuId ?? null;
   const listing = useMemo(() => {
     const m = new Map<string, { price: number | null; category: string }>();
-    for (const menu of data.menus) for (const c of menu.categories) for (const it of c.items) if (!m.has(it.productId)) m.set(it.productId, { price: it.price, category: c.name });
+    // şubenin menüsü önce: aynı ürün birden çok menüdeyse şubenin fiyatı geçerli
+    const menus = [...data.menus].sort((a, b) => Number(b.id === branchMenu) - Number(a.id === branchMenu));
+    for (const menu of menus) for (const c of menu.categories) for (const it of c.items) if (!m.has(it.productId)) m.set(it.productId, { price: it.price, category: c.name });
     return m;
-  }, [data.menus]);
+  }, [data.menus, branchMenu]);
   const pickItems: PickItem[] = useMemo(() => data.products.filter((p) => !p.archived)
     .map((p) => ({ id: p.id, name: p.name, group: listing.get(p.id)?.category ?? (p.lines.length ? 'Menüde değil' : 'Reçetesi yok') }))
     .sort((a, b) => a.name.localeCompare(b.name, 'tr')), [data.products, listing]);

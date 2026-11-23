@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ClipboardCheck, History, PackagePlus, Paperclip, Plus, ShoppingBasket, Trash2, TrendingDown, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, ClipboardCheck, History, PackagePlus, Paperclip, Plus, ShoppingBasket, Trash2, TrendingDown, Wallet } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
@@ -12,9 +12,10 @@ import {
 } from '../components/ui';
 import type { Ingredient, MoveType, StockMovement, StockRow } from '../types';
 import { IngredientPicker, type PickItem } from '../components/IngredientPicker';
+import { useBranch } from '../lib/branch';
 
-export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme', prep: 'Ara reçete üretimi' };
-const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber', prep: 'slate' };
+export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme', prep: 'Ara reçete üretimi', transfer: 'Transfer' };
+const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber', prep: 'slate', transfer: 'blue' };
 
 type K = 'name' | 'group' | 'qty' | 'value' | 'last';
 
@@ -32,7 +33,8 @@ export default function StockPage() {
   const [q, setQ] = useState('');
   const [group, setGroup] = useState('');
   const [filter, setFilter] = useState<'all' | 'tracked' | 'low'>('tracked');
-  const [modal, setModal] = useState<null | { kind: 'purchase' | 'waste'; ingredientId?: string } | { kind: 'count' } | { kind: 'history'; ingredientId: string }>(null);
+  const [modal, setModal] = useState<null | { kind: 'purchase' | 'waste'; ingredientId?: string } | { kind: 'count' } | { kind: 'transfer' } | { kind: 'history'; ingredientId: string }>(null);
+  const otherBranches = useBranch((s) => s.branches.filter((b) => b.active && b.id !== s.current));
   const { sort, toggle } = useSort<K>('name');
 
   const load = useCallback(async () => {
@@ -68,6 +70,7 @@ export default function StockPage() {
       <PageHeader title="Stok" subtitle="Hammadde stokları satış girişleri, mal girişleri, sayım ve fire kayıtlarıyla güncellenir. Miktarlar temel birimde (g, ml, adet) tutulur."
         actions={<>
           <Link to="/siparis"><Button keepEnabled icon={<ShoppingBasket className="h-4 w-4" />}>Sipariş önerisi</Button></Link>
+          {otherBranches.length > 0 && <Button icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setModal({ kind: 'transfer' })}>Transfer</Button>}
           <Button icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => setModal({ kind: 'count' })}>Sayım gir</Button>
           <Button icon={<TrendingDown className="h-4 w-4" />} onClick={() => setModal({ kind: 'waste' })}>Fire kaydı</Button>
           <Button variant="primary" icon={<PackagePlus className="h-4 w-4" />} onClick={() => setModal({ kind: 'purchase' })}>Mal girişi</Button>
@@ -139,6 +142,7 @@ export default function StockPage() {
       {modal?.kind === 'purchase' || modal?.kind === 'waste' ? (
         <MoveModal kind={modal.kind} initialIngredient={modal.ingredientId} stock={stock} onClose={() => setModal(null)} onSaved={load} />
       ) : null}
+      {modal?.kind === 'transfer' && <TransferModal stock={stock} onClose={() => setModal(null)} onSaved={load} />}
       {modal?.kind === 'count' && <CountModal stock={stock ?? new Map()} groups={groups} onClose={() => setModal(null)} onSaved={load} />}
       {modal?.kind === 'history' && <HistoryModal ingredientId={modal.ingredientId} onClose={() => setModal(null)} onChanged={load} />}
     </div>
@@ -381,6 +385,71 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
   );
 }
 
+// ----------------------------------------------------------------- transfer
+function TransferModal({ stock, onClose, onSaved }: { stock: Map<string, StockRow> | null; onClose: () => void; onSaved: () => void }) {
+  const ingredients = useStore((s) => s.ingredients);
+  const { branches, current } = useBranch();
+  const targets = branches.filter((b) => b.active && b.id !== current);
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  const stockQty = useMemo(() => new Map([...(stock ?? new Map<string, StockRow>()).values()].map((r) => [r.ingredientId, r.qty])), [stock]);
+  const newRow = (): MoveRow => ({ key: uid('t'), ingredientId: '', qty: null, unitIdx: 0, price: null });
+  const [rows, setRows] = useState<MoveRow[]>([newRow()]);
+  const [to, setTo] = useState(targets[0]?.id ?? '');
+  const [date, setDate] = useState(today());
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const upd = (key: string, p: Partial<MoveRow>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  const ready = rows.filter((r) => r.ingredientId && r.qty && r.qty > 0);
+  const fromName = branches.find((b) => b.id === current)?.name ?? '';
+  const toName = targets.find((b) => b.id === to)?.name ?? '';
+  const save = async () => {
+    const list = ready.map((r) => { const ing = ingredients.find((i) => i.id === r.ingredientId)!; return { ing, qty: r.qty! * (inputUnits(ing)[r.unitIdx]?.factor ?? 1) }; });
+    if (!(await confirm(<div className="space-y-2"><p><b>{fromName}</b> → <b>{toName}</b> · {fmtDate(date)}</p>
+      <ul className="list-disc pl-5">{list.map((x) => <li key={x.ing.id}>{x.ing.name}: {fmtStock(x.qty, x.ing.unit)}</li>)}</ul>
+      <p className="text-xs text-slate-500">Bu şubenin stoğundan düşer, hedef şubenin stoğuna girer.</p></div>, { title: 'Transferi kaydet', okLabel: 'Kaydet', tone: 'primary' }))) return;
+    setSaving(true);
+    try {
+      await api.transfer({ date, toBranch: to, note, items: list.map((x) => ({ ingredientId: x.ing.id, qty: Math.round(x.qty * 1e6) / 1e6 })) });
+      toast(`${list.length} kalem ${toName} şubesine transfer edildi`);
+      onSaved(); onClose();
+    } catch (e) { toast((e as Error).message, 'err'); } finally { setSaving(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title="Şubeler arası transfer" size="xl" footer={<>
+      <Button onClick={onClose}>Vazgeç</Button>
+      <Button variant="primary" disabled={!ready.length || !to || saving} onClick={save}>{saving ? 'Kaydediliyor…' : `${ready.length} kalemi gönder`}</Button>
+    </>}>
+      <div className="mb-3 grid gap-3 sm:grid-cols-[150px_200px_1fr]">
+        <Field label="Tarih"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label={`${fromName} →`}><Select value={to} onChange={(e) => setTo(e.target.value)}>{targets.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
+        <Field label="Not"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ör. Hafta sonu takviyesi" /></Field>
+      </div>
+      <table className={tableCls}>
+        <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500"><th className="px-3 py-2">Hammadde</th><th className="w-32 px-3 py-2 text-right">Miktar</th><th className="w-44 px-3 py-2">Birim</th><th className="w-10"></th></tr></thead>
+        <tbody>
+          {rows.map((r) => {
+            const ing = ingredients.find((i) => i.id === r.ingredientId);
+            return (
+              <tr key={r.key}>
+                <td>
+                  <IngredientPicker value={r.ingredientId} ingredients={ingredients} stock={stockQty} autoFocus={!r.ingredientId} onChange={(id) => upd(r.key, { ingredientId: id, unitIdx: 0 })} />
+                  {ing && <p className="mt-0.5 px-1 text-xs text-slate-500">Bu şubede: {fmtStock(stockQty.get(ing.id) ?? 0, ing.unit)}</p>}
+                </td>
+                <td><NumInput compact allowEmpty value={r.qty} digits={3} onChange={(v) => upd(r.key, { qty: v })} /></td>
+                <td><Select className="h-8" value={r.unitIdx} disabled={!ing} onChange={(e) => upd(r.key, { unitIdx: Number(e.target.value) })}>{(ing ? inputUnits(ing) : []).map((u, k) => <option key={k} value={k}>{u.label}</option>)}</Select></td>
+                <td><IconButton title="Kaldır" onClick={() => setRows(rows.length > 1 ? rows.filter((x) => x.key !== r.key) : [newRow()])}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <Button size="sm" className="mt-3" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setRows([...rows, newRow()])}>Satır ekle</Button>
+      {dialog}
+    </Modal>
+  );
+}
+
 // ----------------------------------------------------------------- sayım
 function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, StockRow>; groups: string[]; onClose: () => void; onSaved: () => void }) {
   const ingredients = useStore((s) => s.ingredients);
@@ -488,7 +557,7 @@ function MovementList({ moves, onDelete }: { moves: StockMovement[]; onDelete: (
                 {m.invoiceId && <a href={`/api/invoices/${encodeURIComponent(m.invoiceId)}/file`} target="_blank" rel="noreferrer noopener" title="Faturayı aç" className="mr-1 inline-flex align-middle text-brand-700"><Paperclip className="h-3.5 w-3.5" /></a>}
                 {moveDetail(m, engine, supplierName)}
               </td>
-              <td>{m.type !== 'sale' && <IconButton title="Hareketi sil" className="hover:text-rose-600" onClick={() => onDelete(m)}><Trash2 className="h-3.5 w-3.5" /></IconButton>}</td>
+              <td>{m.type !== 'sale' && !(m.type === 'transfer' && m.qty > 0) && <IconButton title={m.type === 'transfer' ? 'Transferi geri al' : 'Hareketi sil'} className="hover:text-rose-600" onClick={() => onDelete(m)}><Trash2 className="h-3.5 w-3.5" /></IconButton>}</td>
             </tr>
           );
         })}
@@ -501,6 +570,12 @@ function useDeleteMove(reload: () => void, onChanged: () => void) {
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const del = async (m: StockMovement) => {
+    if (m.type === 'transfer') {
+      if (!m.batchId || m.qty > 0) { toast('Transferi gönderen şube geri alabilir', 'err'); return; }
+      if (!(await confirm('Bu transfer geri alınsın mı? Partinin tüm kalemleri iki şubeden de silinir.'))) return;
+      try { const r = await api.deleteTransfer(m.batchId); toast(`Transfer geri alındı (${r.deleted} hareket)`); reload(); onChanged(); } catch (e) { toast((e as Error).message, 'err'); }
+      return;
+    }
     const product = m.batchId && m.productId ? useStore.getState().products.find((p) => p.id === m.productId)?.name ?? 'ürün' : null;
     const msg = product
       ? `Bu kayıt "${product} × ${(m.productQty ?? 0).toLocaleString('tr-TR')}" ürün firesine ait. Firenin tüm hammadde hareketleri birlikte silinsin mi? Stok buna göre düzeltilir.`

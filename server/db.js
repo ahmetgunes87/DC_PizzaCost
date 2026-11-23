@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import sql from 'mssql';
+import { BRANCH_TABLES, branchId } from './branch.js';
 
 const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|evet)$/i.test(v));
 
@@ -81,8 +82,15 @@ export async function withTx(fn) {
  * Çok satırlı parametreli INSERT. SQL Server'ın 2100 parametre sınırına göre parçalara böler.
  * columns: [{ name, type }]  rows: [[v1, v2, ...]]
  */
-export async function insertMany(tx, table, columns, rows) {
-  if (!rows.length) return;
+export async function insertMany(tx, table, columnsIn, rowsIn) {
+  if (!rowsIn.length) return;
+  // şubeye ait tablolarda şube sütunu verilmemişse isteğin şubesi yazılır
+  let columns = columnsIn, rows = rowsIn;
+  if (BRANCH_TABLES.has(table) && !columnsIn.some((c) => c.name === 'BranchId')) {
+    const b = branchId();
+    columns = [...columnsIn, { name: 'BranchId', type: sql.NVarChar(64) }];
+    rows = rowsIn.map((r) => [...r, b]);
+  }
   const perRow = columns.length;
   const chunk = Math.max(1, Math.floor(2000 / perRow));
   for (let i = 0; i < rows.length; i += chunk) {

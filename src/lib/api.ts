@@ -12,6 +12,12 @@ export interface HistoryEntry {
   changes: { f: string; from?: unknown; to?: unknown }[];
 }
 
+export interface Branch { id: string; name: string; menuId: string | null; address: string; active: boolean; sortOrder: number }
+export interface BranchCompare {
+  branchId: string; name: string; active: boolean; orders: number; days: number; revenue: number; cost: number; qty: number; counts: number;
+  ingredients: { ingredientId: string; waste: number; loss: number; purchased: number; purchaseUnits: number; transfer: number }[];
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly details?: Record<string, unknown>) {
     super(message);
@@ -21,6 +27,10 @@ export class ApiError extends Error {
 /** Oturum düştüğünde (401) haber verilecek dinleyici — auth store bağlanır */
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
+
+/** Seçili şube: stok, satış, sayım, hazırlık, sipariş ve fatura istekleri bu şubede çalışır */
+let requestBranch = '';
+export const setRequestBranch = (b: string) => { requestBranch = b; };
 
 async function request<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   let res: Response;
@@ -32,6 +42,7 @@ async function request<T>(method: string, url: string, body?: unknown, headers: 
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         // CSRF koruması: sunucu veri değiştiren isteklerde bu başlığı ister
         'X-CostApp': '1',
+        ...(requestBranch ? { 'X-Branch': requestBranch } : {}),
         ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -96,6 +107,12 @@ export const api = {
   prepCount: (b: { date: string; counts: { subRecipeId: string; counted: number }[] }) => request<{ added: number }>('POST', '/api/prep/count', b),
   prepWaste: (b: { date: string; note?: string; items: { subRecipeId: string; qty: number }[] }) => request<{ added: number }>('POST', '/api/prep/waste', b),
   deletePrepMove: (id: string) => request<{ deleted: number }>('DELETE', `/api/prep/moves/${encodeURIComponent(id)}`),
+  branches: () => request<{ current: string; branches: Branch[] }>('GET', '/api/branches'),
+  saveBranch: (b: Partial<Branch> & { name: string }) => (b.id ? request<Branch>('PUT', `/api/branches/${encodeURIComponent(b.id)}`, b) : request<Branch>('POST', '/api/branches', b)),
+  deleteBranch: (id: string) => request<{ ok: true }>('DELETE', `/api/branches/${encodeURIComponent(id)}`),
+  compareBranches: (from: string, to: string) => request<BranchCompare[]>('GET', `/api/branches/compare?${qs({ from, to })}`),
+  transfer: (b: { date: string; toBranch: string; note?: string; items: { ingredientId: string; qty: number }[] }) => request<{ batchId: string; items: number; to: string }>('POST', '/api/stock/transfer', b),
+  deleteTransfer: (batchId: string) => request<{ deleted: number }>('DELETE', `/api/stock/transfers/${encodeURIComponent(batchId)}`),
   aiStatus: () => request<{ enabled: boolean }>('GET', '/api/ai/status'),
   suggestNutrition: (items: { id: string; name: string; group: string; basis: string }[]) =>
     request<{ items: NutritionSuggestion[]; model: string }>('POST', '/api/ai/nutrition', { items }),
@@ -155,7 +172,7 @@ export const api = {
   changePassword: (current: string, password: string) => request<{ ok: boolean }>('POST', '/api/auth/change-password', { current, password }),
   users: () => request<User[]>('GET', '/api/users'),
   createUser: (b: { username: string; displayName: string; role: Role; password: string }) => request<User>('POST', '/api/users', b),
-  updateUser: (id: string, b: Partial<Pick<User, 'displayName' | 'role' | 'active'>>) => request<User>('PUT', `/api/users/${encodeURIComponent(id)}`, b),
+  updateUser: (id: string, b: Partial<Pick<User, 'displayName' | 'role' | 'active' | 'branches'>>) => request<User>('PUT', `/api/users/${encodeURIComponent(id)}`, b),
   resetPassword: (id: string, password: string) => request<{ ok: boolean }>('POST', `/api/users/${encodeURIComponent(id)}/password`, { password }),
   audit: (q: { entity?: string; entityId?: string; user?: string; from?: string; to?: string; q?: string; limit?: number } = {}) =>
     request<AuditEntry[]>('GET', `/api/audit?${qs(q)}`),

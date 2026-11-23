@@ -175,15 +175,15 @@ Gereksinim: satış geçmişi (madde 2).
 
 ---
 
-## 11. Çoklu şube — **Öncelik: Orta** · Efor: L
+## 11. Çoklu şube — **Öncelik: Orta** · Efor: L · ✅ Tamamlandı
 
 Altyapının bir kısmı (birden fazla menü) hazır.
 
-- [ ] Şube tanımı; kullanıcıların şubelere atanması (rol/yetki altyapısı hazır, madde 1)
-- [ ] Şube bazında stok, satış, sayım ve menü fiyatları; ortak reçete havuzu
-- [ ] Şubeler arası transfer (stok hareketi)
-- [ ] Şube bazında POS aktarımı, sipariş, fatura ve alarmlar (madde 2–6)
-- [ ] Merkez paneli: şubeleri karşılaştırma (ciro, food cost, varyans)
+- [x] Şube tanımı; kullanıcıların şubelere atanması (rol/yetki altyapısı hazır, madde 1)
+- [x] Şube bazında stok, satış, sayım ve menü fiyatları (şubeye menü atanır); ortak reçete havuzu
+- [x] Şubeler arası transfer (stok hareketi)
+- [x] Şube bazında POS aktarımı, sipariş, fatura ve alarmlar (madde 2–6)
+- [x] Merkez paneli: şubeleri karşılaştırma (ciro, food cost, varyans)
 
 **Kabul:** İki şube ayrı stok tutar; merkez panelinde yan yana karşılaştırılır.
 
@@ -242,6 +242,7 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Çoklu şube: şube seçici, şubeye ait stok/satış/sayım/hazırlık/sipariş/fatura, transfer, kullanıcı-şube yetkisi, şube bazında alarm, merkez karşılaştırma (madde 11)
 - [x] Dijital (QR) menü: girişsiz herkese açık sayfa, TR/EN, alerjen/kalori, logo/renk, masa QR kodları (madde 10)
 - [x] Hazırlık planı: haftanın günü bazında satış tahmini, ara reçete ihtiyacı, hazırlık stoğu, üretim kaydı, mutfak görünümü (madde 9)
 - [x] Reçete kartı: ürün/ara reçete fotoğrafı, hazırlanış adımları, A4/A5 yazdırma (maliyetli/maliyetsiz), sürüm geçmişi ve geri alma (madde 8)

@@ -163,6 +163,16 @@ const tables = [
     CreatedBy    NVARCHAR(200) NULL,
     CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
 
+  // Şubeler: stok, satış, sayım, hazırlık, sipariş ve fatura şubeye aittir; reçeteler ve hammaddeler ortaktır
+  ['Branches', `
+    Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
+    Name         NVARCHAR(200) NOT NULL,
+    MenuId       NVARCHAR(64)  NULL,
+    Address      NVARCHAR(500) NULL,
+    Active       BIT           NOT NULL DEFAULT 1,
+    SortOrder    INT           NOT NULL DEFAULT 0,
+    CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
+
   // ---- kullanıcılar ve güvenlik
   ['Users', `
     Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
@@ -326,6 +336,14 @@ const tables = [
 
 /** Sonradan eklenen sütunlar (mevcut tablolara ALTER ile eklenir) */
 const columns = [
+  // çoklu şube: mevcut kayıtlar ana şubeye (main) atanır
+  ['StockMovements', 'BranchId', `NVARCHAR(64) NOT NULL CONSTRAINT DF_${SCHEMA}_StockMovements_Branch DEFAULT N'main'`],
+  ['SalesOrders', 'BranchId', `NVARCHAR(64) NOT NULL CONSTRAINT DF_${SCHEMA}_SalesOrders_Branch DEFAULT N'main'`],
+  ['SubStockMovements', 'BranchId', `NVARCHAR(64) NOT NULL CONSTRAINT DF_${SCHEMA}_SubStockMovements_Branch DEFAULT N'main'`],
+  ['PurchaseOrders', 'BranchId', `NVARCHAR(64) NOT NULL CONSTRAINT DF_${SCHEMA}_PurchaseOrders_Branch DEFAULT N'main'`],
+  ['Invoices', 'BranchId', `NVARCHAR(64) NOT NULL CONSTRAINT DF_${SCHEMA}_Invoices_Branch DEFAULT N'main'`],
+  // kullanıcının erişebildiği şubeler (JSON dizi; NULL = tümü)
+  ['Users', 'Branches', 'NVARCHAR(MAX) NULL'],
   ['Ingredients', 'MinStock', 'DECIMAL(19,6) NULL'],
   // alerjen kodları (JSON dizi; NULL = girilmemiş) ve 100 g/ml başına besin değeri (JSON)
   ['Ingredients', 'Allergens', 'NVARCHAR(400) NULL'],
@@ -364,6 +382,9 @@ const indexes = [
   ['IX_SubStock_Sub', 'SubStockMovements', '(SubRecipeId, MoveDate)'],
   ['IX_SubStock_Batch', 'SubStockMovements', '(BatchId)'],
   ['IX_SubStock_Order', 'SubStockMovements', '(OrderId)'],
+  ['IX_StockMovements_Branch', 'StockMovements', '(BranchId, IngredientId, MoveDate)'],
+  ['IX_SalesOrders_Branch', 'SalesOrders', '(BranchId, OrderDate)'],
+  ['IX_SubStock_Branch', 'SubStockMovements', '(BranchId, SubRecipeId)'],
   ['IX_EntityHistory_Entity', 'EntityHistory', '(Collection, EntityId, Version DESC)'],
   ['IX_Notifications_At', 'Notifications', '(Kind, At DESC)'],
   ['IX_Invoices_No', 'Invoices', '(InvoiceNo, SupplierName)'],
@@ -402,6 +423,8 @@ export async function migrate(log = console.log) {
       END`);
     if (r.recordset?.length) log(`  + ${SCHEMA}.${table}.${col} sütunu eklendi`);
   }
+  // ana şube her zaman vardır
+  await pool.request().query(`IF NOT EXISTS (SELECT 1 FROM ${T('Branches')} WHERE Id=N'main') INSERT INTO ${T('Branches')} (Id, Name, SortOrder) VALUES (N'main', N'Merkez', 0)`);
   for (const [ix, table, cols] of indexes) {
     await pool.request().query(`
       IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'${ix}' AND object_id = OBJECT_ID(N'${SCHEMA}.${table}'))

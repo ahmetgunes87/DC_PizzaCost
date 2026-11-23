@@ -35,6 +35,8 @@ export interface User {
   mustChangePassword: boolean;
   createdAt?: string | null;
   lastLoginAt?: string | null;
+  /** Erişebildiği şubeler; null = tümü */
+  branches?: string[] | null;
 }
 
 export const canUser = (user: User | null | undefined, perm: Perm) => !!user && !!ROLES[user.role] && ROLES[user.role].perms.includes(perm);

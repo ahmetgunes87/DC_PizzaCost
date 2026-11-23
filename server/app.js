@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { getPool } from './db.js';
 import { COLLECTIONS, httpError, loadAll, readSeed, replaceAll } from './repo.js';
 import {
-  addMovements, createOrder, deleteMovement, deleteOrder, exportStock, listMovements, listOrders, stockCount, stockSummary,
+  addMovements, createOrder, deleteMovement, deleteOrder, deleteTransfer, exportStock, listMovements, listOrders, listTransfers, stockCount, stockSummary, transferStock,
   countDates, variance, deletePosMapping, deletePosTemplate, importPos, posConfig, posOrdersOn, savePosMappings, savePosTemplate,
 } from './stock.js';
 import {
@@ -17,6 +17,7 @@ import {
 import { audit, entityLabel, getHistoryVersion, listAudit, listHistory, rebuildVersions, versionMap, versionedDelete, versionedPut } from './audit.js';
 import { getImage, saveImage, sendImage } from './images.js';
 import { mountQrMenu } from './qrmenu.js';
+import { branchMiddleware, compareBranches, deleteBranch, listBranches, saveBranch } from './branches.js';
 import { deleteSubMove, forecast, listSubMoves, recordProduction, subCount, subStock, subWaste } from './prep.js';
 import { COLLECTION_PERM, ROLES, can } from './perms.js';
 import {
@@ -128,6 +129,34 @@ export function createApp() {
     next();
   });
 
+  // şube bağlamı: stok, satış, sayım, hazırlık, sipariş ve fatura istekleri seçili şubede çalışır
+  app.use('/api', branchMiddleware());
+  app.get('/api/branches', wrap(async (req, res) => {
+    const list = await listBranches();
+    const allowed = req.user.branches;
+    res.json({ current: req.branch, branches: list.filter((b) => !allowed || allowed.includes(b.id)) });
+  }));
+  app.post('/api/branches', requirePerm('settings'), wrap(async (req, res) => {
+    const b = await saveBranch(null, req.body ?? {});
+    await audit(null, { user: req.user, action: 'create', entity: 'settings', entityId: b.id, entityName: `Şube: ${b.name}` });
+    res.json(b);
+  }));
+  app.put('/api/branches/:id', requirePerm('settings'), wrap(async (req, res) => {
+    const b = await saveBranch(req.params.id, req.body ?? {});
+    await audit(null, { user: req.user, action: 'update', entity: 'settings', entityId: b.id, entityName: `Şube: ${b.name}` });
+    res.json(b);
+  }));
+  app.delete('/api/branches/:id', requirePerm('settings'), wrap(async (req, res) => {
+    await deleteBranch(req.params.id);
+    await audit(null, { user: req.user, action: 'delete', entity: 'settings', entityId: req.params.id, entityName: 'Şube silindi' });
+    res.json({ ok: true });
+  }));
+  app.get('/api/branches/compare', wrap(async (req, res) => {
+    if (req.user.role === 'cashier') throw httpError(403, 'Bu rapor için yetkiniz yok');
+    const allowed = req.user.branches;
+    res.json((await compareBranches(req.query)).filter((b) => !allowed || allowed.includes(b.branchId)));
+  }));
+
   // sistem bilgisi (yalnızca giriş yapmış kullanıcılar)
   app.get('/api/system', wrap(async (_req, res) => {
     const pool = await getPool();
@@ -149,6 +178,7 @@ export function createApp() {
     if (before.displayName !== after.displayName) changes.push({ f: 'Ad', from: before.displayName, to: after.displayName });
     if (before.role !== after.role) changes.push({ f: 'Rol', from: ROLES[before.role].label, to: ROLES[after.role].label });
     if (before.active !== after.active) changes.push({ f: 'Durum', from: before.active ? 'Aktif' : 'Pasif', to: after.active ? 'Aktif' : 'Pasif' });
+    if (JSON.stringify(before.branches) !== JSON.stringify(after.branches)) changes.push({ f: 'Şubeler', from: before.branches?.join(', ') ?? 'Tümü', to: after.branches?.join(', ') ?? 'Tümü' });
     if (changes.length) await audit(null, { user: req.user, action: 'user', entity: 'users', entityId: after.id, entityName: after.username, changes });
     res.json(after);
   }));
@@ -209,6 +239,17 @@ export function createApp() {
     const added = await stockCount(req.body ?? {});
     await audit(null, { user: req.user, action: 'create', entity: 'stock', entityName: `Sayım (${req.body?.date}) · ${added} kalemde fark` });
     res.json({ added });
+  }));
+  app.post('/api/stock/transfer', requirePerm('stock'), wrap(async (req, res) => {
+    const r = await transferStock(req.body ?? {});
+    await audit(null, { user: req.user, action: 'create', entity: 'stock', entityId: r.batchId, entityName: `Transfer → ${r.to} · ${r.items} kalem` });
+    res.json(r);
+  }));
+  app.get('/api/stock/transfers', requirePerm('stock'), wrap(async (req, res) => res.json(await listTransfers(req.query))));
+  app.delete('/api/stock/transfers/:batch', requirePerm('stock'), wrap(async (req, res) => {
+    const r = await deleteTransfer(req.params.batch);
+    await audit(null, { user: req.user, action: 'delete', entity: 'stock', entityId: req.params.batch, entityName: 'Transfer geri alındı' });
+    res.json(r);
   }));
   app.delete('/api/stock/movements/:id', requirePerm('stock'), wrap(async (req, res) => {
     const { deleted } = await deleteMovement(req.params.id);

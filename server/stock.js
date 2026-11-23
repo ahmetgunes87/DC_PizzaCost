@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { T, getPool, insertMany, sql, withTx } from './db.js';
 import { httpError } from './repo.js';
+import { MAIN, branchId, runInBranch } from './branch.js';
+
+/** İsteğin şubesini @br parametresi olarak ekler */
+const br = (rq) => rq.input('br', sql.NVarChar(64), branchId());
 
 const ID = sql.NVarChar(64);
 const DEC = sql.Decimal(19, 6);
@@ -13,7 +17,7 @@ const toDate = (s) => {
 };
 const str = (v, max) => (v === null || v === undefined || v === '' ? null : String(v).slice(0, max));
 
-export const MOVE_TYPES = ['sale', 'purchase', 'count', 'waste', 'adjust', 'prep'];
+export const MOVE_TYPES = ['sale', 'purchase', 'count', 'waste', 'adjust', 'prep', 'transfer'];
 
 const MOVE_COLS = [
   { name: 'Id', type: ID }, { name: 'MoveDate', type: sql.Date }, { name: 'MoveType', type: sql.NVarChar(12) },
@@ -65,11 +69,11 @@ async function existingIngredients(tx) {
 // ------------------------------------------------------------- stok durumu
 export async function stockSummary() {
   const pool = await getPool();
-  const r = await pool.request().query(`
+  const r = await br(pool.request()).query(`
     SELECT IngredientId, SUM(Qty) AS Qty, MAX(MoveDate) AS LastMove,
            SUM(CASE WHEN MoveType='sale' THEN -Qty ELSE 0 END) AS SoldQty,
            SUM(CASE WHEN MoveType='purchase' THEN Qty ELSE 0 END) AS PurchasedQty
-    FROM ${T('StockMovements')} GROUP BY IngredientId`);
+    FROM ${T('StockMovements')} WHERE BranchId=@br GROUP BY IngredientId`);
   return r.recordset.map((x) => ({
     ingredientId: x.IngredientId, qty: num(x.Qty), lastMove: isoDate(x.LastMove), soldQty: num(x.SoldQty), purchasedQty: num(x.PurchasedQty),
   }));
@@ -77,8 +81,8 @@ export async function stockSummary() {
 
 export async function listMovements({ ingredientId, from, to, type, limit = 500 } = {}) {
   const pool = await getPool();
-  const rq = pool.request();
-  const where = [];
+  const rq = br(pool.request());
+  const where = ['m.BranchId=@br'];
   if (ingredientId) { rq.input('ing', ID, ingredientId); where.push('m.IngredientId=@ing'); }
   if (from) { rq.input('from', sql.Date, toDate(from)); where.push('m.MoveDate>=@from'); }
   if (to) { rq.input('to', sql.Date, toDate(to)); where.push('m.MoveDate<=@to'); }
@@ -90,7 +94,7 @@ export async function listMovements({ ingredientId, from, to, type, limit = 500 
   const r = await rq.query(`
     SELECT TOP (@lim) m.*, o.Note AS OrderNote
     FROM ${T('StockMovements')} m LEFT JOIN ${T('SalesOrders')} o ON o.Id = m.OrderId
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    WHERE ${where.join(' AND ')}
     ORDER BY m.MoveDate DESC, m.CreatedAt DESC`);
   return r.recordset.map((m) => ({
     id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, ingredientId: m.IngredientId, qty: num(m.Qty),
@@ -131,7 +135,7 @@ export function stockCount({ date, note, counts }) {
   const d = toDate(date);
   return withTx(async (tx) => {
     const ings = await existingIngredients(tx);
-    const cur = new Map((await new sql.Request(tx).query(`SELECT IngredientId, SUM(Qty) AS Q FROM ${T('StockMovements')} GROUP BY IngredientId`))
+    const cur = new Map((await br(new sql.Request(tx)).query(`SELECT IngredientId, SUM(Qty) AS Q FROM ${T('StockMovements')} WHERE BranchId=@br GROUP BY IngredientId`))
       .recordset.map((r) => [r.IngredientId, Number(r.Q)]));
     const rows = [];
     for (const c of counts) {
@@ -150,13 +154,69 @@ export function stockCount({ date, note, counts }) {
 /** Hareketi siler. Ürün bazlı firede aynı kayda ait tüm hammadde hareketleri birlikte silinir. */
 export async function deleteMovement(id) {
   const pool = await getPool();
-  const r = await pool.request().input('id', ID, id).query(`SELECT MoveType, OrderId, BatchId FROM ${T('StockMovements')} WHERE Id=@id`);
+  const r = await br(pool.request()).input('id', ID, id).query(`SELECT MoveType, OrderId, BatchId FROM ${T('StockMovements')} WHERE Id=@id AND BranchId=@br`);
   if (!r.recordset.length) throw httpError(404, 'Hareket bulunamadı');
   if (r.recordset[0].OrderId) throw httpError(400, 'Satış hareketleri satış girişi silinerek geri alınır');
+  if (r.recordset[0].MoveType === 'transfer') throw httpError(400, 'Transfer hareketleri Transfer listesinden geri alınır');
   const batch = r.recordset[0].BatchId;
+  // aynı kaydın (ürün firesi, üretim) tüm hareketleri; transfer karşı şubeyi de içerdiği için burada silinmez
   const d = await pool.request().input('id', ID, id).input('b', ID, batch)
-    .query(`DELETE FROM ${T('StockMovements')} WHERE Id=@id OR (@b IS NOT NULL AND BatchId=@b AND OrderId IS NULL); SELECT @@ROWCOUNT AS n;
+    .query(`DELETE FROM ${T('StockMovements')} WHERE Id=@id OR (@b IS NOT NULL AND BatchId=@b AND OrderId IS NULL AND MoveType<>'transfer'); SELECT @@ROWCOUNT AS n;
             IF @b IS NOT NULL DELETE FROM ${T('SubStockMovements')} WHERE BatchId=@b AND OrderId IS NULL;`);
+  return { deleted: d.recordset[0].n };
+}
+
+// ------------------------------------------------------------- şubeler arası transfer
+/**
+ * Bu şubeden başka bir şubeye hammadde transferi: kaynakta −, hedefte + 'transfer' hareketi (aynı BatchId).
+ * items: [{ ingredientId, qty }] (temel birimde, pozitif)
+ */
+export function transferStock({ date, toBranch, note, items } = {}) {
+  toDate(date);
+  const from = branchId();
+  if (!toBranch || toBranch === from) throw httpError(400, 'Hedef şube seçin (bulunduğunuz şubeden farklı)');
+  if (!Array.isArray(items) || !items.length) throw httpError(400, 'Transfer listesi boş');
+  return withTx(async (tx) => {
+    const target = (await new sql.Request(tx).input('b', ID, toBranch).query(`SELECT Name, Active FROM ${T('Branches')} WHERE Id=@b`)).recordset[0];
+    if (!target || !target.Active) throw httpError(400, 'Hedef şube bulunamadı');
+    const source = (await new sql.Request(tx).input('b', ID, from).query(`SELECT Name FROM ${T('Branches')} WHERE Id=@b`)).recordset[0];
+    const ings = await existingIngredients(tx);
+    const batch = randomUUID();
+    const out = [], inn = [];
+    for (const it of items) {
+      const q = Number(it.qty);
+      if (!ings.has(it.ingredientId)) throw httpError(400, `Hammadde bulunamadı: ${it.ingredientId}`);
+      if (!Number.isFinite(q) || q <= 0) throw httpError(400, 'Transfer miktarı pozitif olmalı');
+      const n = str(note, 400);
+      out.push({ date, type: 'transfer', ingredientId: it.ingredientId, unitPrice: null, note: `→ ${target.Name}${n ? ` · ${n}` : ''}`, batchId: batch, q: -q });
+      inn.push({ date, type: 'transfer', ingredientId: it.ingredientId, unitPrice: null, note: `← ${source?.Name ?? from}${n ? ` · ${n}` : ''}`, batchId: batch, q });
+    }
+    await insertMany(tx, 'StockMovements', FULL_COLS, out.map((m) => fullRow(randomUUID(), m, m.q)));
+    await runInBranch(toBranch, () => insertMany(tx, 'StockMovements', FULL_COLS, inn.map((m) => fullRow(randomUUID(), m, m.q))));
+    return { batchId: batch, items: items.length, to: target.Name };
+  });
+}
+
+/** Bu şubenin gönderdiği / aldığı transferler (her kayıt bir parti) */
+export async function listTransfers({ limit = 100 } = {}) {
+  const pool = await getPool();
+  const r = await br(pool.request()).input('lim', sql.Int, Math.min(Math.max(Number(limit) || 100, 1), 1000)).query(`
+    SELECT TOP (@lim) m.BatchId, MIN(m.MoveDate) AS MoveDate, MIN(m.CreatedAt) AS CreatedAt, COUNT(*) AS Items,
+      MAX(CASE WHEN m.Qty < 0 THEN 1 ELSE 0 END) AS Outgoing,
+      (SELECT TOP 1 x.BranchId FROM ${T('StockMovements')} x WHERE x.BatchId = m.BatchId AND x.BranchId <> @br) AS Other,
+      MAX(m.Note) AS Note
+    FROM ${T('StockMovements')} m WHERE m.MoveType='transfer' AND m.BranchId=@br
+    GROUP BY m.BatchId ORDER BY MIN(m.CreatedAt) DESC`);
+  return r.recordset.map((x) => ({ batchId: x.BatchId, date: isoDate(x.MoveDate), items: x.Items, outgoing: !!x.Outgoing, otherBranch: x.Other ?? null, note: x.Note ?? '' }));
+}
+
+/** Transferi iki şubeden birden geri alır (yalnızca gönderen şube) */
+export async function deleteTransfer(batchId) {
+  const pool = await getPool();
+  const r = await br(pool.request()).input('b', ID, batchId)
+    .query(`SELECT COUNT(*) AS n FROM ${T('StockMovements')} WHERE BatchId=@b AND MoveType='transfer' AND BranchId=@br AND Qty<0`);
+  if (!r.recordset[0].n) throw httpError(404, 'Transfer bulunamadı veya bu şube göndermemiş');
+  const d = await pool.request().input('b', ID, batchId).query(`DELETE FROM ${T('StockMovements')} WHERE BatchId=@b AND MoveType='transfer'; SELECT @@ROWCOUNT AS n`);
   return { deleted: d.recordset[0].n };
 }
 
@@ -164,9 +224,9 @@ export async function deleteMovement(id) {
 /** Sayım yapılan günler (son 60) ve o gün sayılan hammadde sayısı */
 export async function countDates() {
   const pool = await getPool();
-  const r = await pool.request().query(`
+  const r = await br(pool.request()).query(`
     SELECT TOP 60 MoveDate, COUNT(DISTINCT IngredientId) AS Items
-    FROM ${T('StockMovements')} WHERE MoveType='count' GROUP BY MoveDate ORDER BY MoveDate DESC`);
+    FROM ${T('StockMovements')} WHERE MoveType='count' AND BranchId=@br GROUP BY MoveDate ORDER BY MoveDate DESC`);
   return r.recordset.map((x) => ({ date: isoDate(x.MoveDate), items: x.Items }));
 }
 
@@ -179,19 +239,19 @@ export async function variance({ from, to } = {}) {
   const f = toDate(from), t = toDate(to);
   if (f >= t) throw httpError(400, 'Kapanış tarihi açılıştan sonra olmalı');
   const pool = await getPool();
-  const r = await pool.request().input('f', sql.Date, f).input('t', sql.Date, t).query(`
+  const r = await br(pool.request()).input('f', sql.Date, f).input('t', sql.Date, t).query(`
     SELECT IngredientId,
       SUM(CASE WHEN MoveDate<=@f THEN Qty ELSE 0 END) AS Opening,
       SUM(CASE WHEN MoveDate<=@t THEN Qty ELSE 0 END) AS Closing,
       SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='purchase' THEN Qty ELSE 0 END) AS Purchased,
-      SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='adjust' THEN Qty ELSE 0 END) AS Adjusted,
+      SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType IN ('adjust','transfer') THEN Qty ELSE 0 END) AS Adjusted,
       -SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType IN ('sale','prep') THEN Qty ELSE 0 END) AS Sold,
       -SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='waste' THEN Qty ELSE 0 END) AS Wasted,
       -SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='count' THEN Qty ELSE 0 END) AS Unexplained,
       SUM(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='count' THEN 1 ELSE 0 END) AS CountRows,
       SUM(CASE WHEN MoveDate<=@f AND MoveType='count' THEN 1 ELSE 0 END) AS CountedBefore,
       MAX(CASE WHEN MoveDate>@f AND MoveDate<=@t AND MoveType='count' THEN MoveDate END) AS LastCount
-    FROM ${T('StockMovements')} WHERE MoveDate<=@t GROUP BY IngredientId`);
+    FROM ${T('StockMovements')} WHERE MoveDate<=@t AND BranchId=@br GROUP BY IngredientId`);
   return r.recordset.map((x) => ({
     ingredientId: x.IngredientId, opening: num(x.Opening), closing: num(x.Closing), purchased: num(x.Purchased), adjusted: num(x.Adjusted),
     sold: num(x.Sold), wasted: num(x.Wasted), unexplained: num(x.Unexplained),
@@ -202,12 +262,12 @@ export async function variance({ from, to } = {}) {
 // --------------------------------------------------------- satış girişleri
 export async function listOrders({ from, to, limit = 200 } = {}) {
   const pool = await getPool();
-  const rq = pool.request();
-  const where = [];
+  const rq = br(pool.request());
+  const where = ['BranchId=@br'];
   if (from) { rq.input('from', sql.Date, toDate(from)); where.push('OrderDate>=@from'); }
   if (to) { rq.input('to', sql.Date, toDate(to)); where.push('OrderDate<=@to'); }
   rq.input('lim', sql.Int, Math.min(Math.max(Number(limit) || 200, 1), 2000));
-  const orders = (await rq.query(`SELECT TOP (@lim) * FROM ${T('SalesOrders')} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY OrderDate DESC, CreatedAt DESC`)).recordset;
+  const orders = (await rq.query(`SELECT TOP (@lim) * FROM ${T('SalesOrders')} WHERE ${where.join(' AND ')} ORDER BY OrderDate DESC, CreatedAt DESC`)).recordset;
   if (!orders.length) return [];
   const ids = orders.map((o) => o.Id);
   const items = await inList(pool, `SELECT * FROM ${T('SalesOrderItems')} WHERE OrderId IN (%IDS%) ORDER BY OrderId, SortOrder`, ids);
@@ -260,9 +320,9 @@ async function createOrderTx(tx, o, ings) {
   const id = typeof o.id === 'string' && o.id && o.id.length <= 64 ? o.id : randomUUID();
   const d = toDate(o.date);
   const source = SOURCES.includes(o.source) ? o.source : 'manual';
-  await new sql.Request(tx).input('id', ID, id).input('d', sql.Date, d).input('n', sql.NVarChar(500), str(o.note, 500))
+  await br(new sql.Request(tx)).input('id', ID, id).input('d', sql.Date, d).input('n', sql.NVarChar(500), str(o.note, 500))
     .input('s', sql.NVarChar(20), source).input('r', sql.NVarChar(200), str(o.sourceRef, 200))
-    .query(`INSERT INTO ${T('SalesOrders')} (Id, OrderDate, Note, Source, SourceRef) VALUES (@id, @d, @n, @s, @r)`);
+    .query(`INSERT INTO ${T('SalesOrders')} (Id, OrderDate, Note, Source, SourceRef, BranchId) VALUES (@id, @d, @n, @s, @r, @br)`);
   await insertMany(tx, 'SalesOrderItems', ITEM_COLS, o.items.map((it, k) => itemRow(id, it, k)));
   const rows = (o.consumption ?? [])
     .filter((c) => ings.has(c.ingredientId) && Number(c.qty) > 0)
@@ -283,12 +343,12 @@ export async function posOrdersOn(dates) {
   const list = [...new Set((dates ?? []).filter((d) => DATE_RE.test(d)))].slice(0, 400);
   if (!list.length) return [];
   const pool = await getPool();
-  const rq = pool.request();
+  const rq = br(pool.request());
   list.forEach((d, k) => rq.input(`d${k}`, sql.Date, toDate(d)));
   const r = await rq.query(`
     SELECT o.Id, o.OrderDate, o.SourceRef, o.CreatedAt, COUNT(i.RowId) AS Items, SUM(i.Qty) AS Qty
     FROM ${T('SalesOrders')} o LEFT JOIN ${T('SalesOrderItems')} i ON i.OrderId = o.Id
-    WHERE o.Source = 'pos' AND o.OrderDate IN (${list.map((_, k) => `@d${k}`).join(',')})
+    WHERE o.Source = 'pos' AND o.BranchId=@br AND o.OrderDate IN (${list.map((_, k) => `@d${k}`).join(',')})
     GROUP BY o.Id, o.OrderDate, o.SourceRef, o.CreatedAt ORDER BY o.OrderDate`);
   return r.recordset.map((x) => ({
     id: x.Id, date: isoDate(x.OrderDate), sourceRef: x.SourceRef ?? '', createdAt: x.CreatedAt?.toISOString?.() ?? '', items: x.Items, qty: num(x.Qty),
@@ -306,8 +366,8 @@ export function importPos({ orders = [], replaceIds = [], mappings = [] } = {}, 
   return withTx(async (tx) => {
     let removed = 0;
     for (const id of replaceIds.slice(0, 400)) {
-      const r = await new sql.Request(tx).input('id', ID, String(id))
-        .query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id AND Source='pos'; SELECT @@ROWCOUNT AS n`);
+      const r = await br(new sql.Request(tx)).input('id', ID, String(id))
+        .query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id AND Source='pos' AND BranchId=@br; SELECT @@ROWCOUNT AS n`);
       removed += r.recordset[0].n;
     }
     const ings = await existingIngredients(tx);
@@ -374,23 +434,26 @@ export async function deletePosTemplate(id) {
 
 export async function deleteOrder(id) {
   const pool = await getPool();
-  const r = await pool.request().input('id', ID, id).query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id; SELECT @@ROWCOUNT AS n`);
+  const r = await br(pool.request()).input('id', ID, id).query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id AND BranchId=@br; SELECT @@ROWCOUNT AS n`);
   if (!r.recordset[0].n) throw httpError(404, 'Satış girişi bulunamadı');
 }
 
 // ------------------------------------------------------- yedek / geri yükleme
 export async function exportStock() {
   const pool = await getPool();
-  const orders = await listOrders({ limit: 2000000 }).catch(() => []);
+  // tüm şubeler
+  const branches = (await pool.request().query(`SELECT DISTINCT BranchId FROM ${T('SalesOrders')}`)).recordset.map((r) => r.BranchId);
+  const orders = [];
+  for (const b of branches) orders.push(...(await runInBranch(b, () => listOrders({ limit: 2000000 })).catch(() => [])).map((o) => ({ ...o, branchId: b })));
   const moves = (await pool.request().query(`SELECT * FROM ${T('StockMovements')} WHERE OrderId IS NULL ORDER BY MoveDate, CreatedAt`)).recordset;
   const subMoves = (await pool.request().query(`SELECT * FROM ${T('SubStockMovements')} WHERE OrderId IS NULL ORDER BY MoveDate, CreatedAt`)).recordset;
   return {
     salesOrders: orders,
     subStockMovements: subMoves.map((m) => ({
-      id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, subRecipeId: m.SubRecipeId, qty: num(m.Qty), batchId: m.BatchId ?? null, note: m.Note ?? '', createdBy: m.CreatedBy ?? '',
+      id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, subRecipeId: m.SubRecipeId, qty: num(m.Qty), batchId: m.BatchId ?? null, note: m.Note ?? '', createdBy: m.CreatedBy ?? '', branchId: m.BranchId,
     })),
     stockMovements: moves.map((m) => ({
-      id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, ingredientId: m.IngredientId, qty: num(m.Qty), unitPrice: num(m.UnitPrice), note: m.Note ?? '',
+      id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, ingredientId: m.IngredientId, qty: num(m.Qty), unitPrice: num(m.UnitPrice), note: m.Note ?? '', branchId: m.BranchId,
       supplierId: m.SupplierId ?? null, invoiceNo: m.InvoiceNo ?? null, invoiceDate: m.InvoiceDate ? isoDate(m.InvoiceDate) : null,
       productId: m.ProductId ?? null, productQty: num(m.ProductQty), batchId: m.BatchId ?? null,
     })),
@@ -401,20 +464,28 @@ export async function exportStock() {
 export async function importStock(tx, { salesOrders = [], stockMovements = [], subStockMovements = [] } = {}) {
   const ings = await existingIngredients(tx);
   const subIds = new Set((await new sql.Request(tx).query(`SELECT Id FROM ${T('SubRecipes')}`)).recordset.map((r) => r.Id));
+  // her kayıt kendi şubesine yazılır (eski yedeklerde şube yoksa ana şube)
+  const byBranch = (list) => list.reduce((m, x) => m.set(x.branchId || MAIN, [...(m.get(x.branchId || MAIN) ?? []), x]), new Map());
   for (const o of salesOrders) {
-    await new sql.Request(tx).input('id', ID, o.id).input('d', sql.Date, toDate(o.date)).input('n', sql.NVarChar(500), str(o.note, 500))
-      .input('s', sql.NVarChar(20), SOURCES.includes(o.source) ? o.source : 'manual').input('r', sql.NVarChar(200), str(o.sourceRef, 200))
-      .query(`INSERT INTO ${T('SalesOrders')} (Id, OrderDate, Note, Source, SourceRef) VALUES (@id, @d, @n, @s, @r)`);
-    await insertMany(tx, 'SalesOrderItems', ITEM_COLS, (o.items ?? []).map((it, k) => itemRow(o.id, it, k)));
-    await insertMany(tx, 'StockMovements', MOVE_COLS, (o.consumption ?? []).filter((c) => ings.has(c.ingredientId))
-      .map((c, k) => [`${o.id}_${k}`.slice(0, 64), toDate(o.date), 'sale', c.ingredientId, -num(c.qty), null, o.id, null]));
-    await insertMany(tx, 'SubStockMovements', SUB_COLS, (o.subConsumption ?? []).filter((c) => subIds.has(c.subRecipeId))
-      .map((c, k) => [`${o.id}_s${k}`.slice(0, 64), toDate(o.date), 'sale', c.subRecipeId, -num(c.qty), o.id, null, null, null]));
+    await runInBranch(o.branchId || MAIN, async () => {
+      await br(new sql.Request(tx)).input('id', ID, o.id).input('d', sql.Date, toDate(o.date)).input('n', sql.NVarChar(500), str(o.note, 500))
+        .input('s', sql.NVarChar(20), SOURCES.includes(o.source) ? o.source : 'manual').input('r', sql.NVarChar(200), str(o.sourceRef, 200))
+        .query(`INSERT INTO ${T('SalesOrders')} (Id, OrderDate, Note, Source, SourceRef, BranchId) VALUES (@id, @d, @n, @s, @r, @br)`);
+      await insertMany(tx, 'SalesOrderItems', ITEM_COLS, (o.items ?? []).map((it, k) => itemRow(o.id, it, k)));
+      await insertMany(tx, 'StockMovements', MOVE_COLS, (o.consumption ?? []).filter((c) => ings.has(c.ingredientId))
+        .map((c, k) => [`${o.id}_${k}`.slice(0, 64), toDate(o.date), 'sale', c.ingredientId, -num(c.qty), null, o.id, null]));
+      await insertMany(tx, 'SubStockMovements', SUB_COLS, (o.subConsumption ?? []).filter((c) => subIds.has(c.subRecipeId))
+        .map((c, k) => [`${o.id}_s${k}`.slice(0, 64), toDate(o.date), 'sale', c.subRecipeId, -num(c.qty), o.id, null, null, null]));
+    });
   }
-  await insertMany(tx, 'SubStockMovements', SUB_COLS, subStockMovements.filter((m) => subIds.has(m.subRecipeId) && m.type !== 'sale')
-    .map((m) => [m.id || randomUUID(), toDate(m.date), str(m.type, 12), m.subRecipeId, num(m.qty), null, str(m.batchId, 64), str(m.note, 500), str(m.createdBy, 200)]));
+  for (const [b, list] of byBranch(subStockMovements.filter((m) => subIds.has(m.subRecipeId) && m.type !== 'sale'))) {
+    await runInBranch(b, () => insertMany(tx, 'SubStockMovements', SUB_COLS,
+      list.map((m) => [m.id || randomUUID(), toDate(m.date), str(m.type, 12), m.subRecipeId, num(m.qty), null, str(m.batchId, 64), str(m.note, 500), str(m.createdBy, 200)])));
+  }
   // tedarikçiler bu noktada geri yüklenmiş olur; artık olmayan tedarikçi bağı boşaltılır
   const sups = new Set((await new sql.Request(tx).query(`SELECT Id FROM ${T('Suppliers')}`)).recordset.map((r) => r.Id));
-  await insertMany(tx, 'StockMovements', FULL_COLS, stockMovements.filter((m) => ings.has(m.ingredientId) && MOVE_TYPES.includes(m.type) && m.type !== 'sale')
-    .map((m) => fullRow(m.id || randomUUID(), { ...m, supplierId: sups.has(m.supplierId) ? m.supplierId : null }, num(m.qty))));
+  for (const [b, list] of byBranch(stockMovements.filter((m) => ings.has(m.ingredientId) && MOVE_TYPES.includes(m.type) && m.type !== 'sale'))) {
+    await runInBranch(b, () => insertMany(tx, 'StockMovements', FULL_COLS,
+      list.map((m) => fullRow(m.id || randomUUID(), { ...m, supplierId: sups.has(m.supplierId) ? m.supplierId : null }, num(m.qty)))));
+  }
 }

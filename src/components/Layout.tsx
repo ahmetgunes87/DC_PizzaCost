@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useBranch } from '../lib/branch';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
-  AlertTriangle, Beaker, BookOpen, Box, ChefHat, ClipboardList, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza, QrCode, Wheat,
+  AlertTriangle, Beaker, BookOpen, Box, ChefHat, ClipboardList, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza, QrCode, Wheat, Store, Building2,
   Search, Settings, ShoppingCart, Sun, Target, Truck, Warehouse, X,
 } from 'lucide-react';
 import { useStore } from '../store';
@@ -90,6 +91,9 @@ export default function Layout() {
   const [pwOpen, setPwOpen] = useState(false);
   const cashier = user?.role === 'cashier';
   const admin = user?.role === 'admin';
+  const { current: branch, branches, load: loadBranches, select: selectBranch } = useBranch();
+  const activeBranches = branches.filter((b) => b.active);
+  useEffect(() => { if (user) void loadBranches(); }, [user, loadBranches]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -116,6 +120,19 @@ export default function Layout() {
           <p className="text-xs text-slate-500">{business}</p>
         </div>
       </div>
+      {activeBranches.length > 1 && (
+        <label className="mb-2 block px-1" onClick={(e) => e.stopPropagation()}>
+          <span className="mb-1 flex items-center gap-1 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><Store className="h-3 w-3" /> Şube</span>
+          <select value={branch} aria-label="Şube"
+            onChange={(e) => {
+              if (hasPending() && !confirm('Kaydedilmemiş değişiklikleriniz var; şube değiştirmek onları silmez ama önce kaydetmeniz önerilir. Devam edilsin mi?')) return;
+              selectBranch(e.target.value);
+            }}
+            className="h-9 w-full rounded-lg border-0 bg-brand-50 px-2 text-sm font-semibold text-brand-900 ring-1 ring-brand-200 dark:bg-brand-950/40 dark:text-brand-100 dark:ring-brand-900">
+            {activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </label>
+      )}
       {!cashier && <button onClick={(e) => { e.stopPropagation(); setPalette(true); }} className="mb-2 flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700">
         <Search className="h-4 w-4" /> <span className="flex-1 text-left">Ara</span><kbd className="rounded bg-white px-1.5 text-[10px] font-semibold text-slate-400 dark:bg-slate-900">⌘K</kbd>
       </button>}
@@ -146,6 +163,7 @@ export default function Layout() {
         <NavItem to="/simulasyon" icon={FlaskConical}>Fiyat Simülasyonu</NavItem>
         <NavItem to="/menu-muhendisligi" icon={Target}>Menü Mühendisliği</NavItem>
         <NavItem to="/varyans" icon={Scale}>Varyans Raporu</NavItem>
+        {branches.length > 1 && <NavItem to="/subeler" icon={Building2}>Şube Karşılaştırma</NavItem>}
         <NavItem to="/veri-kontrol" icon={AlertTriangle} badge={issues}>Veri Kontrolü</NavItem>
         {admin && <>
           <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Yönetim</p>
@@ -191,7 +209,7 @@ export default function Layout() {
           <span className="font-semibold">Maliyet Yönetimi</span>
           <button onClick={() => setPalette(true)} className="ml-auto rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"><Search className="h-5 w-5" /></button>
         </header>
-        <main className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 sm:px-6 lg:px-8"><Outlet /></main>
+        <main className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 sm:px-6 lg:px-8"><Outlet key={branch} /></main>
       </div>
       <CommandPalette open={palette && !cashier} onClose={() => setPalette(false)} />
       <Modal open={pwOpen} onClose={() => setPwOpen(false)} title="Şifre değiştir" size="sm">
