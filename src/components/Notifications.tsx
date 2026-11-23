@@ -6,8 +6,8 @@ import { clsx } from 'clsx';
 import { api, type Notification, type NotifyPrefs } from '../lib/api';
 import { Badge, Button, Field, Input, Modal, Select, Toggle, useToast } from './ui';
 
-export const KIND_LABEL: Record<string, string> = { price: 'Hammadde zammı', foodcost: 'Food cost eşiği', stock: 'Düşük stok', variance: 'Sayım kaybı' };
-const KIND_TONE: Record<string, 'red' | 'amber' | 'blue' | 'slate'> = { price: 'amber', foodcost: 'red', stock: 'blue', variance: 'red' };
+export const KIND_LABEL: Record<string, string> = { price: 'Hammadde zammı', foodcost: 'Food cost eşiği', stock: 'Düşük stok', variance: 'Sayım kaybı', budget: 'Bütçe sapması' };
+const KIND_TONE: Record<string, 'red' | 'amber' | 'blue' | 'slate'> = { price: 'amber', foodcost: 'red', stock: 'blue', variance: 'red', budget: 'amber' };
 
 function ago(iso: string) {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);

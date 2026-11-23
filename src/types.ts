@@ -167,6 +167,8 @@ export interface Settings {
   defaultLeadDays?: number;
   /** Herkese açık dijital (QR) menü */
   qrMenu?: QrMenuSettings;
+  /** Menü kategorisi adına göre hedef food cost % (ör. İçecekler: 20) */
+  categoryTargets?: Record<string, number>;
 }
 
 export interface QrMenuSettings {

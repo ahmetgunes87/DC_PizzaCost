@@ -479,6 +479,45 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     expect((await call('PUT', '/api/branches/main', { name: 'Merkez', active: false }, { cookie: admin })).status).toBe(400);
   });
 
+  it('bütçe: şube+ay hedefi, ilerleme ve ay sonu tahmini, sapma alarmı, kategori hedefi', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const kb = (await call('POST', '/api/branches', { name: `Bütçe ${Date.now()}` }, { cookie: admin })).body;
+    const B = { 'X-Branch': kb.id };
+    const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const month = today.slice(0, 7);
+    expect((await call('PUT', '/api/budget', { month, revenue: 10000 }, { cookie: viewer, headers: B })).status).toBe(403);
+    expect((await call('PUT', '/api/budget', { month: '2026-13', revenue: 1 }, { cookie: admin, headers: B })).status).toBe(400);
+    expect((await call('PUT', '/api/budget', { month, revenue: 100000, foodCostPct: 40, purchases: 1000 }, { cookie: admin, headers: B })).status).toBe(200);
+    // ana şubede bu hedef yok
+    expect((await call('GET', `/api/budget/progress?month=${month}`, undefined, { cookie: admin })).body.target?.revenue ?? null).not.toBe(100000);
+    const ing = data.ingredients.find((i: any) => i.packageSize > 0);
+    await call('POST', '/api/orders', { date: today, note: '', items: [{ productId: 'p1', productName: 'Margarita', qty: 10, unitCost: 30, unitPrice: 100 }], consumption: [] }, { cookie: admin, headers: B });
+    await call('POST', '/api/stock/movements', [{ date: today, type: 'purchase', ingredientId: ing.id, qty: ing.packageSize * 2, unitPrice: 50, note: '' }], { cookie: admin, headers: B });
+    const p = (await call('GET', `/api/budget/progress?month=${month}`, undefined, { cookie: viewer, headers: B })).body;
+    expect(p.target).toEqual({ revenue: 100000, foodCostPct: 40, purchases: 1000 });
+    expect(p.actual).toMatchObject({ revenue: 1000, cost: 300, foodCostPct: 30 });
+    expect(p.actual.purchases).toBeCloseTo(100, 6);
+    expect(p.elapsed).toBe(Number(today.slice(8)));
+    expect(p.forecast.revenue).toBeCloseTo((1000 / p.elapsed) * p.daysInMonth, 6);
+    expect(p.products[0]).toMatchObject({ productId: 'p1', qty: 10 });
+    const list = (await call('GET', `/api/budget?year=${today.slice(0, 4)}`, undefined, { cookie: admin, headers: B })).body;
+    expect(list).toEqual([{ month, revenue: 100000, foodCostPct: 40, purchases: 1000 }]);
+
+    // alarm: ilk değerlendirme sessiz, hedef düşürülünce bildirim (ay en az 7 gün ilerlediyse)
+    await call('POST', '/api/alerts/run', undefined, { cookie: admin });
+    await call('PUT', '/api/budget', { month, revenue: 100000, foodCostPct: 20, purchases: 1000 }, { cookie: admin, headers: B });
+    await call('POST', '/api/alerts/run', undefined, { cookie: admin });
+    const notes = (await call('GET', '/api/notifications', undefined, { cookie: admin })).body.items;
+    if (p.elapsed >= 7) expect(notes.some((n: any) => n.kind === 'budget' && n.title.includes(kb.name) && n.title.includes('food cost'))).toBe(true);
+
+    // kategori hedefi menü food cost alarm eşiğini değiştirir (sunucu hesabı)
+    const cat = data.menus[0].categories[0].name;
+    expect((await call('PUT', '/api/settings', { ...data.settings, categoryTargets: { [cat]: 12 } }, { cookie: admin, headers: { 'X-Force': '1' } })).status).toBe(200);
+    expect((await call('GET', '/api/data', undefined, { cookie: admin })).body.settings.categoryTargets).toEqual({ [cat]: 12 });
+    await call('PUT', '/api/settings', data.settings, { cookie: admin, headers: { 'X-Force': '1' } });
+    await call('PUT', `/api/branches/${kb.id}`, { ...kb, active: false }, { cookie: admin });
+  });
+
   it('mal girişi tedarikçi + fatura bilgisiyle; ürün bazlı fire birlikte silinir', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const a = data.ingredients[7].id, b = data.ingredients[8].id;
@@ -615,7 +654,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
 
     expect((await call('PUT', '/api/me/prefs', { email: 'yanlis', emailMode: 'instant' }, { cookie: admin })).status).toBe(400);
     const pr = (await call('PUT', '/api/me/prefs', { email: 'yonetici@example.com', emailMode: 'instant' }, { cookie: admin })).body;
-    expect(pr).toMatchObject({ email: 'yonetici@example.com', emailMode: 'instant', smtp: true, kinds: ['price', 'foodcost', 'stock', 'variance'] });
+    expect(pr).toMatchObject({ email: 'yonetici@example.com', emailMode: 'instant', smtp: true, kinds: ['price', 'foodcost', 'stock', 'variance', 'budget'] });
     expect((await call('GET', '/api/me/prefs', undefined, { cookie: chef })).body.kinds).toEqual(['price', 'foodcost']);
 
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;

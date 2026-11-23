@@ -18,6 +18,15 @@ export interface BranchCompare {
   ingredients: { ingredientId: string; waste: number; loss: number; purchased: number; purchaseUnits: number; transfer: number }[];
 }
 
+export interface Budget { month: string; revenue: number | null; foodCostPct: number | null; purchases: number | null }
+export interface BudgetProgress {
+  month: string; daysInMonth: number; elapsed: number; salesDays: number;
+  target: { revenue: number | null; foodCostPct: number | null; purchases: number | null } | null;
+  actual: { revenue: number; cost: number; foodCostPct: number | null; purchases: number };
+  forecast: { revenue: number; purchases: number; foodCostPct: number | null } | null;
+  products: { productId: string; name: string; qty: number; revenue: number; cost: number }[];
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly details?: Record<string, unknown>) {
     super(message);
@@ -113,6 +122,9 @@ export const api = {
   compareBranches: (from: string, to: string) => request<BranchCompare[]>('GET', `/api/branches/compare?${qs({ from, to })}`),
   transfer: (b: { date: string; toBranch: string; note?: string; items: { ingredientId: string; qty: number }[] }) => request<{ batchId: string; items: number; to: string }>('POST', '/api/stock/transfer', b),
   deleteTransfer: (batchId: string) => request<{ deleted: number }>('DELETE', `/api/stock/transfers/${encodeURIComponent(batchId)}`),
+  budgets: (year: string) => request<Budget[]>('GET', `/api/budget?${qs({ year })}`),
+  saveBudget: (b: Budget) => request<Budget>('PUT', '/api/budget', b),
+  budgetProgress: (month?: string) => request<BudgetProgress>('GET', `/api/budget/progress?${qs({ month })}`),
   aiStatus: () => request<{ enabled: boolean }>('GET', '/api/ai/status'),
   suggestNutrition: (items: { id: string; name: string; group: string; basis: string }[]) =>
     request<{ items: NutritionSuggestion[]; model: string }>('POST', '/api/ai/nutrition', { items }),

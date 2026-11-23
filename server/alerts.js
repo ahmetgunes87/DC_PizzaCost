@@ -3,6 +3,7 @@ import { T, getPool, sql, withTx } from './db.js';
 import { loadAll } from './repo.js';
 import { countDates, stockSummary, variance } from './stock.js';
 import { MAIN, runInBranch } from './branch.js';
+import { budgetProgress } from './budget.js';
 import { affectedProducts, productFoodCosts } from './costing.js';
 import { httpError } from './repo.js';
 
@@ -16,10 +17,10 @@ import { httpError } from './repo.js';
  * Bildirimler uygulama içinde (kullanıcı bazında okundu) ve tercihe göre e-postayla (anında / günlük / haftalık özet) gider.
  */
 
-export const KINDS = ['price', 'foodcost', 'stock', 'variance'];
-export const KIND_LABEL = { price: 'Hammadde zammı', foodcost: 'Food cost eşiği', stock: 'Düşük stok', variance: 'Sayım kaybı' };
+export const KINDS = ['price', 'foodcost', 'stock', 'variance', 'budget'];
+export const KIND_LABEL = { price: 'Hammadde zammı', foodcost: 'Food cost eşiği', stock: 'Düşük stok', variance: 'Sayım kaybı', budget: 'Bütçe sapması' };
 const ROLE_KINDS = {
-  admin: KINDS, chef: ['price', 'foodcost'], purchasing: ['price', 'stock', 'variance'], viewer: ['price', 'foodcost', 'stock', 'variance'], cashier: [],
+  admin: KINDS, chef: ['price', 'foodcost'], purchasing: ['price', 'stock', 'variance', 'budget'], viewer: ['price', 'foodcost', 'stock', 'variance', 'budget'], cashier: [],
 };
 export const EMAIL_MODES = ['off', 'instant', 'daily', 'weekly'];
 const p1 = (v) => `%${(Math.round(v * 10) / 10).toLocaleString('tr-TR')}`;
@@ -244,14 +245,14 @@ export async function evaluateAlerts() {
     const crossed = [];
     for (const [id, p] of fcNow) {
       const k = `fc:${id}`;
-      const now = p.foodCostPct !== null && p.foodCostPct > warn ? 'bad' : 'ok';
+      const now = p.foodCostPct !== null && p.foodCostPct > (p.warn ?? warn) ? 'bad' : 'ok';
       next.set(k, now);
       if (!first && now === 'bad' && st.get(k) === 'ok') crossed.push(p);
     }
     crossed.sort((a, b) => b.foodCostPct - a.foodCostPct);
     if (crossed.length === 1) {
       const p = crossed[0];
-      notes.push({ kind: 'foodcost', severity: 'high', title: `${p.name} food cost ${p1(p.foodCostPct)} (eşik ${p1(warn)})`, body: `Maliyet ${money(p.cost)}, satış fiyatı ${money(p.price)}.`, link: `/urunler/${p.productId}` });
+      notes.push({ kind: 'foodcost', severity: 'high', title: `${p.name} food cost ${p1(p.foodCostPct)} (eşik ${p1(p.warn ?? warn)})`, body: `Maliyet ${money(p.cost)}, satış fiyatı ${money(p.price)}.`, link: `/urunler/${p.productId}` });
     } else if (crossed.length > 1) {
       notes.push({
         kind: 'foodcost', severity: 'high', title: `${crossed.length} ürünün food cost'u ${p1(warn)} eşiğini aştı`,
@@ -315,6 +316,27 @@ export async function evaluateAlerts() {
         }
       }
 
+      // 5) bütçe sapması (bu ay): ay sonu tahmini food cost hedefi 1 puandan fazla aşıyor / alış bütçeyi aşacak
+      const bp = await budgetProgress({});
+      if (bp.target && bp.elapsed >= 7 && bp.actual.revenue > 0) {
+        const checks = [];
+        if (bp.target.foodCostPct && bp.actual.foodCostPct !== null) {
+          checks.push({ key: 'fc', over: bp.actual.foodCostPct > bp.target.foodCostPct + 1,
+            title: `${tag}Bu gidişle ay sonu food cost ${p1(bp.actual.foodCostPct)}, hedef ${p1(bp.target.foodCostPct)}`,
+            body: `Ay içi ciro ${money(bp.actual.revenue)}, satış maliyeti ${money(bp.actual.cost)}.` });
+        }
+        if (bp.target.purchases && bp.forecast) {
+          checks.push({ key: 'buy', over: bp.forecast.purchases > bp.target.purchases,
+            title: `${tag}Satın alma bu gidişle ay sonu ${money(bp.forecast.purchases)}, bütçe ${money(bp.target.purchases)}`,
+            body: `Şu ana kadar ${money(bp.actual.purchases)} (${bp.elapsed}/${bp.daysInMonth} gün).` });
+        }
+        for (const c of checks) {
+          const k = bk(`budget:${c.key}:${bp.month}`);
+          const now = c.over ? 'over' : 'ok';
+          next.set(k, now);
+          if (!bFirst && now === 'over' && st.get(k) !== 'over') notes.push({ kind: 'budget', severity: 'medium', title: c.title, body: c.body, link: '/butce' });
+        }
+      }
     });
   }
   next.set('init', '1');

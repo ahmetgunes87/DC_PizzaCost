@@ -189,12 +189,12 @@ Altyapının bir kısmı (birden fazla menü) hazır.
 
 ---
 
-## 12. Bütçe ve hedefler — **Öncelik: Orta-Düşük** · Efor: S → M
+## 12. Bütçe ve hedefler — **Öncelik: Orta-Düşük** · Efor: S → M · ✅ Tamamlandı
 
-- [ ] Aylık ciro, food cost % ve satın alma bütçesi hedefi (şube bazında)
-- [ ] Genel Bakış'ta hedefe göre ilerleme (ay sonu tahmini dahil)
-- [ ] Kategori bazında hedef food cost (ör. içecek %20, ana yemek %32)
-- [ ] Hedeften sapınca alarm (madde 6 altyapısıyla); satın alma bütçesinin faturalarla (madde 5) takibi
+- [x] Aylık ciro, food cost % ve satın alma bütçesi hedefi (şube bazında)
+- [x] Genel Bakış'ta hedefe göre ilerleme (ay sonu tahmini dahil)
+- [x] Kategori bazında hedef food cost (ör. içecek %20, ana yemek %32)
+- [x] Hedeften sapınca alarm (madde 6 altyapısıyla); satın alma bütçesinin faturalarla (madde 5) takibi
 
 **Kabul:** Ay ortasında "bu gidişle ay sonu food cost %29, hedef %28" görünür.
 
@@ -242,6 +242,7 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Toplu fiyatlandırmada manuel giriş (`bad69b4`)
 - [x] Detaylı Genel Bakış paneli (`928bc43`)
 - [x] Genel Bakış'ta bölüm bazında ve toplu Excel'e aktarma (`5fc323c`)
+- [x] Bütçe ve hedefler: şube+ay hedefleri, ay sonu tahmini, Genel Bakış kartı, kategori food cost hedefi, sapma alarmı (madde 12)
 - [x] Çoklu şube: şube seçici, şubeye ait stok/satış/sayım/hazırlık/sipariş/fatura, transfer, kullanıcı-şube yetkisi, şube bazında alarm, merkez karşılaştırma (madde 11)
 - [x] Dijital (QR) menü: girişsiz herkese açık sayfa, TR/EN, alerjen/kalori, logo/renk, masa QR kodları (madde 10)
 - [x] Hazırlık planı: haftanın günü bazında satış tahmini, ara reçete ihtiyacı, hazırlık stoğu, üretim kaydı, mutfak görünümü (madde 9)

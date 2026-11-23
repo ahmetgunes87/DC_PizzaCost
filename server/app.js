@@ -18,6 +18,7 @@ import { audit, entityLabel, getHistoryVersion, listAudit, listHistory, rebuildV
 import { getImage, saveImage, sendImage } from './images.js';
 import { mountQrMenu } from './qrmenu.js';
 import { branchMiddleware, compareBranches, deleteBranch, listBranches, saveBranch } from './branches.js';
+import { budgetProgress, listBudgets, saveBudget } from './budget.js';
 import { deleteSubMove, forecast, listSubMoves, recordProduction, subCount, subStock, subWaste } from './prep.js';
 import { COLLECTION_PERM, ROLES, can } from './perms.js';
 import {
@@ -324,6 +325,15 @@ export function createApp() {
   app.get('/api/invoices/config', notCashier, wrap(async (_req, res) => res.json({ ai: aiEnabled(), mappings: await listInvoiceMappings() })));
   app.get('/api/invoices', notCashier, wrap(async (req, res) => res.json(await listInvoices(req.query))));
   app.get('/api/invoices/find', notCashier, wrap(async (req, res) => res.json(await findInvoice(String(req.query.no ?? ''), String(req.query.supplier ?? '')))));
+  // ---- bütçe ve hedefler (şube bazında)
+  app.get('/api/budget', notCashier, wrap(async (req, res) => res.json(await listBudgets(req.query))));
+  app.get('/api/budget/progress', notCashier, wrap(async (req, res) => res.json(await budgetProgress(req.query))));
+  app.put('/api/budget', requirePerm('settings'), wrap(async (req, res) => {
+    const b = await saveBudget(req.body ?? {});
+    await audit(null, { user: req.user, action: 'update', entity: 'settings', entityName: `Bütçe ${b.month}`, changes: [{ f: 'Ciro hedefi', to: b.revenue }, { f: 'Food cost hedefi %', to: b.foodCostPct }, { f: 'Satın alma bütçesi', to: b.purchases }] });
+    res.json(b);
+  }));
+
   // ---- hazırlık planı ve ara reçete stoğu
   app.get('/api/prep/forecast', notCashier, wrap(async (req, res) => res.json(await forecast(req.query))));
   app.get('/api/prep/stock', notCashier, wrap(async (_req, res) => res.json(await subStock())));

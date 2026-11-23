@@ -64,7 +64,10 @@ export function productFoodCosts(data) {
     if (!p || p.archived) continue;
     const cost = e.productCost(p.id);
     const net = it.price && it.price > 0 ? netOf(it.price, s) : null;
-    seen.set(p.id, { productId: p.id, name: p.name, cost, price: it.price ?? null, foodCostPct: net ? (cost / net) * 100 : null });
+    // kategori hedefi varsa uyarı eşiği kategori hedefi + (genel uyarı − genel hedef)
+    const catT = s.categoryTargets?.[c.name];
+    const warn = typeof catT === 'number' ? catT + (Number(s.warningFoodCostPct ?? 35) - Number(s.targetFoodCostPct ?? 30)) : null;
+    seen.set(p.id, { productId: p.id, name: p.name, cost, price: it.price ?? null, foodCostPct: net ? (cost / net) * 100 : null, warn });
   }
   return seen;
 }

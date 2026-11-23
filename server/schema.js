@@ -173,6 +173,16 @@ const tables = [
     SortOrder    INT           NOT NULL DEFAULT 0,
     CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
 
+  // Aylık hedefler (şube bazında): ciro, food cost %, satın alma bütçesi
+  ['Budgets', `
+    BranchId     NVARCHAR(64)  NOT NULL,
+    Month        CHAR(7)       NOT NULL,   -- YYYY-AA
+    Revenue      DECIMAL(19,2) NULL,
+    FoodCostPct  DECIMAL(9,2)  NULL,
+    Purchases    DECIMAL(19,2) NULL,
+    UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_${SCHEMA}_Budgets PRIMARY KEY (BranchId, Month)`],
+
   // ---- kullanıcılar ve güvenlik
   ['Users', `
     Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,

@@ -3,7 +3,7 @@ import { useBranch } from '../lib/branch';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
-  AlertTriangle, Beaker, BookOpen, Box, ChefHat, ClipboardList, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza, QrCode, Wheat, Store, Building2,
+  AlertTriangle, Beaker, BookOpen, Box, ChefHat, ClipboardList, FlaskConical, LayoutDashboard, Menu as MenuIcon, Moon, Pizza, QrCode, Wheat, Store, Building2, PiggyBank,
   Search, Settings, ShoppingCart, Sun, Target, Truck, Warehouse, X,
 } from 'lucide-react';
 import { useStore } from '../store';
@@ -163,6 +163,7 @@ export default function Layout() {
         <NavItem to="/simulasyon" icon={FlaskConical}>Fiyat Simülasyonu</NavItem>
         <NavItem to="/menu-muhendisligi" icon={Target}>Menü Mühendisliği</NavItem>
         <NavItem to="/varyans" icon={Scale}>Varyans Raporu</NavItem>
+        <NavItem to="/butce" icon={PiggyBank}>Bütçe ve Hedefler</NavItem>
         {branches.length > 1 && <NavItem to="/subeler" icon={Building2}>Şube Karşılaştırma</NavItem>}
         <NavItem to="/veri-kontrol" icon={AlertTriangle} badge={issues}>Veri Kontrolü</NavItem>
         {admin && <>

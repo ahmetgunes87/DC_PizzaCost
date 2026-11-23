@@ -276,7 +276,11 @@ export function menuRows(data: AppData, engine: CostEngine, menuId: string, opts
   const menu = data.menus.find((m) => m.id === menuId);
   if (!menu) return [];
   const rows: MenuRow[] = [];
+  const s = data.settings;
   for (const c of menu.categories) {
+    // kategori hedefi: hedef ve uyarı eşiği aynı farkla kayar
+    const ct = s.categoryTargets?.[c.name];
+    const cs = typeof ct === 'number' ? { ...s, targetFoodCostPct: ct, warningFoodCostPct: ct + (s.warningFoodCostPct - s.targetFoodCostPct) } : s;
     for (const it of c.items) {
       const product = engine.product(it.productId);
       const hidden = hiddenReason(product);
@@ -287,7 +291,7 @@ export function menuRows(data: AppData, engine: CostEngine, menuId: string, opts
         categoryName: c.name,
         item: it,
         product,
-        a: analyze(cost, it.price, data.settings, { oldPrice: it.oldPrice }),
+        a: analyze(cost, it.price, cs, { oldPrice: it.oldPrice }),
         hidden,
       });
     }

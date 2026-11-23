@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { BudgetSummary } from '../components/BudgetProgress';
+import type { BudgetProgress } from '../lib/api';
 import { Link } from 'react-router-dom';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -44,6 +46,10 @@ export default function Dashboard() {
       .catch((e) => { if (alive) { setOrders([]); setStock([]); setLoadErr((e as Error).message); } });
     return () => { alive = false; };
   }, [period]);
+
+  // bu ayın hedefleri (girilmişse)
+  const [budget, setBudget] = useState<BudgetProgress | null>(null);
+  useEffect(() => { api.budgetProgress().then((b) => setBudget(b.target ? b : null)).catch(() => setBudget(null)); }, []);
 
   // son sayım dönemindeki açıklanamayan kayıp
   const [varLoss, setVarLoss] = useState<{ from: string; to: string; s: VarianceSummary } | null | undefined>(undefined);
@@ -327,6 +333,12 @@ export default function Dashboard() {
           hint={varLoss ? <Link to="/varyans" className="hover:underline">{shortDate(varLoss.from)}–{shortDate(varLoss.to)} sayımı{varLoss.s.lossPct !== null ? ` · teorik tüketimin ${pct(varLoss.s.lossPct)}'i` : ''} →</Link>
             : varLoss === null ? <Link to="/stok" className="text-brand-700 hover:underline">İki sayım gerekli →</Link> : undefined} />
       </div>
+
+      {budget && (
+        <Card className="mt-4" title="Bu ayın hedefleri" actions={<Link to="/butce" className="text-xs text-brand-700 hover:underline">Bütçe ve hedefler →</Link>}>
+          <BudgetSummary p={budget} />
+        </Card>
+      )}
 
       {/* ---- trend + dikkat */}
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
