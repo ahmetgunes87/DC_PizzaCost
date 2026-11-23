@@ -62,7 +62,7 @@ export default function EngineeringPage() {
         <Stat label="Ağırlıklı ort. porsiyon kârı" value={money(analysis.avgCm)} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Card title="Popülerlik × kârlılık">
           {hasSales ? (
             <>

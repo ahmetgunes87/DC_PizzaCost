@@ -80,7 +80,7 @@ export default function ProductDetail() {
           Bu ürün menüde <b>gizli</b>. Menüdeki yeri ve fiyatı korunuyor; "Menüde göster" ile tekrar görünür olur.
         </p>
       )}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
           <Card title="Reçete" actions={
             <div className="flex items-center gap-2 text-sm">

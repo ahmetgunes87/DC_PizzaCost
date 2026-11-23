@@ -69,7 +69,7 @@ export default function BudgetPage() {
         {progress ? <BudgetSummary p={progress} /> : <p className="text-sm text-slate-500">Yükleniyor…</p>}
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <Card title="Aylık hedefler" padded={false} actions={<Select keepEnabled value={year} onChange={(e) => setYear(e.target.value)} className="h-8 w-24 text-xs">{years.map((y) => <option key={y}>{y}</option>)}</Select>}>
           <table className={tableCls}>
             <thead><tr className="text-right text-xs font-semibold uppercase tracking-wide text-slate-500">

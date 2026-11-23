@@ -75,7 +75,7 @@ export default function IssuesPage() {
       </div>
       <Card padded={false}>
         {list.length ? (
-          <table className={tableCls}>
+          <div className="overflow-x-auto"><table className={tableCls}>
             <tbody>
               {list.map((x, k) => {
                 const I = ICON[x.level];
@@ -90,7 +90,7 @@ export default function IssuesPage() {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         ) : <div className="flex items-center justify-center gap-2 p-10 text-emerald-600"><CheckCircle2 className="h-5 w-5" /> Bu filtrede kayıt yok.</div>}
       </Card>
     </div>

@@ -63,7 +63,7 @@ export default function SimulationPage() {
   return (
     <div>
       <PageHeader title="Fiyat Simülasyonu" subtitle="Hammadde zamlarının menüye etkisini önceden görün. Simülasyon verilerinizi değiştirmez; isterseniz sonunda uygularsınız." />
-      <div className="grid gap-4 2xl:grid-cols-[380px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[380px_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card title="Senaryo" actions={<Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setChanges([...changes, { key: String(Date.now()), kind: 'ingredient', ref: data.ingredients[0]?.id ?? '', pct: 10 }])}>Kural</Button>}>
             <div className="space-y-2">
@@ -96,7 +96,7 @@ export default function SimulationPage() {
           </Card>
           {(data.scenarios?.length ?? 0) > 0 && (
             <Card title="Kayıtlı senaryolar" padded={false}>
-              <table className={tableCls}><tbody>
+              <div className="overflow-x-auto"><table className={tableCls}><tbody>
                 {data.scenarios!.map((sc) => (
                   <tr key={sc.id}>
                     <td><p className="font-medium">{sc.name}</p><p className="text-xs text-slate-500">{fmtDate(sc.createdAt)} · {sc.changes.length} hammadde</p></td>
@@ -106,7 +106,7 @@ export default function SimulationPage() {
                     </td>
                   </tr>
                 ))}
-              </tbody></table>
+              </tbody></table></div>
             </Card>
           )}
         </div>

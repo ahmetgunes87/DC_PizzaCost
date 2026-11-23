@@ -341,7 +341,7 @@ export default function Dashboard() {
       )}
 
       {/* ---- trend + dikkat */}
-      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2" title={`Ciro ve maliyet — son ${period} gün`}
           actions={<>{hasSales && <Legend items={[{ c: C.s1, l: 'Ciro' }, { c: C.s2, l: 'Maliyet' }]} />}<X k="trend" /></>}>
           {orders === null ? <p className="py-16 text-center text-sm text-slate-500">Yükleniyor…</p> : hasSales ? (
@@ -419,7 +419,7 @@ export default function Dashboard() {
       </Card>
 
       {/* ---- maliyet sürücüleri + fiyat fırsatları */}
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Card title="Maliyetin en büyük kalemleri" actions={<><span className="text-xs text-slate-500">{hasSales ? 'Satış adetlerine göre ağırlıklı' : 'Menüdeki her üründen 1 porsiyon'}</span><X k="maliyet" /></>}>
           {drivers.length ? (
             <div style={{ height: drivers.length * 30 + 30 }}>
@@ -470,7 +470,7 @@ export default function Dashboard() {
       </div>
 
       {/* ---- satanlar / kârlılar / satış girişleri */}
-      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card title={`En çok satanlar (${period} gün)`} padded={false} actions={<X k="satanlar" />}>
           {bestSellers.length ? (
             <table className={tableCls}><tbody>
@@ -516,7 +516,7 @@ export default function Dashboard() {
       </div>
 
       {/* ---- fiyat değişiklikleri / stok */}
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Card title="Son hammadde fiyat değişiklikleri" padded={false} actions={<X k="fiyat" />}>
           {priceChanges.length ? (
             <table className={tableCls}><tbody>

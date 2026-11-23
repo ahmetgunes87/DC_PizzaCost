@@ -41,7 +41,7 @@ export default function QrMenuPage() {
           <a href={url} target="_blank" rel="noreferrer"><Button keepEnabled icon={<ExternalLink className="h-4 w-4" />}>Menüyü aç</Button></a>
         </> : undefined} />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] print:block">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] print:block">
         <div className="space-y-4 print:hidden">
           <Card title="Yayın">
             <div className="space-y-3">

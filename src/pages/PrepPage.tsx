@@ -146,7 +146,7 @@ function PlanTab({ stock, onChanged }: { stock: Map<string, SubStockRow>; onChan
         <Stat label="Stokta takip edilen" value={data.subRecipes.filter((s) => s.stockTracked).length} hint="Hazırlık stoğu sekmesinden açılır" />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <Card title="Beklenen satış" padded={false} className="print:hidden">
           {fc === null ? <p className="p-6 text-sm text-slate-500">Hesaplanıyor…</p> : rows.length ? (
             <div className="max-h-[60vh] overflow-auto">
@@ -243,7 +243,7 @@ function StockTab({ stock, onChanged }: { stock: Map<string, SubStockRow>; onCha
     try { await api.deletePrepMove(m.id); toast('Hareket silindi'); reload(); onChanged(); } catch (e) { toast((e as Error).message, 'err'); }
   };
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="space-y-4">
         <Card title="Stokta takip edilen ara reçeteler" padded={false} actions={canStock && tracked.length ? <span className="flex gap-2">
           <Button size="sm" onClick={() => setModal('count')}>Sayım gir</Button><Button size="sm" onClick={() => setModal('waste')}>Fire</Button></span> : undefined}>

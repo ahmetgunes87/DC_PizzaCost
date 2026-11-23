@@ -37,7 +37,7 @@ export default function ToppingsPage() {
         <Stat label="Zararına satılan" value={rows.filter((r) => r.a.status === 'loss').length} tone={rows.some((r) => r.a.status === 'loss') ? 'bad' : 'good'} />
       </div>
       <Card padded={false}>
-        <table className={tableCls}>
+        <div className="overflow-x-auto"><table className={tableCls}>
           <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <th className="px-3 py-2">Topping</th><th className="px-3 py-2">Kalem</th><th className="w-36 px-3 py-2 text-right">Gramaj</th>
             <th className="px-3 py-2 text-right">Maliyet</th><th className="px-3 py-2 text-right">Tavsiye</th><th className="w-36 px-3 py-2 text-right">Satış fiyatı</th>
@@ -61,7 +61,7 @@ export default function ToppingsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </Card>
       <RefPicker open={!!pick} onClose={() => setPick(null)} engine={engine} allowFixed={false} onPick={(r) => {
         const t = useStore.getState().toppings.find((x) => x.id === pick);

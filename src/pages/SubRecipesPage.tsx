@@ -31,7 +31,7 @@ export default function SubRecipesPage() {
         actions={<Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => nav(`/ara-receteler/${useStore.getState().addSubRecipe()}`)}>Yeni ara reçete</Button>} />
       <SearchInput value={q} onChange={setQ} className="mb-3 w-72" />
       <Card padded={false}>
-        <table className={tableCls}>
+        <div className="overflow-x-auto"><table className={tableCls}>
           <thead><tr>
             <Th sortKey="name" sort={sort} onSort={toggle}>Ara reçete</Th>
             <Th align="right">Çıkan miktar</Th>
@@ -52,7 +52,7 @@ export default function SubRecipesPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </Card>
     </div>
   );

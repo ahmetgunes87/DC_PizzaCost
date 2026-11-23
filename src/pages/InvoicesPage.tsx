@@ -395,10 +395,36 @@ function InvoiceList({ list, canEdit, onDeleted, confirm }: { list: InvoiceRecor
   const toast = useToast();
   const currency = useStore((s) => s.settings.currency);
   const total = useMemo(() => (list ?? []).reduce((a, i) => a + (i.total ?? 0), 0), [list]);
+  const remove = async (i: InvoiceRecord) => {
+    if (!(await confirm(`${i.invoiceNo || 'Bu fatura'} silinsin mi? Bu faturayla stoğa giren ${i.movements} kalem geri alınır. Hammadde fiyatları değişmez.`, { tone: 'danger', okLabel: 'Sil' }))) return;
+    try { const r = await api.deleteInvoice(i.id); toast(`Fatura silindi; ${r.movements} stok girişi geri alındı`); await onDeleted(); } catch (e) { toast((e as Error).message, 'err'); }
+  };
   return (
     <Card padded={false} title="İşlenmiş faturalar" actions={list?.length ? <span className="text-xs text-slate-500">{list.length} fatura · {money(total, currency, 0)}</span> : undefined}>
-      {!list ? <p className="p-6 text-center text-sm text-slate-500">Yükleniyor…</p> : list.length ? (
-        <table className={tableCls}>
+      {!list ? <p className="p-6 text-center text-sm text-slate-500">Yükleniyor…</p> : list.length ? (<>
+        {/* telefon: kart listesi */}
+        <ul className="divide-y divide-slate-100 sm:hidden dark:divide-slate-800">
+          {list.map((i) => (
+            <li key={i.id} className="flex items-start gap-3 px-4 py-3 text-sm">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="truncate font-medium">{i.supplierName || '—'}</p>
+                  <p className="shrink-0 font-semibold tabular-nums">{i.total !== null ? money(i.total, currency) : '—'}</p>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-slate-500">{fmtDate(i.date)} · {i.invoiceNo || 'numarasız'} · {i.movements} kalem</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  <Badge tone={i.source === 'xml' || i.source === 'pdf' ? 'green' : i.source === 'ai' ? 'blue' : 'slate'}>{i.source === 'xml' ? 'XML' : i.source === 'pdf' ? 'PDF' : i.source === 'ai' ? 'Yapay zeka' : 'Elle'}</Badge>
+                  {i.size > 0 && <a href={`/api/invoices/${encodeURIComponent(i.id)}/file`} target="_blank" rel="noreferrer noopener" className="inline-flex min-w-0 items-center gap-1 text-brand-700 hover:underline"><Paperclip className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Dosyayı aç</span></a>}
+                  <span className="text-slate-400">{i.createdBy}</span>
+                </div>
+              </div>
+              {canEdit && <IconButton title="Sil (stok girişleri geri alınır)" className="shrink-0 hover:text-rose-600" onClick={() => void remove(i)}><Trash2 className="h-4 w-4" /></IconButton>}
+            </li>
+          ))}
+        </ul>
+        {/* tablet ve üstü: tablo (gerekirse yatay kaydırılır) */}
+        <div className="hidden overflow-x-auto sm:block">
+        <table className={clsx(tableCls, 'min-w-[860px]')}>
           <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <th className="px-3 py-2">Tarih</th><th className="px-3 py-2">Fatura no</th><th className="px-3 py-2">Tedarikçi</th><th className="px-3 py-2 text-right">Toplam</th>
             <th className="px-3 py-2 text-right">Stok girişi</th><th className="px-3 py-2">Kaynak</th><th className="px-3 py-2">Dosya</th><th className="px-3 py-2">İşleyen</th><th></th>
@@ -412,17 +438,15 @@ function InvoiceList({ list, canEdit, onDeleted, confirm }: { list: InvoiceRecor
                 <td className="text-right tabular-nums">{i.total !== null ? money(i.total, currency) : '—'}</td>
                 <td className="text-right tabular-nums">{i.movements} kalem</td>
                 <td><Badge tone={i.source === 'xml' || i.source === 'pdf' ? 'green' : i.source === 'ai' ? 'blue' : 'slate'}>{i.source === 'xml' ? 'XML' : i.source === 'pdf' ? 'PDF' : i.source === 'ai' ? 'Yapay zeka' : 'Elle'}</Badge></td>
-                <td>{i.size ? <a href={`/api/invoices/${encodeURIComponent(i.id)}/file`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-brand-700 hover:underline"><Paperclip className="h-3.5 w-3.5" />{i.fileName || 'dosya'}</a> : <span className="text-xs text-slate-400">yok</span>}</td>
+                <td className="max-w-[200px]">{i.size ? <a href={`/api/invoices/${encodeURIComponent(i.id)}/file`} target="_blank" rel="noreferrer noopener" title={i.fileName} className="inline-flex max-w-full items-center gap-1 text-brand-700 hover:underline"><Paperclip className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{i.fileName || 'dosya'}</span></a> : <span className="text-xs text-slate-400">yok</span>}</td>
                 <td className="text-xs text-slate-500">{i.createdBy}</td>
-                <td>{canEdit && <IconButton title="Sil (stok girişleri geri alınır)" className="hover:text-rose-600" onClick={async () => {
-                  if (!(await confirm(`${i.invoiceNo || 'Bu fatura'} silinsin mi? Bu faturayla stoğa giren ${i.movements} kalem geri alınır. Hammadde fiyatları değişmez.`, { tone: 'danger', okLabel: 'Sil' }))) return;
-                  try { const r = await api.deleteInvoice(i.id); toast(`Fatura silindi; ${r.movements} stok girişi geri alındı`); await onDeleted(); } catch (e) { toast((e as Error).message, 'err'); }
-                }}><Trash2 className="h-3.5 w-3.5" /></IconButton>}</td>
+                <td>{canEdit && <IconButton title="Sil (stok girişleri geri alınır)" className="hover:text-rose-600" onClick={() => void remove(i)}><Trash2 className="h-3.5 w-3.5" /></IconButton>}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      ) : <EmptyState title="Henüz fatura işlenmedi">Yüklediğiniz faturalar dosyalarıyla birlikte burada arşivlenir.</EmptyState>}
+        </div>
+      </>) : <EmptyState title="Henüz fatura işlenmedi">Yüklediğiniz faturalar dosyalarıyla birlikte burada arşivlenir.</EmptyState>}
     </Card>
   );
 }

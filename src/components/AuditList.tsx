@@ -47,7 +47,7 @@ export function ChangeList({ e, limit = 20 }: { e: AuditEntry; limit?: number })
   if (!ch.length) return null;
   const shown = all ? ch : ch.slice(0, limit);
   return (
-    <ul className="mt-1 space-y-0.5 text-xs text-slate-600 dark:text-slate-300">
+    <ul className="mt-1 space-y-0.5 break-words text-xs text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
       {shown.map((c, k) => {
         // stok hareketlerinde alan adı hammadde id'sidir
         const f = e.entity === 'stock' ? ingName(c.f) ?? c.f : c.f;

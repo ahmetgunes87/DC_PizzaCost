@@ -136,7 +136,7 @@ export default function SalesEntryPage() {
       <PageHeader title="Satış Girişi" subtitle="Satılan ürünleri girin; reçetelerdeki hammadde miktarları (ara reçeteler ve fire dahil) stoktan otomatik düşülür."
         actions={<Link to="/pos-aktarim"><Button keepEnabled icon={<FileUp className="h-4 w-4" />}>POS raporu aktar</Button></Link>} />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <ReadOnly when={!canOrders}>
         <Card title="Yeni satış" actions={<span className="text-xs text-slate-500">{valid.length} ürün · {valid.reduce((a, r) => a + r.qty, 0)} adet</span>}>
           <div className="mb-3 grid gap-3 sm:grid-cols-[160px_1fr]">
