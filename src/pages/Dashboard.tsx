@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
+import { useCurrentBranch } from '../lib/branch';
 import { affectedProducts, avg, menuRows, roundUp, type MenuRow } from '../lib/calc';
 import { consumptionOf, fmtStock } from '../lib/stock';
 import { api } from '../lib/api';
@@ -32,7 +33,9 @@ export default function Dashboard() {
   const data = useStore();
   const engine = useEngine();
   const s = data.settings;
-  const [menuId, setMenuId] = useState(data.menus[0]?.id ?? '');
+  // Menü, sol menüde seçili şubenin menüsünden gelir (şubeye menü atanmamışsa ilk menü)
+  const branchMenu = useCurrentBranch()?.menuId ?? null;
+  const menuId = (branchMenu && data.menus.some((m) => m.id === branchMenu) ? branchMenu : data.menus[0]?.id) ?? '';
   const [period, setPeriod] = useState<Period>('30');
   const [orders, setOrders] = useState<SalesOrder[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
@@ -294,9 +297,8 @@ export default function Dashboard() {
     <div>
       <PageHeader
         title="Genel Bakış"
-        subtitle={`${s.businessName} · ${fmtDate(today())} · hedef food cost %${s.targetFoodCostPct}, uyarı eşiği %${s.warningFoodCostPct}`}
+        subtitle={`${s.businessName}${menuName ? ` · ${menuName}` : ''} · ${fmtDate(today())} · hedef food cost %${s.targetFoodCostPct}, uyarı eşiği %${s.warningFoodCostPct}`}
         actions={<>
-          {data.menus.length > 1 && <Tabs value={menuId} onChange={setMenuId} items={data.menus.map((m) => ({ value: m.id, label: m.name }))} />}
           <Tabs value={period} onChange={setPeriod} items={[{ value: '7', label: '7 gün' }, { value: '30', label: '30 gün' }, { value: '90', label: '90 gün' }]} />
           <Button icon={<FileSpreadsheet className="h-4 w-4" />} onClick={exportAll} disabled={orders === null}>Tümünü Excel'e aktar</Button>
         </>}
