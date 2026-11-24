@@ -1,7 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentBranch } from '../lib/branch';
 import { Link } from 'react-router-dom';
-import { ChevronDown, ChevronRight, FileUp, Minus, PackageMinus, Plus, Save, Send, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, FileSpreadsheet, FileUp, Minus, PackageMinus, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
@@ -10,9 +10,10 @@ import { useCan } from '../lib/auth';
 import { fmtStock, stockConsumptionOfItems, toSubList } from '../lib/stock';
 import { fmtDate, money, pct, today, trIncludes, uid } from '../lib/format';
 import {
-  Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, PageHeader, ReadOnly, SearchInput, Stat, tableCls, useConfirm, useToast,
+  Badge, Button, Card, EmptyState, Field, IconButton, Input, NumInput, PageHeader, ReadOnly, SearchInput, Select, Stat, tableCls, useConfirm, useToast,
 } from '../components/ui';
 import type { SalesOrder, StockRow } from '../types';
+import { downloadSalesTemplate, readSalesSheet } from '../lib/salesImport';
 
 interface Row { key: string; productId: string; qty: number }
 
@@ -32,6 +33,9 @@ export default function SalesEntryPage() {
   const [orders, setOrders] = useState<SalesOrder[] | null>(null);
   const [range, setRange] = useState({ from: daysAgo(30), to: today() });
   const [open, setOpen] = useState<string | null>(null);
+  const [unmatched, setUnmatched] = useState<{ name: string; qty: number }[]>([]);
+  const [multiDate, setMultiDate] = useState<string[] | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const unsaved = useSync((x) => x.pending);
   const canOrders = useCan('orders');
   const canDelete = useCan('ordersDelete');
@@ -59,6 +63,44 @@ export default function SalesEntryPage() {
   const products = useMemo(() => data.products.filter((p) => !p.archived && p.lines.length)
     .sort((a, b) => (listing.has(a.id) === listing.has(b.id) ? a.name.localeCompare(b.name, 'tr') : listing.has(a.id) ? -1 : 1)), [data.products, listing]);
   const matches = q.trim() ? products.filter((p) => trIncludes(p.name, q)).slice(0, 12) : [];
+
+  const addQty = (items: { productId: string; qty: number }[]) => setRows((r) => {
+    const out = [...r];
+    for (const it of items) {
+      const i = out.findIndex((x) => x.productId === it.productId);
+      if (i >= 0) out[i] = { ...out[i], qty: Math.round((out[i].qty + it.qty) * 100) / 100 };
+      else out.push({ key: uid('r'), productId: it.productId, qty: it.qty });
+    }
+    return out;
+  });
+
+  // Excel'den toplu yükleme: eşleşenler listeye eklenir, eşleşmeyenler aşağıda elle eşlenir
+  const onExcel = async (file?: File) => {
+    if (!file) return;
+    try {
+      const r = await readSalesSheet(file, products);
+      setMultiDate(null);
+      if (r.dates.length > 1) { setMultiDate(r.dates); return; }
+      if (!r.read) { toast('Dosyada adedi girilmiş ürün satırı bulunamadı. "Ürün" ve "Adet" sütunları olmalı.', 'err'); return; }
+      if (r.dates.length === 1 && r.dates[0] <= today()) setDate(r.dates[0]);
+      addQty(r.matched);
+      setUnmatched(r.unmatched);
+      toast(`${r.matched.length} ürün eklendi${r.unmatched.length ? `; ${r.unmatched.length} ürün adı eşleşmedi, aşağıdan seçin` : ''}`, r.matched.length ? 'ok' : 'err');
+    } catch (e) {
+      toast(`Dosya okunamadı: ${(e as Error).message}`, 'err');
+    }
+  };
+  const templateItems = () => {
+    const seen = new Set<string>();
+    const out: { category: string; name: string }[] = [];
+    const menus = [...data.menus].sort((a, b) => Number(b.id === branchMenu) - Number(a.id === branchMenu));
+    for (const m of menus) for (const c of m.categories) for (const it of c.items) {
+      const p = engine.product(it.productId);
+      if (p && !p.archived && !seen.has(p.id)) { seen.add(p.id); out.push({ category: c.name, name: p.name }); }
+    }
+    if (!out.length) products.forEach((p) => out.push({ category: '', name: p.name }));
+    return out;
+  };
 
   const add = (productId: string) => {
     setRows((r) => {
@@ -104,7 +146,7 @@ export default function SalesEntryPage() {
         subConsumption: toSubList(split.subs),
       });
       toast(`Satış kaydedildi; ${consRows.length} hammadde stoktan düşüldü`);
-      setRows([]); setNote('');
+      setRows([]); setNote(''); setUnmatched([]);
       await Promise.all([loadStock(), loadOrders()]);
     } catch (e) {
       toast((e as Error).message, 'err');
@@ -138,7 +180,42 @@ export default function SalesEntryPage() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <ReadOnly when={!canOrders}>
-        <Card title="Yeni satış" actions={<span className="text-xs text-slate-500">{valid.length} ürün · {valid.reduce((a, r) => a + r.qty, 0)} adet</span>}>
+        <Card title="Yeni satış" actions={<>
+          <span className="text-xs text-slate-500">{valid.length} ürün · {valid.reduce((a, r) => a + r.qty, 0)} adet</span>
+          <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} title="Menüdeki ürünlerle dolu, adet sütunu boş Excel şablonu" onClick={() => downloadSalesTemplate(templateItems())}>Şablon</Button>
+          <Button size="sm" icon={<FileSpreadsheet className="h-3.5 w-3.5" />} onClick={() => fileRef.current?.click()}>Excel'den yükle</Button>
+          <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" aria-label="Satış Excel dosyası" onChange={(e) => { void onExcel(e.target.files?.[0]); e.target.value = ''; }} />
+        </>}>
+          {multiDate && (
+            <div className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              Dosyada {multiDate.length} farklı tarih var ({fmtDate(multiDate[0])} – {fmtDate(multiDate[multiDate.length - 1])}). Burada tek tarihli kayıt yapılır; her gün ayrı kaydedilsin diye bu dosyayı <Link to="/pos-aktarim" className="font-medium underline">POS raporu aktar</Link> sayfasından yükleyin.
+              <button className="ml-2 text-xs underline" onClick={() => setMultiDate(null)}>Kapat</button>
+            </div>
+          )}
+          {unmatched.length > 0 && (
+            <div className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="font-medium">Eşleşmeyen {unmatched.length} ürün adı: ürünü seçin veya atlayın</p>
+                <button className="text-xs underline" onClick={() => setUnmatched([])}>Hepsini atla</button>
+              </div>
+              <div className="space-y-1.5">
+                {unmatched.map((u) => (
+                  <div key={u.name} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="min-w-0 flex-1 truncate" title={u.name}>{u.name} <span className="tabular-nums text-amber-700 dark:text-amber-400">× {u.qty.toLocaleString('tr-TR')}</span></span>
+                    <Select className="h-8 w-full text-xs sm:w-64" aria-label={`${u.name} için ürün`} value="" onChange={(e) => {
+                      if (!e.target.value) return;
+                      addQty([{ productId: e.target.value, qty: u.qty }]);
+                      setUnmatched((l) => l.filter((x) => x !== u));
+                    }}>
+                      <option value="">Ürün seç…</option>
+                      {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </Select>
+                    <button className="text-xs underline" onClick={() => setUnmatched((l) => l.filter((x) => x !== u))}>Atla</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="mb-3 grid gap-3 sm:grid-cols-[160px_1fr]">
             <Field label="Tarih"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
             <Field label="Not"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ör. Akşam servisi, POS Z raporu no" /></Field>
@@ -156,6 +233,7 @@ export default function SalesEntryPage() {
               </div>
             )}
           </div>
+          <div className="overflow-x-auto">
           <table className={tableCls}>
             <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <th className="px-3 py-2">Ürün</th><th className="w-40 px-3 py-2 text-right">Adet</th><th className="px-3 py-2 text-right">Fiyat</th><th className="px-3 py-2 text-right">Maliyet</th><th className="w-10"></th>
@@ -179,9 +257,10 @@ export default function SalesEntryPage() {
                   </tr>
                 );
               })}
-              {!rows.length && <tr><td colSpan={5} className="py-8 text-center text-slate-500">Yukarıdan ürün arayarak ekleyin.</td></tr>}
+              {!rows.length && <tr><td colSpan={5} className="py-8 text-center text-slate-500">Yukarıdan ürün arayarak ekleyin veya <b>Excel'den yükle</b> ile toplu getirin (Ürün ve Adet sütunları yeterli; <b>Şablon</b> menüdeki ürünlerle hazır gelir).</td></tr>}
             </tbody>
           </table>
+          </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
             <div className="flex gap-5 text-sm">
               <span className="text-slate-500">Ciro <b className="tabular-nums text-slate-900 dark:text-white">{money(revenue, '₺', 0)}</b></span>
