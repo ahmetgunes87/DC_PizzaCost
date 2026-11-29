@@ -53,6 +53,24 @@ sonrasında okuma/yazma yeterlidir. Tablolar ve sonraki şema değişiklikleri a
 Hata alırsanız: `logs/stdout_*.log` dosyasına bakın. "500.19 / 500.21" hataları sunucuda ASP.NET Core modülünün kurulu
 olmadığını gösterir. Veritabanına bağlanılamazsa günlükte `[ağ]` satırları hangi adres/portlara çıkılabildiğini gösterir.
 
+## 3a'. Plesk + GitHub (otomatik yayın)
+
+`ahmetgunes87/DC_PizzaCost` deposuna her push'ta GitHub Actions (`.github/workflows/deploy.yml`) testleri çalıştırır,
+geçerse Windows paketini derleyip **`deploy`** dalına koyar. Bu dalda kaynak kod ve gizli bilgi yoktur.
+
+1. GitHub → depo → **Settings → Actions → General → Workflow permissions**: "Read and write permissions" seçili olmalı.
+2. İlk paket için **Actions → Yayın paketi → Run workflow** (veya `main`'e bir push); `deploy` dalı oluşur.
+3. Plesk → site → **Git** → Add Repository: Remote repository, adres `https://github.com/ahmetgunes87/DC_PizzaCost.git`
+   (depo özelse SSH adresi `git@github.com:ahmetgunes87/DC_PizzaCost.git` ve Plesk'in verdiği **SSH anahtarını** GitHub → Settings →
+   Deploy keys'e salt okunur ekleyin), dal **deploy**, dağıtım modu **Automatic**, hedef klasör **httpdocs**.
+4. Plesk'in gösterdiği **webhook adresini** GitHub → Settings → Webhooks'a ekleyin (push olayı); yeni paket gelince Plesk kendisi çeker.
+5. `httpdocs` içinde bir kez `appsettings.Production.json` oluşturun (bkz. 2. bölüm) ve `logs` klasörüne yazma izni verin.
+6. Uygulama dosyaları kilitlenmeden güncellensin diye `web.config`'te gölge kopya açıktır: uygulama site klasörünün bir üstündeki
+   `costapp-shadow` klasöründen çalışır. Bu klasör oluşturulamazsa (`logs/stdout_*.log` hatası), Dosya Yöneticisi'nde site kökünde
+   `costapp-shadow` klasörünü açıp uygulama kullanıcısına yazma izni verin.
+
+Sonraki güncellemeler: kodu `main`'e push etmek yeterli; testler geçmezse yayın yapılmaz (Actions sekmesinde görünür).
+
 ## 3b. Windows sunucu (IIS)
 
 1. IIS'i ve [ASP.NET Core Hosting Bundle](https://dotnet.microsoft.com/download/dotnet/10.0)'ı kurun (yalnızca IIS modülü için; çalışma zamanı pakette).

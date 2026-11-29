@@ -1,0 +1,79 @@
+# Yayın paketi: her main push'unda (yalnızca ahmetgunes87/DC_PizzaCost deposunda) testler çalışır, geçerse
+# IIS/Plesk için Windows paketi derlenip "deploy" dalına konur. Plesk → Git bu dalı httpdocs'a çeker.
+# deploy dalında kaynak kod ve gizli bilgi yoktur; appsettings.Production.json ve logs/ sunucuda kalır.
+name: Yayın paketi
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'ahmetgunes87/DC_PizzaCost'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Bağımlılıklar
+        run: npm ci
+
+      - name: Ön yüz testleri ve derleme
+        run: |
+          npm test
+          npm run build
+
+      - name: API testleri
+        working-directory: api
+        run: dotnet test --nologo
+
+      - name: Sözleşme testleri (SQLite)
+        run: api/contract-test.sh
+
+      - name: Windows paketi
+        working-directory: api
+        run: |
+          dotnet publish src/CostApp.Api -c Release -r win-x64 --self-contained true -o publish/win-x64 --nologo
+          mkdir -p publish/win-x64/wwwroot publish/win-x64/logs
+          cp -R ../dist/. publish/win-x64/wwwroot/
+          touch publish/win-x64/logs/.keep
+          rm -f publish/win-x64/appsettings.Development.json publish/win-x64/*.pdb
+
+      - name: deploy dalına koy
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          REMOTE="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$REMOTE" deploy >/dev/null; then
+            git clone --quiet --branch deploy --depth 1 "$REMOTE" out
+          else
+            mkdir out && git -C out init --quiet -b deploy && git -C out remote add origin "$REMOTE"
+          fi
+          rsync -a --delete --exclude .git --exclude appsettings.Production.json --exclude 'logs/' api/publish/win-x64/ out/
+          mkdir -p out/logs && touch out/logs/.keep
+          printf 'appsettings.Production.json\nlogs/*\n!logs/.keep\n' > out/.gitignore
+          cd out
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Değişiklik yok"; exit 0; fi
+          git commit --quiet -m "Yayın ${GITHUB_SHA::7}: $(git -C .. log -1 --format=%s | head -c 100)"
+          git push --quiet origin deploy
