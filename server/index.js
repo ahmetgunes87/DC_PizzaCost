@@ -12,7 +12,8 @@ import { createApp } from './app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(here, '..', 'dist');
-const PORT = Number(process.env.PORT || 3001);
+// barındırma ortamı PORT'u sayı veya (IIS/iisnode) bağlantı adı olarak verebilir
+const PORT = /^\d+$/.test(process.env.PORT ?? '') ? Number(process.env.PORT) : (process.env.PORT || 3001);
 const off = (v) => /^(0|false|no|hayir|hayır)$/i.test(v ?? '');
 
 async function start() {
