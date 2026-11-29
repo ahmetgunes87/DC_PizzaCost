@@ -1,0 +1,3 @@
+appsettings.Production.json
+logs/*
+!logs/.keep
