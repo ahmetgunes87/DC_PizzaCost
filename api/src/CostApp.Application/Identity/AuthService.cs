@@ -116,6 +116,8 @@ public sealed class UnauthorizedLoginException(string message) : DomainException
 /// </summary>
 public sealed class SetupCode(string filePath)
 {
+    // karıştırılabilecek karakterler (0/O, 1/I/L) yok
+    private const string Alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     private string? _code;
     public bool Required => _code is not null;
     public string FilePath => filePath;
@@ -123,7 +125,11 @@ public sealed class SetupCode(string filePath)
     public void Prepare(bool hasUsers)
     {
         if (hasUsers) { Finish(); return; }
-        _code = Convert.ToBase64String(RandomNumberGenerator.GetBytes(6)).Replace('+', 'x').Replace('/', 'x').TrimEnd('=')[..8].ToUpperInvariant();
+        // Dosyada geçerli bir kod varsa korunur: IIS uygulamayı yeniden başlattığında (veya iki süreç aynı anda
+        // çalıştığında) kod değişmez, herkes dosyadaki aynı kodu kullanır.
+        _code = ReadFile();
+        if (_code is not null) return;
+        _code = RandomNumberGenerator.GetString(Alphabet, 8);
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
         File.WriteAllText(filePath, $"Maliyet Yönetimi — ilk kurulum kodu\n\n{_code}\n\nUygulamayı açın, \"İlk kurulum\" ekranında bu kodu girerek yönetici hesabını oluşturun.\nKod tek kullanımlıktır; hesap oluşunca bu dosya silinir.\n");
     }
@@ -131,8 +137,25 @@ public sealed class SetupCode(string filePath)
     public void Check(string? code)
     {
         if (_code is null) throw new DomainException("Kurulum zaten tamamlanmış");
-        var a = Encoding.UTF8.GetBytes((code ?? "").Trim().ToUpperInvariant());
-        if (!CryptographicOperations.FixedTimeEquals(a, Encoding.UTF8.GetBytes(_code))) throw new ForbiddenException("Kurulum kodu hatalı");
+        var expected = ReadFile() ?? _code; // başka bir süreç dosyayı yenilediyse dosyadaki geçerlidir
+        var a = Encoding.UTF8.GetBytes(Normalize(code));
+        if (!CryptographicOperations.FixedTimeEquals(a, Encoding.UTF8.GetBytes(expected))) throw new ForbiddenException("Kurulum kodu hatalı");
+    }
+
+    private static string Normalize(string? code) =>
+        new string((code ?? "").Where(c => !char.IsWhiteSpace(c) && c != '-').ToArray()).ToUpperInvariant();
+
+    /// <summary>Dosyadaki kodu okur (başlık satırı hariç, 8 karakterlik ilk satır).</summary>
+    private string? ReadFile()
+    {
+        try
+        {
+            if (!File.Exists(filePath)) return null;
+            return File.ReadAllLines(filePath).Select(l => l.Trim().ToUpperInvariant())
+                .FirstOrDefault(l => l.Length == 8 && l.All(c => char.IsAsciiLetterOrDigit(c)));
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     public void Finish()
