@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Bu Mac'ten geçici test yayını: veritabanı (Docker) + uygulama + Cloudflare hızlı tüneli.
+# Bu Mac'ten geçici test yayını: veritabanı (Docker MySQL) + .NET API + Cloudflare hızlı tüneli.
 # Kullanım:  ./deploy/mac/test-yayini.sh      (durdurmak için Ctrl+C)
 #
 # Not: Bilgisayar kapanınca veya uykuya geçince yayın durur ve hızlı tünel adresi her başlatmada değişir.
@@ -17,15 +17,15 @@ if ! docker info >/dev/null 2>&1; then
   open -a Docker
   until docker info >/dev/null 2>&1; do sleep 2; done
 fi
-docker update --restart unless-stopped costapp-mssql-test >/dev/null
-docker start costapp-mssql-test >/dev/null
+docker update --restart unless-stopped costapp-mysql-test >/dev/null
+docker start costapp-mysql-test >/dev/null
 echo "   veritabanı başlatıldı, hazır olması bekleniyor…"
 sleep 12
 
 echo "2) Uygulama derleniyor ve başlatılıyor…"
 [ -d dist ] || npm run build >/dev/null
-pkill -f "node server/index.js" 2>/dev/null || true
-nohup npm start >"$LOG/sunucu.log" 2>&1 &
+pkill -f "CostApp.Api" 2>/dev/null || true
+ASPNETCORE_ENVIRONMENT=Development nohup dotnet run --project api/src/CostApp.Api --no-launch-profile --urls http://localhost:3001 >"$LOG/sunucu.log" 2>&1 &
 APP=$!
 until curl -s -o /dev/null http://localhost:3001/api/health; do sleep 1; done
 

@@ -5,54 +5,38 @@
 ## Mimari
 
 ```
-Tarayıcı (React)  ──/api──►  Node.js API (server/)  ──►  MySQL  (tablo öneki: cost_)
+Tarayıcı (React, src/)  ──/api──►  .NET 10 API (api/)  ──►  MySQL / SQL Server / PostgreSQL  (tablo öneki: cost_)
 ```
 
-- Veriler **MySQL 8** (veya MariaDB 10.5+) veritabanında, `cost_` önekli tablolarda tutulur (`cost_Products`, `cost_Users` …).
-  Veritabanındaki diğer tablolara dokunulmaz. Önek `.env` içindeki `DB_SCHEMA` ile değiştirilebilir.
-- Tablolar ilk çalıştırmada otomatik oluşturulur. Excel'den aktarılan başlangıç verisi yalnızca `DB_AUTO_SEED=true` ise ve veritabanı boşsa yüklenir.
-- Sorgular `server/db.js` katmanından geçer: kod `@parametre` ve `[Sütun]` yazımını kullanır, katman bunları MySQL'e çevirir.
+- **Ön yüz**: React + TypeScript + Vite (`src/`). Derlenmiş hali API ile aynı adresten sunulur.
+- **API**: ASP.NET Core (.NET 10), DDD ve katmanlı mimari, EF Core, FusionCache. Ayrıntı: [api/README.md](api/README.md).
+- **Veritabanı**: varsayılan MySQL 8; ayardan SQL Server, PostgreSQL veya SQLite seçilebilir. Tablolar `cost_` önekiyle tutulur,
+  veritabanındaki diğer tablolara dokunulmaz (önek `Database:TablePrefix` ayarıyla değiştirilebilir). Şema açılışta migration'larla kurulur.
+- Excel'den aktarılan başlangıç verisi yalnızca `DB_AUTO_SEED=true` ise ve veritabanı boşsa yüklenir.
 - Düzenlemeler önce taslak olarak tutulur; ekranın altındaki **Kaydet** (veya ⌘S / Ctrl+S) ile değişiklik listesi gösterilir ve onaylanınca veritabanına yazılır. **Vazgeç** son kaydedilen hale döndürür. Satış girişi, mal girişi, sayım ve fire kayıtları da onay penceresiyle kaydedilir.
 
-## Kurulum
+## Geliştirme
 
-1. Bağımlılıkları kurun: `npm install` (Node.js 16 veya üstü)
-2. `.env.example` dosyasını `.env` olarak kopyalayıp veritabanı bilgilerini girin.
-   Veritabanı kullanıcısının ilk kurulumda `CREATE`, `ALTER`, `INDEX` ve `REFERENCES` yetkisi olmalı.
-   Sonrasında okuma/yazma (`SELECT/INSERT/UPDATE/DELETE`) yetkisi yeterlidir.
-   Yerelde denemek için: `docker run -d -p 13306:3306 -e MYSQL_ROOT_PASSWORD=... -e MYSQL_DATABASE=CostAppTest mysql:8.0`
-3. Bağlantıyı test edin: `npm run db:check`
-4. Tabloları oluşturun: `npm run db:migrate` (Excel deneme verisi isteniyorsa: `npm run db:seed`)
-
-## Çalıştırma
+Gerekenler: Node.js 18+ (ön yüz), .NET 10 SDK (API), MySQL (yerelde Docker yeterli).
 
 ```bash
-npm run dev        # geliştirme: API (3001) + arayüz (http://localhost:5173)
-
-npm run build      # canlı ortam: arayüzü derler
-npm start          # API + derlenmiş arayüz aynı porttan: http://sunucu:3001
-npm test           # testler
+docker run -d --name costapp-mysql-test -p 13306:3306 -e MYSQL_ROOT_PASSWORD=Root12345 mysql:8.0
+npm install
+npm run dev            # API (http://localhost:3001) + arayüz (http://localhost:5173)
 ```
 
-Veritabanı komutları:
+Geliştirmede API, `api/src/CostApp.Api/appsettings.Development.json` içindeki bağlantıyı kullanır (yerel Docker MySQL).
 
 | Komut | Ne yapar |
 |---|---|
-| `npm run db:check` | Bağlantıyı test eder |
-| `npm run db:migrate` | Eksik tabloları oluşturur (veriye dokunmaz) |
-| `npm run db:seed` | Veritabanı boşsa Excel başlangıç verisini yükler |
-| `npm run db:seed -- --force` | **Tüm veriyi silip** başlangıç verisini yükler |
+| `npm run dev` | API + arayüz (geliştirme) |
+| `npm run build` | Arayüzü derler (`dist/`) |
+| `npm test` | Arayüz birim testleri |
+| `npm run test:api` | .NET domain ve API testleri |
+| `npm run test:contract` | API sözleşme testleri: .NET API'yi geçici veritabanıyla başlatır, 34 uçtan uca testi çalıştırır (`DB=mysql` ile MySQL'de) |
+| `npm run publish:windows` | IIS / Plesk için yayın paketi (`api/publish/costapp-win-x64.zip`; `RID=linux-x64` ile Linux) |
 
-Uçtan uca veritabanı testleri (yalnızca test veritabanında çalıştırın, `cost_` tablolarındaki veriyi siler):
-`DB_DATABASE=CostAppE2E npm run test:db`
-
-### Tablolar (`cost_` öneki)
-
-`Ingredients`, `IngredientPrices` (fiyat geçmişi), `SubRecipes`, `Products`, `RecipeLines` (ürün, ara reçete ve
-topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppliers`, `SupplierItems`,
-`SupplierPrices`, `Sales`, `Scenarios`, `ImportIssues`, `Settings`, `SalesOrders`, `SalesOrderItems`,
-`StockMovements` (stok hareketleri), `PosMappings`, `PosTemplates`, `PurchaseOrders`, `PurchaseOrderItems`, `Invoices`, `InvoiceMappings`, `Notifications`, `NotificationReads`, `AlertState`, `Users`, `Sessions`, `AuditLog` (değişiklik geçmişi), `EntityVersions`
-(eşzamanlı düzenleme kontrolü).
+Kurulum ve yayın: [deploy/README.md](deploy/README.md).
 
 ## Kullanıcılar ve yetkiler
 
@@ -62,7 +46,7 @@ topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppl
 - Her kayıt değişikliği kim/ne zaman/eski → yeni değer olarak **Değişiklik Geçmişi**'ne yazılır;
   ürün, ara reçete ve hammadde sayfalarında o kaydın geçmişi görünür.
 - İki kişi aynı kaydı değiştirirse ikinci kaydeden uyarılır (güncel hali yükle veya üzerine yaz).
-- API testi (yalnızca adında e2e/test geçen veritabanında): `DB_INTEGRATION=1 DB_DATABASE=CostAppE2E npx vitest run server/api.integration.test.ts`
+- API sözleşme testi: `npm run test:contract` (geçici veritabanıyla; `DB=mysql` ile MySQL'de)
 
 ## Satış girişi ve stok
 
@@ -76,10 +60,10 @@ topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppl
 - Satış girişleri **Menü Mühendisliği**'ne aylık adet olarak aktarılabilir.
 - **Alarmlar**: hammadde zammı (%X ve üzeri; etkilenen ürünlerin maliyet ve food cost değişimiyle), food cost uyarı
   eşiğinin aşılması, minimum stoğun altına inme ve yeni sayımda açıklanamayan kayıp. Sunucu her kayıttan birkaç saniye
-  sonra ve 15 dakikada bir kontrol eder (maliyet hesabının sunucu kopyası `server/costing.js`, istemciyle aynı sonucu
-  verdiği testle doğrulanır). Bildirimler zil simgesinde kullanıcı bazında okundu bilgisiyle görünür; herkes hangi
+  sonra ve 15 dakikada bir kontrol eder (maliyet hesabının sunucu kopyası `api/src/CostApp.Application/Costing`, istemciyle aynı sonucu
+  verdiği sözleşme testiyle doğrulanır). Bildirimler zil simgesinde kullanıcı bazında okundu bilgisiyle görünür; herkes hangi
   uyarıları alacağını ve e-posta sıklığını (anında / günlük / haftalık) seçer. Eşikler Ayarlar → Alarmlar'da.
-  E-posta için `.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `APP_URL`.
+  E-posta için ortam değişkenleri: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `APP_URL`.
 - **Faturalar** (Satın alma): e-Fatura / e-Arşiv **XML** doğrudan okunur; fotoğraf ve **PDF** faturalar Claude
   (yapay zeka) ile okunur — bunun için sunucunun `.env` dosyasına `ANTHROPIC_API_KEY` eklenmelidir (yoksa yalnızca
   XML ve elle giriş çalışır). Satırlar hammaddelerle eşleştirilir (öneri; eşleştirme ve birim çarpanı hatırlanır),
@@ -136,7 +120,7 @@ Excel dosyası güncellenirse başlangıç verisi yeniden üretilebilir:
 pip install openpyxl
 npm run seed                 # tools/convert_excel.py → src/data/seed.json
 npm test
-npm run db:seed -- --force   # veritabanına yükle (mevcut veriyi siler!)
+# veritabanına yüklemek için: Ayarlar → Veri → "Başlangıç verisine sıfırla" (mevcut katalog verisini siler!)
 ```
 
 Dönüştürücü, Excel'de bulunan formül hatalarını düzeltir ve hepsini uygulamadaki

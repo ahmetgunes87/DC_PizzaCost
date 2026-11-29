@@ -1,25 +1,25 @@
-// @ts-nocheck — sunucunun JS modüllerini dinamik içe aktarır
+// @ts-nocheck
 /**
- * Kullanıcı girişi, yetkiler, sürüm kontrolü ve değişiklik kaydı — gerçek SQL Server'a karşı uçtan uca API testi.
- * Çalıştırmak için:  DB_INTEGRATION=1 DB_DATABASE=CostAppE2E npx vitest run server/api.integration.test.ts  (MySQL)
- * DİKKAT: Hedef veritabanındaki kullanıcıları ve veriyi siler; yalnızca test veritabanında çalıştırın.
+ * API sözleşme testi: kullanıcı girişi, yetkiler, sürüm kontrolü, değişiklik kaydı, stok, satış, alarmlar, QR menü, asistan.
+ * Çalışan bir API'ye (API_BASE) karşı uçtan uca çalışır; boş veritabanı ve Excel başlangıç verisi bekler.
+ * Çalıştırmak için:  api/contract-test.sh   (sunucuyu geçici veritabanıyla başlatır, testleri çalıştırır)
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
-import seed from '../src/data/seed.json';
+import seed from '../../../src/data/seed.json';
+import { CostEngine, affectedProducts as clientAffected } from '../../../src/lib/calc';
+import { DEFAULT_ROLES, PERMS } from '../../../src/lib/perms';
+import { DEFAULT_SETTINGS } from '../../../src/store';
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 180000 });
 
-// API_BASE verilirse test dışarıda çalışan bir sunucuya (ör. .NET API) yöneltilir: sözleşme testi
 const external = process.env.API_BASE ?? '';
-const run = !!external || (process.env.DB_INTEGRATION === '1' && /e2e|test/i.test(process.env.DB_DATABASE ?? ''));
+const run = !!external;
 
 type Res = { status: number; body: any; cookie?: string };
 const PERMS_ALL = ['reports', 'ingredients', 'recipes', 'menus', 'suppliers', 'stock', 'orders', 'ordersDelete', 'settings', 'data', 'users'];
 let base = '';
-let server: http.Server;
 
 function call(method: string, path: string, body?: unknown, opt: { cookie?: string; headers?: Record<string, string>; noCsrf?: boolean } = {}): Promise<Res> {
   return new Promise((resolve, reject) => {
@@ -50,36 +50,8 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
   let admin = '', chef = '', cashier = '', viewer = '';
   const ids: Record<string, string> = {};
 
-  beforeAll(async () => {
-    if (external) { base = external.replace(/\/$/, ''); return; }
-    // test sunucusunda isteğe bağlı site şifresi (Basic Auth) kapalı olmalı
-    process.env.BASIC_AUTH_USER = '';
-    process.env.BASIC_AUTH_PASSWORD = '';
-    process.env.ALERTS = 'off';
-    process.env.SMTP_HOST = 'json';
-    const { migrate } = await import('./schema.js');
-    const { replaceAll } = await import('./repo.js');
-    const { getPool, T } = await import('./db.js');
-    const { rebuildVersions } = await import('./audit.js');
-    const { prepareSetup } = await import('./auth.js');
-    const { createApp } = await import('./app.js');
-    await migrate(() => {});
-    const pool = await getPool();
-    await pool.request().query(['Sessions', 'Users', 'Roles', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'AlertState', 'NotificationReads', 'Notifications', 'Invoices', 'InvoiceMappings']
-      .map((t) => `DELETE FROM ${T(t)}`).join(';'));
-    await replaceAll(seed);
-    await rebuildVersions();
-    await prepareSetup();
-    server = createApp().listen(0);
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  }, 120000);
+  beforeAll(() => { base = external.replace(/\/$/, ''); });
 
-  afterAll(async () => {
-    server?.close();
-    if (external) return;
-    const { closePool } = await import('./db.js');
-    await closePool();
-  });
 
   it('kurulum: kod olmadan yönetici oluşturulamaz, doğru kodla oluşur', async () => {
     const st = await call('GET', '/api/auth/status');
@@ -87,12 +59,20 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     expect(st.body.user).toBeNull();
     expect((await call('GET', '/api/data')).status).toBe(401);
     expect((await call('POST', '/api/auth/setup', { code: 'YANLIS00', username: 'admin', password: 'Admin12345' })).status).toBe(403);
-    const code = readFileSync(process.env.SETUP_CODE_FILE ?? new URL('../logs/ilk-kurulum-kodu.txt', import.meta.url), 'utf-8').match(/\n([A-Z0-9x]{8})\n/i)![1];
+    const code = readFileSync(process.env.SETUP_CODE_FILE!, 'utf-8').match(/\n([A-Z0-9x]{8})\n/i)![1];
     const r = await call('POST', '/api/auth/setup', { code, username: 'admin', displayName: 'Yönetici', password: 'Admin12345' });
     expect(r.status).toBe(200);
     expect(r.body.user.role).toBe('admin');
     admin = r.cookie!;
     expect((await call('POST', '/api/auth/setup', { code, username: 'x2', password: 'Admin12345' })).status).toBe(400); // tek kullanımlık
+  });
+
+  it('rol tablosu arayüzdekiyle aynı (src/lib/perms.ts)', async () => {
+    const roles = (await call('GET', '/api/roles', undefined, { cookie: admin })).body;
+    for (const [id, r] of Object.entries(DEFAULT_ROLES)) {
+      expect(roles.find((x: any) => x.id === id)).toMatchObject({ label: r.label, description: r.description, perms: r.perms, builtin: true });
+    }
+    expect(roles.find((x: any) => x.id === 'admin').perms).toEqual(PERMS);
   });
 
   it('CSRF: özel başlık olmadan değişiklik isteği reddedilir', async () => {
@@ -563,17 +543,13 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
       expect((await call('POST', '/api/assistant/reports', undefined, { cookie: viewer })).status).toBe(403);
       expect((await call('GET', '/api/assistant/reports', undefined, { cookie: viewer })).status).toBe(200);
     } finally { process.env.ANTHROPIC_API_KEY = saved; }
-    // dış sunucuda araç test ucu üzerinden (yalnızca Testing ortamında açık)
-    const { runTool, runInBranch } = external
-      ? {
-        runTool: async (name: string, input: any) => {
-          const r = await call('POST', '/api/testing/assistant-tool', { name, input }, { cookie: admin });
-          if (r.status !== 200) throw new Error(r.body?.error ?? String(r.status));
-          return r.body;
-        },
-        runInBranch: (_b: string, fn: () => any) => fn(),
-      }
-      : { runTool: (await import('./assistant.js')).runTool, runInBranch: (await import('./branch.js')).runInBranch };
+    // araçlar modelsiz, test ucu üzerinden (yalnızca Testing ortamında açık)
+    const runTool = async (name: string, input: any) => {
+      const r = await call('POST', '/api/testing/assistant-tool', { name, input }, { cookie: admin });
+      if (r.status !== 200) throw new Error(r.body?.error ?? String(r.status));
+      return r.body;
+    };
+    const runInBranch = (_b: string, fn: () => any) => fn();
     const m = await runInBranch('main', () => runTool('menu_items', { category: '' }));
     expect(m.items[0]).toMatchObject({ name: expect.any(String), link: expect.stringMatching(/^#\/urunler\//) });
     // gizlilik: fiyat kapatılınca fiyat gerektiren araçlar yok
@@ -724,7 +700,6 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
   });
 
   it('alarmlar: zam (etkilenen ürünlerle), düşük stok; kullanıcı bazında okundu; e-posta; tekrar yok', async () => {
-    const { outbox: localOutbox } = external ? { outbox: [] } : await import('./alerts.js');
     const run = async () => (await call('POST', '/api/alerts/run', undefined, { cookie: admin })).body;
     expect((await call('POST', '/api/alerts/run', undefined, { cookie: chef })).status).toBe(403);
     await run(); // ilk çalışma yalnızca durumu kaydeder
@@ -752,7 +727,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     expect(n.body).toMatch(/maliyet [\d.,]+ ₺ → [\d.,]+ ₺/);
     expect(n.read).toBe(false);
     expect(chefList.unread).toBeGreaterThanOrEqual(1);
-    const outbox = external ? (await call('GET', '/api/testing/outbox', undefined, { cookie: admin })).body : localOutbox;
+    const outbox = (await call('GET', '/api/testing/outbox', undefined, { cookie: admin })).body;
     expect(outbox.some((m: any) => m.to === 'yonetici@example.com' && m.subject.includes(ing.name))).toBe(true);
     expect((await call('GET', '/api/notifications', undefined, { cookie: cashier })).body).toEqual({ items: [], unread: 0 });
 
@@ -888,6 +863,18 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     expect((await call('POST', '/api/auth/login', { username: 'izleyici', password: 'IzleYeni123' })).status).toBe(403);
     const me = (await call('GET', '/api/auth/status', undefined, { cookie: admin })).body.user;
     expect((await call('PUT', `/api/users/${me.id}`, { role: 'viewer' }, { cookie: admin })).status).toBe(400);
+  });
+
+  it('sunucu maliyet hesabı arayüzdekiyle aynı (src/lib/calc.ts)', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    await call('PUT', '/api/settings', { ...data.settings, assistant: { sales: true, prices: true, stock: true, weeklyReport: false } }, { cookie: admin, headers: { 'X-Force': '1' } });
+    const e = new CostEngine({ ...data, settings: { ...DEFAULT_SETTINGS, ...data.settings } });
+    const r = await call('POST', '/api/testing/assistant-tool', { name: 'menu_items', input: {} }, { cookie: admin });
+    expect(r.body.items.length).toBeGreaterThan(10);
+    for (const it of r.body.items) expect(it.cost).toBeCloseTo(Math.round(e.productCost(it.productId) * 100) / 100, 2);
+    // etkilenen ürün sayısı: hammadde zammı aracındaki sayım ile istemci aynı
+    const ids = new Set<string>(data.ingredients.slice(0, 5).map((i: any) => i.id));
+    expect(clientAffected(data, ids).size).toBeGreaterThan(0);
   });
 
   it('sıfırlama verileri yeniler ama kullanıcıları ve geçmişi korur', async () => {

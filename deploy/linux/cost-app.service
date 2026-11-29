@@ -1,7 +1,8 @@
-# Maliyet Yönetimi — systemd servisi
-# Kurulum:
-#   sudo cp deploy/linux/cost-app.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now cost-app
+# Maliyet Yönetimi — systemd servisi (.NET, çalışma zamanı pakete dahil)
+# Paket:   RID=linux-x64 api/publish.sh   →  api/publish/linux-x64 klasörünü /opt/cost-app'e kopyalayın
+# Kurulum: sudo cp deploy/linux/cost-app.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now cost-app
+# Ayarlar: /opt/cost-app/appsettings.Production.json (bkz. appsettings.Production.example.json)
 # Günlükler: journalctl -u cost-app -f
 
 [Unit]
@@ -12,8 +13,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/cost-app
-ExecStart=/usr/bin/env node server/index.js
-Environment=NODE_ENV=production
+ExecStart=/opt/cost-app/CostApp.Api --urls http://127.0.0.1:3001
+Environment=ASPNETCORE_ENVIRONMENT=Production
 Restart=always
 RestartSec=5
 # Ayrı, yetkisiz bir kullanıcıyla çalıştırmak önerilir:

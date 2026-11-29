@@ -19,13 +19,14 @@ yanına commit numarası yazılır.
 
 Yeni özelliklerden bağımsız, fırsat buldukça kapatılacak işler.
 
-- [ ] Gerçek MS SQL sunucusuna bağlanma: `.env` bilgilerini girmek, `npm run db:check` ve `npm run db:seed`
+- [x] API .NET 10'a taşındı (DDD, EF Core, FusionCache; MySQL varsayılan, SQL Server / PostgreSQL ayardan): [api/README.md](api/README.md)
+- [ ] GoDaddy Plesk'e .NET paketiyle kurulum ve MySQL bağlantısı (`appsettings.Production.json`)
 - [ ] Uygulamanın şirket sunucusuna kurulumu ve sabit adresle yayınlanması: rehber [deploy/README.md](deploy/README.md)
-  - [ ] Uygulamayı sunucuya kurma ve servis olarak çalıştırma (Windows: `deploy/windows/install-service.ps1`, Linux: `deploy/linux/cost-app.service`)
+  - [ ] Uygulamayı sunucuya kurma (Plesk / IIS: `npm run publish:windows`, Linux: `deploy/linux/cost-app.service`)
   - [ ] Cloudflare'de adlandırılmış tünel ve sabit adres (ör. `maliyet.sirketiniz.com`)
   - [ ] Cloudflare Access ile e-posta tabanlı giriş
   - [x] Kod için özel GitHub deposu: https://github.com/gtorun90/cost-app
-- [ ] Docker'daki test veritabanının (`costapp-mssql-test`) gerçek sunucuya geçince kaldırılması
+- [ ] Docker'daki test veritabanlarının (`costapp-mssql-test`, `costapp-mysql-test`, `costapp-mysql84`) gerçek sunucuya geçince kaldırılması
 - [ ] Excel'den gelen veri sorunlarının gözden geçirilmesi (**Veri Kontrolü** sayfası):
   - [ ] Keçi Peynirli Salata zararına satılıyor (maliyet 323 ₺, fiyat 310 ₺)
   - [ ] Beef Stroganoff (Ana Menü) reçetesi boş

@@ -1,8 +1,7 @@
 # Cost App API (.NET 10)
 
-Node.js sunucusunun (`server/`) yerini alacak ASP.NET Core API. Ön yüz (React, `src/`) değişmez:
-API aynı adresleri, aynı JSON biçimini, aynı oturum çerezini (`cost_sid`) ve aynı başlıkları
-(`X-Costapp`, `X-Branch`) kullanır. Geçiş tamamlanana kadar Node sunucusu referans olarak kalır.
+Uygulamanın ASP.NET Core API'si (Node.js sunucusunun yerini aldı). Ön yüz (React, `src/`) ile sözleşme: aynı adresler,
+aynı JSON biçimi, oturum çerezi `cost_sid`, başlıklar `X-Costapp` (değişiklik isteklerinde zorunlu) ve `X-Branch` (seçili şube).
 
 ## Mimari
 
@@ -21,8 +20,8 @@ tests/
   CostApp.Api.Tests        Uçtan uca API testleri (WebApplicationFactory + SQLite).
 ```
 
-Ek olarak `server/api.integration.test.ts` sözleşme testi olarak kullanılır: `./contract-test.sh` .NET sunucusunu
-boş bir veritabanıyla başlatır ve Node için yazılmış 32 API testini ona karşı çalıştırır (`DB=mysql` ile MySQL'de).
+Ek olarak `tests/contract/api.contract.test.ts` sözleşme testidir: `./contract-test.sh` .NET sunucusunu boş bir
+veritabanıyla başlatır ve 34 uçtan uca API testini çalıştırır (`DB=mysql` ile MySQL'de).
 
 ### Kararlar
 
@@ -40,23 +39,22 @@ boş bir veritabanıyla başlatır ve Node için yazılmış 32 API testini ona 
 | Kimlik | Veritabanında oturum (çerezdeki rastgele anahtarın SHA-256 özeti), PBKDF2 parola | Node ile aynı güvenlik modeli |
 | Hatalar | `DomainException` / `NotFound` / `Conflict` → `{ error, details }` | Ön yüzün beklediği biçim |
 
-## Aşamalar
+## Durum
 
-0. **Barındırma denemesi**: iskelet + `/api/health` + veritabanı bağlantısı; Plesk'te çalıştığı doğrulanır.
-1. **Çekirdek**: kimlik/oturum/ilk kurulum, kullanıcılar, roller ve yetkiler, şubeler, ayarlar, değişiklik geçmişi,
-   sürüm kontrollü kayıt; hammadde, ara reçete, ürün, menü, topping, tedarikçi; `/api/data`, yedek/geri yükleme.
-2. **Operasyon**: stok hareketleri, sayım, transfer, varyans, satış girişi, POS aktarımı, ara reçete stoğu,
-   satın alma siparişleri, faturalar, sayım şablonları, şube minimum stokları.
-3. **Destek**: bildirimler ve alarmlar, e-posta, bütçe, QR menü, görseller, kişisel tercihler.
-4. **Yapay zeka**: asistan, alerjen/besin önerisi, fatura okuma.
-5. **Geçiş**: sözleşme testleri tam geçer, Node sunucusu kaldırılır, kurulum belgeleri güncellenir.
+Node.js sunucusunun tüm uçları taşındı ve kaldırıldı. Sözleşme testi (`api/tests/contract`, 34 test) SQLite ve MySQL'de geçiyor:
+kimlik ve oturum, kullanıcılar, roller ve şube bazında yetkiler, sürüm kontrollü kayıt ve değişiklik geçmişi, katalog,
+stok ve transfer, satış girişi ve POS, varyans, hazırlık, satın alma, faturalar, bütçe, alarmlar ve e-posta, QR menü,
+asistan ve yapay zeka uçları; ayrıca rol tablosunun ve maliyet hesabının arayüzle aynı olduğu doğrulanır.
+
+Yeni bir veritabanı sağlayıcısı için: `CostApp.Migrations.<Sağlayıcı>` projesi açılır (MySql projesindeki
+`DesignTimeFactory` örnek alınır) ve `dotnet ef migrations add InitialCreate` ile migration'lar üretilir.
 
 ## Çalıştırma
 
 ```bash
-cd api
-dotnet run --project src/CostApp.Api            # http://localhost:5080
-dotnet test
+npm run dev                 # kök klasörden: API (3001) + arayüz (5173)
+cd api && dotnet test       # domain ve API testleri
+api/contract-test.sh        # sözleşme testleri (DB=mysql ile MySQL'de)
 ```
 
 Ayarlar `src/CostApp.Api/appsettings.json` ve ortam değişkenleri (`Database__ConnectionString` gibi) ile verilir.

@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { afterEach } from 'vitest';
-import { COLLECTION_PERM, DEFAULT_ROLES, PERMS, PERM_INFO, canEditMenu, effectiveRole, canUser, getRole, homeFor, pageAllowed, roleList, setRoles, type RoleDef, type User } from './perms';
-// @ts-expect-error JS modülü
-import * as server from '../../server/perms.js';
+import { PERMS, canEditMenu, effectiveRole, canUser, getRole, homeFor, pageAllowed, roleList, setRoles, type RoleDef, type User } from './perms';
 
 describe('yetki tablosu', () => {
-  it('arayüz ve sunucu aynı yetki tablosunu kullanır', () => {
-    expect(PERMS).toEqual(server.PERMS);
-    expect(COLLECTION_PERM).toEqual(server.COLLECTION_PERM);
-    expect(DEFAULT_ROLES).toEqual(server.DEFAULT_ROLES);
-    for (const p of PERMS) expect(PERM_INFO[p].label).toBe(server.PERM_LABEL[p]);
-  });
-
-  afterEach(() => { setRoles(null); server.setRoles([]); });
+  afterEach(() => { setRoles(null); });
   const u = (role: User['role']): User => ({ id: role, username: role, displayName: role, role, active: true, mustChangePassword: false });
 
   it('rol yetkileri', () => {
@@ -55,22 +46,6 @@ describe('yetki tablosu', () => {
     expect(pageAllowed(u('cashier'), '/menuler/m1')).toBe(true);
   });
 
-  it('sunucu: kayıtlar varsayılanları değiştirir, yönetici her zaman tam yetkili', () => {
-    server.setRoles([
-      { id: 'admin', label: 'Yönetici', perms: [] },
-      { id: 'chef', label: 'Mutfak şefi', perms: ['recipes', 'bilinmeyen'] },
-      { id: 'r_x', label: 'Özel', description: 'd', perms: ['orders'] },
-    ]);
-    expect(server.can({ role: 'admin' }, 'users')).toBe(true);
-    expect(server.can({ role: 'chef' }, 'reports')).toBe(false);
-    expect(server.getRole('chef')).toMatchObject({ label: 'Mutfak şefi', perms: ['recipes'], builtin: true, customized: true });
-    expect(server.getRole('r_x')).toMatchObject({ builtin: false, perms: ['orders'] });
-    expect(server.isRole('r_x')).toBe(true);
-    server.setRoles([]);
-    expect(server.isRole('r_x')).toBe(false);
-    expect(server.can({ role: 'chef' }, 'reports')).toBe(true);
-  });
-
   it('şube bazında rol: şubeye özel rol varsayılanın yerine geçer, yönetici her yerde yönetici', () => {
     const user: User = { ...u('viewer'), branchRoles: { beykoz: 'chef' } };
     expect(canUser(user, 'recipes', 'beykoz')).toBe(true);
@@ -80,9 +55,6 @@ describe('yetki tablosu', () => {
     expect(effectiveRole({ ...user, branchRoles: { x: 'admin', y: 'yok' } }, 'x')).toBe('viewer');
     expect(effectiveRole({ ...user, branchRoles: { x: 'admin', y: 'yok' } }, 'y')).toBe('viewer');
     expect(effectiveRole({ ...u('admin'), branchRoles: { beykoz: 'viewer' } }, 'beykoz')).toBe('admin');
-    // sunucu aynı sonucu verir
-    expect(server.effectiveRole(user, 'beykoz')).toBe('chef');
-    expect(server.canIn({ ...user, branches: ['main'] }, 'recipes', 'beykoz')).toBe(false);
   });
 
   it('menü düzenleme menünün şubesindeki role göre', () => {
