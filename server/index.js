@@ -22,7 +22,8 @@ async function start() {
       console.log('Veritabanı şeması kontrol ediliyor…');
       await migrate();
     }
-    if (!off(process.env.DB_AUTO_SEED) && (await isEmpty())) {
+    // Excel başlangıç verisi yalnızca açıkça istenirse yüklenir (canlı ortamda ayar unutulursa veri basılmasın)
+    if (/^(1|true|yes|evet)$/i.test(process.env.DB_AUTO_SEED ?? '') && (await isEmpty())) {
       console.log('Veritabanı boş; Excel başlangıç verisi yükleniyor…');
       await replaceAll(readSeed());
       console.log('Başlangıç verisi yüklendi.');
