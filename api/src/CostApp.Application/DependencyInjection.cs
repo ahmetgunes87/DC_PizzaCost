@@ -23,6 +23,16 @@ public static class DependencyInjection
         services.AddScoped<VersionedWriter>();
         services.AddScoped<AppDataService>();
         services.AddScoped<ImageService>();
+        services.AddScoped<Inventory.StockService>();
+        services.AddScoped<Inventory.PrepService>();
+        services.AddScoped<Inventory.CountTemplateService>();
+        services.AddScoped<Sales.OrderService>();
+        services.AddScoped<Purchasing.PurchaseService>();
+        services.AddScoped<Purchasing.InvoiceService>();
+        services.AddScoped<Planning.BudgetService>();
+        services.AddScoped<ReportService>();
+        services.AddScoped<IDataSection, Inventory.InventoryDataSection>();
+        services.AddScoped<IBranchUsage, Inventory.InventoryBranchUsage>();
         foreach (var t in typeof(ICollectionStore).Assembly.GetTypes().Where(t => t is { IsAbstract: false, IsClass: true } && typeof(ICollectionStore).IsAssignableFrom(t)))
             services.AddScoped(typeof(ICollectionStore), t);
         return services;

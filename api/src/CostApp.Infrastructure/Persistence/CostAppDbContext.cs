@@ -6,6 +6,10 @@ using CostApp.Domain.Catalog;
 using CostApp.Domain.Documents;
 using CostApp.Domain.Identity;
 using CostApp.Domain.Media;
+using CostApp.Domain.Inventory;
+using CostApp.Domain.Planning;
+using CostApp.Domain.Purchasing;
+using CostApp.Domain.Sales;
 using CostApp.Domain.Organization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -30,6 +34,18 @@ public sealed class CostAppDbContext : DbContext, IUnitOfWork, IAppDbContext
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
     public DbSet<HistorySnapshot> History => Set<HistorySnapshot>();
     public DbSet<Image> Images => Set<Image>();
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+    public DbSet<SubStockMovement> SubStockMovements => Set<SubStockMovement>();
+    public DbSet<BranchStockLevel> BranchStock => Set<BranchStockLevel>();
+    public DbSet<CountTemplate> CountTemplates => Set<CountTemplate>();
+    public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
+    public DbSet<PosMapping> PosMappings => Set<PosMapping>();
+    public DbSet<PosTemplate> PosTemplates => Set<PosTemplate>();
+    public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<InvoiceMapping> InvoiceMappings => Set<InvoiceMapping>();
+    public DbSet<InvoicePdfTemplate> InvoicePdfTemplates => Set<InvoicePdfTemplate>();
+    public DbSet<Budget> Budgets => Set<Budget>();
 
     public async Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct = default)
     {

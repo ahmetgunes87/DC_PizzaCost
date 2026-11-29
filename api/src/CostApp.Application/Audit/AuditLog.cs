@@ -34,6 +34,9 @@ public sealed class AuditLog(IAppDbContext db, ICurrentUser user, IClock clock)
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Bağlama eklenen kayıtları yazar.</summary>
+    public Task SaveAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
+
     public sealed record Query(string? Entity, string? EntityId, string? User, string? From, string? To, string? Q, int? Limit);
 
     public async Task<List<JsonObject>> ListAsync(Query q, CancellationToken ct)

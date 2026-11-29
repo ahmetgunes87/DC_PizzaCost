@@ -3,6 +3,10 @@ using CostApp.Domain.Catalog;
 using CostApp.Domain.Documents;
 using CostApp.Domain.Identity;
 using CostApp.Domain.Media;
+using CostApp.Domain.Inventory;
+using CostApp.Domain.Planning;
+using CostApp.Domain.Purchasing;
+using CostApp.Domain.Sales;
 using CostApp.Domain.Organization;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,6 +34,18 @@ public interface IAppDbContext
     DbSet<AuditEntry> AuditLog { get; }
     DbSet<HistorySnapshot> History { get; }
     DbSet<Image> Images { get; }
+    DbSet<StockMovement> StockMovements { get; }
+    DbSet<SubStockMovement> SubStockMovements { get; }
+    DbSet<BranchStockLevel> BranchStock { get; }
+    DbSet<CountTemplate> CountTemplates { get; }
+    DbSet<SalesOrder> SalesOrders { get; }
+    DbSet<PosMapping> PosMappings { get; }
+    DbSet<PosTemplate> PosTemplates { get; }
+    DbSet<PurchaseOrder> PurchaseOrders { get; }
+    DbSet<Invoice> Invoices { get; }
+    DbSet<InvoiceMapping> InvoiceMappings { get; }
+    DbSet<InvoicePdfTemplate> InvoicePdfTemplates { get; }
+    DbSet<Budget> Budgets { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 
