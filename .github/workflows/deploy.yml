@@ -1,0 +1,52 @@
+# .github/workflows/deploy.yml
+# main'e her push'ta Windows (IIS/Plesk) paketini derler ve 'deploy' dalına koyar.
+# Plesk → Git → Şube: deploy  seçin.
+name: Build deploy branch
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: api/global.json
+
+      - name: Arayüzü derle
+        run: |
+          npm ci
+          npm run build
+
+      - name: API'yi yayınla (win-x64, self-contained)
+        run: |
+          dotnet publish api/src/CostApp.Api -c Release -r win-x64 --self-contained true \
+            -p:PublishReadyToRun=false -o out
+          mkdir -p out/wwwroot out/logs
+          cp -R dist/. out/wwwroot/
+          touch out/logs/.keep
+          rm -f out/appsettings.Development.json
+
+      - name: deploy dalına gönder
+        run: |
+          cd out
+          git init -q
+          git checkout -q -b deploy
+          git config user.name  "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Deploy ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" deploy
