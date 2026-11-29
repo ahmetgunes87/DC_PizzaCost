@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowLeftRight, ClipboardCheck, History, PackagePlus, Paperclip, Plus, ShoppingBasket, Trash2, TrendingDown, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, ClipboardCheck, Download, FileSpreadsheet, History, PackagePlus, Paperclip, Plus, ShoppingBasket, Trash2, TrendingDown, Wallet } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
@@ -14,6 +14,7 @@ import type { Ingredient, MoveType, StockMovement, StockRow } from '../types';
 import { IngredientPicker, type PickItem } from '../components/IngredientPicker';
 import { useBranch, useCurrentBranch } from '../lib/branch';
 import { useBranchIngredients, useMinStock } from '../lib/branchStock';
+import { downloadStockTemplate, readStockSheet, toLine, type StockUnmatched } from '../lib/stockImport';
 
 export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme', prep: 'Ara reçete üretimi', transfer: 'Transfer' };
 const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber', prep: 'slate', transfer: 'blue' };
@@ -199,6 +200,9 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
   const [invoiceDate, setInvoiceDate] = useState('');
   const [updatePrice, setUpdatePrice] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [unmatched, setUnmatched] = useState<StockUnmatched[]>([]);
+  const [multiDate, setMultiDate] = useState<string[] | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const upd = (key: string, p: Partial<MoveRow>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const updP = (key: string, p: Partial<ProductRow>) => setProductRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const purchase = kind === 'purchase';
@@ -208,6 +212,26 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
   // fatura no girilip tarih boş bırakılırsa giriş tarihi fatura tarihi sayılır
   const effInvoiceDate = invoiceDate || (invoiceNo.trim() ? date : '');
   const invoiceDateBad = !!invoiceDate && invoiceDate > date;
+
+  // Excel'den toplu yükleme: eşleşenler listeye eklenir (boş satırların yerine), eşleşmeyenler aşağıda elle eşlenir
+  const addLines = (lines: { ingredientId: string; qty: number; unitIdx: number; price: number | null }[]) =>
+    setRows((r) => [...r.filter((x) => x.ingredientId), ...lines.map((l) => ({ key: uid('m'), ...l }))]);
+  const onExcel = async (file?: File) => {
+    if (!file) return;
+    try {
+      const r = await readStockSheet(file, ingredients);
+      setMultiDate(null);
+      if (r.dates.length > 1) { setMultiDate(r.dates); return; }
+      if (!r.read) { toast('Dosyada miktarı girilmiş satır bulunamadı. "Hammadde" ve "Miktar" sütunları olmalı.', 'err'); return; }
+      if (r.dates.length === 1 && r.dates[0] <= today()) setDate(r.dates[0]);
+      addLines(r.matched);
+      setUnmatched(r.unmatched);
+      toast(`${r.matched.length} kalem eklendi${r.unmatched.length ? `; ${r.unmatched.length} ad eşleşmedi, aşağıdan seçin` : ''}`, r.matched.length ? 'ok' : 'err');
+    } catch (e) {
+      toast(`Dosya okunamadı: ${(e as Error).message}`, 'err');
+    }
+  };
+  const sortedIngredients = useMemo(() => [...ingredients].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [ingredients]);
 
   const { confirm, dialog } = useConfirm();
   const ready = rows.filter((r) => r.ingredientId && r.qty && r.qty > 0);
@@ -356,6 +380,44 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
         </>
       ) : (
         <>
+          <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+            <span className="mr-auto text-xs text-slate-500">Çok kalem için: <b>Şablon</b>'u indirip miktarları doldurun, <b>Excel'den yükle</b> ile getirin (Hammadde ve Miktar sütunları yeterli; Birim{purchase ? ', Paket fiyatı' : ''}, Barkod ve Tarih isteğe bağlı).</span>
+            <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} title="Hammaddelerle dolu, miktar sütunu boş Excel şablonu" onClick={() => downloadStockTemplate(ingredients, purchase)}>Şablon</Button>
+            <Button size="sm" icon={<FileSpreadsheet className="h-3.5 w-3.5" />} onClick={() => fileRef.current?.click()}>Excel'den yükle</Button>
+            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" aria-label={purchase ? 'Mal girişi Excel dosyası' : 'Fire Excel dosyası'} onChange={(e) => { void onExcel(e.target.files?.[0]); e.target.value = ''; }} />
+          </div>
+          {multiDate && (
+            <div className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              Dosyada {multiDate.length} farklı tarih var ({fmtDate(multiDate[0])} – {fmtDate(multiDate[multiDate.length - 1])}). Burada tek tarihli kayıt yapılır; dosyayı günlere bölüp ayrı ayrı yükleyin.
+              <button className="ml-2 text-xs underline" onClick={() => setMultiDate(null)}>Kapat</button>
+            </div>
+          )}
+          {unmatched.length > 0 && (
+            <div className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="font-medium">Eşleşmeyen {unmatched.length} ad: hammaddeyi seçin veya atlayın</p>
+                <button className="text-xs underline" onClick={() => setUnmatched([])}>Hepsini atla</button>
+              </div>
+              <div className="space-y-1.5">
+                {unmatched.map((u) => (
+                  <div key={`${u.name}|${u.qty}|${u.unit}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="min-w-0 flex-1 truncate" title={u.name}>{u.name} <span className="tabular-nums text-amber-700 dark:text-amber-400">× {u.qty.toLocaleString('tr-TR')}{u.unit ? ` ${u.unit}` : ''}</span></span>
+                    <Select className="h-8 w-full text-xs sm:w-64" aria-label={`${u.name} için hammadde`} value="" onChange={(e) => {
+                      const ing = ingredients.find((i) => i.id === e.target.value);
+                      if (!ing) return;
+                      addLines([toLine(ing, u.qty, u.unit, u.price)]);
+                      setUnmatched((l) => l.filter((x) => x !== u));
+                    }}>
+                      <option value="">Hammadde seç…</option>
+                      {sortedIngredients.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+                    </Select>
+                    <button className="text-xs underline" onClick={() => setUnmatched((l) => l.filter((x) => x !== u))}>Atla</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="overflow-x-auto">
           <table className={tableCls}>
             <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <th className="px-3 py-2">Hammadde</th><th className="w-32 px-3 py-2 text-right">Miktar</th><th className="w-44 px-3 py-2">Birim</th>
@@ -381,6 +443,7 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
               })}
             </tbody>
           </table>
+          </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setRows([...rows, newRow()])}>Satır ekle</Button>
             {purchase && <Toggle checked={updatePrice} onChange={setUpdatePrice} label="Farklı paket fiyatlarını hammadde fiyatına işle (fiyat geçmişine eklenir)" />}

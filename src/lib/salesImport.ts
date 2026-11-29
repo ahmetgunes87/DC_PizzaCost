@@ -15,7 +15,7 @@ export interface SalesSheetResult {
 // I/İ/ı farkı eşleşmeyi bozmasın (POS çıktılarında "PIZZA" ↔ "Pizza" gibi)
 export const normName = (s: string) => s.toLocaleLowerCase('tr').normalize('NFC').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
 
-function num(v: unknown): number | null {
+export function num(v: unknown): number | null {
   if (typeof v === 'number') return isFinite(v) ? v : null;
   let s = String(v ?? '').replace(/\s/g, '').replace(/[^\d.,-]/g, '');
   if (!s) return null;
@@ -26,7 +26,7 @@ function num(v: unknown): number | null {
   return isFinite(n) ? n : null;
 }
 
-function isoDate(v: unknown): string | null {
+export function isoDate(v: unknown): string | null {
   if (v instanceof Date && !isNaN(v.getTime())) {
     const d = new Date(v.getTime() - v.getTimezoneOffset() * 60000);
     return d.toISOString().slice(0, 10);
