@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CostApp.Api/CostApp.Api.csproj" />
+    <Project Path="src/CostApp.Application/CostApp.Application.csproj" />
+    <Project Path="src/CostApp.Domain/CostApp.Domain.csproj" />
+    <Project Path="src/CostApp.Infrastructure/CostApp.Infrastructure.csproj" />
+    <Project Path="src/CostApp.Migrations.MySql/CostApp.Migrations.MySql.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CostApp.Api.Tests/CostApp.Api.Tests.csproj" />
+    <Project Path="tests/CostApp.Domain.Tests/CostApp.Domain.Tests.csproj" />
+  </Folder>
+</Solution>

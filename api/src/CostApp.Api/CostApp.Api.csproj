@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>CostApp.Api</RootNamespace>
+    <UserSecretsId>costapp-api</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CostApp.Infrastructure\CostApp.Infrastructure.csproj" />
+    <ProjectReference Include="..\CostApp.Migrations.MySql\CostApp.Migrations.MySql.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CostApp.Api.Tests" />
+  </ItemGroup>
+</Project>

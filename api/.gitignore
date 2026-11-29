@@ -1,0 +1,7 @@
+bin/
+obj/
+*.user
+.vs/
+publish/
+TestResults/
+appsettings.Local.json
