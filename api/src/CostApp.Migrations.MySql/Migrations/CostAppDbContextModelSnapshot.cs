@@ -1428,6 +1428,24 @@ namespace CostApp.Migrations.MySql.Migrations
                     b.ToTable("cost_SalesOrders", (string)null);
                 });
 
+            modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<string>("FriendlyName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("Xml")
+                        .HasColumnType("longtext");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("cost_DataProtectionKeys", (string)null);
+                });
+
             modelBuilder.Entity("CostApp.Domain.Identity.Session", b =>
                 {
                     b.HasOne("CostApp.Domain.Identity.User", null)

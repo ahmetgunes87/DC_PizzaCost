@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<Abstractions.BranchOverride>();
         services.AddScoped<Notifications.NotificationService>();
         services.AddScoped<Notifications.AlertService>();
+        services.AddScoped<Notifications.MailSettingsService>();
         services.AddScoped<QrMenuService>();
         services.AddScoped<NutritionService>();
         services.AddScoped<Purchasing.InvoiceReader>();

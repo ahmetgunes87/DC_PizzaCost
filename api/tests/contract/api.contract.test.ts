@@ -849,6 +849,37 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     await call('DELETE', `/api/branches/${br.id}`, undefined, { cookie: admin });
   });
 
+  it('e-posta ayarları: yalnızca yönetici; şifre geri gelmez, korunur; deneme e-postası', async () => {
+    expect((await call('GET', '/api/settings/mail', undefined, { cookie: viewer })).status).toBe(403);
+    expect((await call('PUT', '/api/settings/mail', { host: 'x' }, { cookie: chef })).status).toBe(403);
+    const before = (await call('GET', '/api/settings/mail', undefined, { cookie: admin })).body;
+    expect(before.source).toBe('env'); // test sunucusunda SMTP_HOST=json
+    expect((await call('PUT', '/api/settings/mail', { host: 'json', port: 25, security: 'yanlis' }, { cookie: admin })).status).toBe(400);
+    expect((await call('PUT', '/api/settings/mail', { host: 'json', port: 25, security: 'none', from: 'adres-degil' }, { cookie: admin })).status).toBe(400);
+    const body = { host: 'json', port: 25, security: 'none', username: 'maliyet@example.com', password: 'Gizli-123', from: 'Maliyet <maliyet@example.com>', appUrl: 'https://maliyet.example.com/' };
+    let r = await call('PUT', '/api/settings/mail', body, { cookie: admin });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ host: 'json', port: 25, security: 'none', username: 'maliyet@example.com', appUrl: 'https://maliyet.example.com', passwordSet: true, source: 'settings' });
+    expect(JSON.stringify(r.body)).not.toContain('Gizli-123');
+    // şifre alanı gönderilmezse eskisi kalır
+    const { password: _pw, ...withoutPassword } = body;
+    r = await call('PUT', '/api/settings/mail', { ...withoutPassword, port: 2525 }, { cookie: admin });
+    expect(r.body).toMatchObject({ port: 2525, passwordSet: true });
+    expect((await call('GET', '/api/data', undefined, { cookie: admin })).body.settings.mail).toBeUndefined();
+    // deneme e-postası
+    expect((await call('POST', '/api/settings/mail/test', { to: 'yanlis' }, { cookie: admin })).status).toBe(400);
+    expect((await call('POST', '/api/settings/mail/test', { to: 'deneme@example.com' }, { cookie: admin })).status).toBe(200);
+    const outbox = (await call('GET', '/api/testing/outbox', undefined, { cookie: admin })).body;
+    expect(outbox.some((m: any) => m.to === 'deneme@example.com' && m.subject.includes('deneme'))).toBe(true);
+    // değişiklik geçmişinde şifre yok
+    const log = (await call('GET', '/api/audit?entity=settings&entityId=mail', undefined, { cookie: admin })).body;
+    expect(log.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(log)).not.toContain('Gizli-123');
+    // boş sunucu → ortam değişkenlerine dönülür
+    r = await call('PUT', '/api/settings/mail', { ...withoutPassword, host: '', password: '' }, { cookie: admin });
+    expect(r.body).toMatchObject({ source: 'env', passwordSet: false });
+  });
+
   it('izleyici hiçbir şeyi değiştiremez', async () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: viewer })).body;
     expect((await call('PUT', '/api/products/p2', data.products[1], { cookie: viewer })).status).toBe(403);

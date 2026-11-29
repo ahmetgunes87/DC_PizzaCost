@@ -34,8 +34,9 @@ Paketteki `appsettings.Production.example.json` dosyasını `appsettings.Product
 Aynı ayarlar ortam değişkeni olarak da verilebilir (`Database__ConnectionString` gibi). Eski Node sürümünün değişkenleri
 (`DB_SERVER`, `DB_PORT`, `DB_DATABASE`, `DB_USER`, `DB_PASSWORD`, `DB_SCHEMA`, `ANTHROPIC_API_KEY`) de okunur.
 
-E-posta bildirimleri için ortam değişkenleri: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE`,
-e-postadaki bağlantılar için `APP_URL`. Alarm zamanlayıcısını kapatmak için `ALERTS=off`.
+Alarm ve bildirim e-postalarının SMTP hesabı uygulamada **Ayarlar → E-posta gönderimi** bölümünden yönetici tarafından girilir
+(şifre veritabanında şifreli saklanır, deneme e-postası gönderilebilir). Orası boşsa ortam değişkenleri kullanılır:
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE`, `APP_URL`. Alarm zamanlayıcısını kapatmak için `ALERTS=off`.
 
 Veritabanı kullanıcısının ilk kurulumda tablo oluşturma yetkisi olmalı (`CREATE`, `ALTER`, `INDEX`, `REFERENCES`);
 sonrasında okuma/yazma yeterlidir. Tablolar ve sonraki şema değişiklikleri açılışta otomatik uygulanır (mevcut veri silinmez).

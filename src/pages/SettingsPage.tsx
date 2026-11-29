@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BranchesCard } from '../components/BranchesCard';
+import { MailSettingsCard } from '../components/MailSettingsCard';
+import { useAuth } from '../lib/auth';
 import { BellRing, DatabaseBackup, Download, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
 import { getData, useStore } from '../store';
 import { api } from '../lib/api';
@@ -17,6 +19,7 @@ export default function SettingsPage() {
   const { confirm, dialog } = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const up = st.updateSettings;
+  const isAdmin = useAuth((a) => a.user?.role === 'admin');
 
   const backup = async () => {
     let full: unknown;
@@ -68,11 +71,13 @@ export default function SettingsPage() {
             <Toggle checked={s.alertFoodCost !== false} onChange={(v) => up({ alertFoodCost: v })} label={`Ürünün food cost'u uyarı eşiğini (%${s.warningFoodCostPct}) aşınca`} />
             <Toggle checked={s.alertLowStock !== false} onChange={(v) => up({ alertLowStock: v })} label="Hammadde minimum stoğun altına inince" />
           </div>
-          <p className="mt-3 text-xs text-slate-500">E-posta için sunucunun .env dosyasında SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM ve bağlantılar için APP_URL tanımlanmalıdır.</p>
+          <p className="mt-3 text-xs text-slate-500">E-posta gönderimi aşağıdaki <b>E-posta gönderimi</b> bölümünden yönetici tarafından ayarlanır.</p>
         </Card>
 
+        {isAdmin && <MailSettingsCard />}
+
         <Card title="Yedekleme ve aktarım">
-          <p className="mb-3 text-sm text-slate-500">Veriler MS SQL veritabanında saklanır ve tüm kullanıcılar aynı veriyi görür. JSON yedeği, veritabanının o anki tam kopyasıdır (stok hareketleri ve satış girişleri dahil); "Yedeği geri yükle" veritabanındaki tüm veriyi yedektekiyle değiştirir.</p>
+          <p className="mb-3 text-sm text-slate-500">Veriler veritabanında saklanır ve tüm kullanıcılar aynı veriyi görür. JSON yedeği, veritabanının o anki tam kopyasıdır (stok hareketleri ve satış girişleri dahil); "Yedeği geri yükle" veritabanındaki tüm veriyi yedektekiyle değiştirir.</p>
           <DbStatus />
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" icon={<DatabaseBackup className="h-4 w-4" />} onClick={backup}>JSON yedeği indir</Button>

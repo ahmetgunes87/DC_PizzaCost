@@ -102,7 +102,9 @@ public sealed class AppDataService(IAppDbContext db, CollectionRegistry registry
             await db.SubRecipes.ExecuteDeleteAsync(c);
             await db.Ingredients.ExecuteDeleteAsync(c);
             await db.Scenarios.ExecuteDeleteAsync(c);
-            await db.Documents.ExecuteDeleteAsync(c);
+            // yalnızca katalog belgeleri; e-posta ayarları gibi sistem belgeleri korunur
+            string[] catalogDocs = [AppDocument.Settings, AppDocument.Meta, AppDocument.Sales, AppDocument.ImportIssues];
+            await db.Documents.Where(d => catalogDocs.Contains(d.Id)).ExecuteDeleteAsync(c);
 
             var now = clock.UtcNow;
             List<T> Arr<T>(string key) => data.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Array

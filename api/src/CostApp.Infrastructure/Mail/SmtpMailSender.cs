@@ -2,48 +2,56 @@ using System.Collections.Concurrent;
 using CostApp.Application.Abstractions;
 using MailKit.Net.Smtp;
 using MailKit.Security;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MimeKit;
 
 namespace CostApp.Infrastructure.Mail;
 
 /// <summary>
-/// SMTP ile e-posta (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_SECURE).
-/// SMTP_HOST=json iken gönderilmez; mesajlar <see cref="Outbox"/>'ta birikir (testler için).
+/// SMTP ile e-posta. Ayarlar <see cref="IMailConfigProvider"/>'dan gelir (Ayarlar sayfası, yoksa SMTP_* ortam değişkenleri).
+/// Sunucu adı "json" iken gönderilmez; mesajlar <see cref="Outbox"/>'ta birikir (testler için).
 /// </summary>
-public sealed class SmtpMailSender(IConfiguration config, ILogger<SmtpMailSender> log) : IMailSender
+public sealed class SmtpMailSender(IMailConfigProvider configs, ILogger<SmtpMailSender> log) : IMailSender
 {
     public static readonly ConcurrentQueue<(string To, string Subject, string Text)> Outbox = new();
 
-    private string? Host => config["SMTP_HOST"] ?? config["Mail:Host"];
-    public bool Enabled => !string.IsNullOrWhiteSpace(Host);
+    public bool Enabled => configs.Current is not null;
+    public string? AppUrl => configs.Current?.AppUrl;
 
-    public async Task<bool> SendAsync(string to, string subject, string text, CancellationToken ct = default)
+    public async Task<bool> SendAsync(string to, string subject, string text, CancellationToken ct = default) =>
+        await TrySendAsync(to, subject, text, ct) is null;
+
+    public async Task<string?> TrySendAsync(string to, string subject, string text, CancellationToken ct = default)
     {
-        if (!Enabled || string.IsNullOrEmpty(to)) return false;
-        if (Host == "json") { Outbox.Enqueue((to, subject, text)); return true; }
+        var c = configs.Current;
+        if (c is null) return "E-posta ayarlı değil";
+        if (string.IsNullOrEmpty(to)) return "Alıcı yok";
+        if (c.Host == "json") { Outbox.Enqueue((to, subject, text)); return null; }
         try
         {
-            var port = int.TryParse(config["SMTP_PORT"], out var p) ? p : 587;
-            var user = config["SMTP_USER"];
             var msg = new MimeMessage();
-            msg.From.Add(MailboxAddress.Parse(config["SMTP_FROM"] is { Length: > 0 } f ? f : user ?? "maliyet@localhost"));
+            msg.From.Add(MailboxAddress.Parse(c.From is { Length: > 0 } f ? f : c.Username ?? "maliyet@localhost"));
             msg.To.Add(MailboxAddress.Parse(to));
             msg.Subject = subject;
             msg.Body = new TextPart("plain") { Text = text };
-            using var smtp = new SmtpClient();
-            var secure = config["SMTP_SECURE"] == "true" || port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable;
-            await smtp.ConnectAsync(Host!, port, secure, ct);
-            if (!string.IsNullOrEmpty(user)) await smtp.AuthenticateAsync(user, config["SMTP_PASS"] ?? "", ct);
+            using var smtp = new SmtpClient { Timeout = 30000 };
+            var secure = c.Security switch
+            {
+                "ssl" => SecureSocketOptions.SslOnConnect,
+                "starttls" => SecureSocketOptions.StartTls,
+                "none" => SecureSocketOptions.None,
+                _ => c.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable,
+            };
+            await smtp.ConnectAsync(c.Host, c.Port, secure, ct);
+            if (!string.IsNullOrEmpty(c.Username)) await smtp.AuthenticateAsync(c.Username, c.Password ?? "", ct);
             await smtp.SendAsync(msg, ct);
             await smtp.DisconnectAsync(true, ct);
-            return true;
+            return null;
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             log.LogError("[alarm] e-posta gönderilemedi: {Message}", e.Message);
-            return false;
+            return e.Message;
         }
     }
 }

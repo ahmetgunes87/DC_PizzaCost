@@ -181,6 +181,9 @@ export const api = {
   saveUiPrefs: (b: Record<string, unknown>) => request<Record<string, unknown>>('PUT', '/api/me/ui', b),
   testEmail: () => request<{ ok: boolean }>('POST', '/api/me/test-email'),
   runAlerts: () => request<{ created: number; smtp: boolean }>('POST', '/api/alerts/run'),
+  mailSettings: () => request<MailSettings>('GET', '/api/settings/mail'),
+  saveMailSettings: (b: MailSettingsInput) => request<MailSettings>('PUT', '/api/settings/mail', b),
+  testMailSettings: (to: string) => request<{ ok: boolean }>('POST', '/api/settings/mail/test', { to }),
 
   // ---- POS aktarımı
   posConfig: () => request<{ mappings: PosMapping[]; templates: PosTemplate[] }>('GET', '/api/pos/config'),
@@ -211,6 +214,17 @@ export const api = {
 };
 
 export interface Notification { id: number; at: string; kind: string; severity: string; title: string; body: string; link: string; read: boolean }
+/** Alarm/bildirim e-postalarının SMTP ayarları (yalnızca yönetici; şifre hiçbir zaman geri gönderilmez) */
+export interface MailSettings {
+  host: string; port: number; security: 'auto' | 'ssl' | 'starttls' | 'none'; username: string; from: string; appUrl: string;
+  passwordSet: boolean;
+  /** etkin kaynak: bu ekran | sunucu ortam değişkenleri (SMTP_*) | yok */
+  source: 'settings' | 'env' | 'none';
+  envHost: string | null;
+}
+/** password: verilmezse eskisi kalır, boş metin silinir */
+export type MailSettingsInput = Omit<MailSettings, 'passwordSet' | 'source' | 'envHost'> & { password?: string };
+
 export interface NotifyPrefs { email: string; kinds: string[]; allowed: string[]; emailMode: 'off' | 'instant' | 'daily' | 'weekly'; smtp: boolean }
 
 function qs(q: Record<string, unknown>) {

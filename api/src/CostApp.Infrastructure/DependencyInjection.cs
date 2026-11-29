@@ -3,6 +3,7 @@ using CostApp.Domain.Abstractions;
 using CostApp.Infrastructure.Caching;
 using CostApp.Infrastructure.Persistence;
 using CostApp.Infrastructure.Time;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -29,7 +30,10 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<CostAppDbContext>());
         services.AddSingleton<IPasswordHasher, Security.PasswordHasher>();
         services.AddSingleton<IAiClient, Ai.ClaudeClient>();
+        services.AddSingleton<IMailConfigProvider, Mail.MailConfigProvider>();
         services.AddSingleton<IMailSender, Mail.SmtpMailSender>();
+        services.AddDataProtection().SetApplicationName("CostApp").PersistKeysToDbContext<CostAppDbContext>();
+        services.AddSingleton<ISecretProtector, Mail.DataProtectionSecretProtector>();
         services.AddSingleton<Application.Data.ISeedSource>(new Data.FileSeedSource(Path.Combine(AppContext.BaseDirectory, "seed.json")));
         services.AddSingleton<DatabaseInitializer>();
 

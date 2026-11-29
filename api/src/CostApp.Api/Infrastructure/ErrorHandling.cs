@@ -31,7 +31,9 @@ internal sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<Erro
                 System.Text.Json.JsonException => (400, "Geçersiz JSON", null),
                 _ => (500, "Beklenmeyen bir hata oluştu", null),
             };
-            if (status >= 500) log.LogError(e, "[api] {Method} {Path}", ctx.Request.Method, ctx.Request.Path);
+            // beklenen yanıtlar (yapay zeka kapalı, SMTP hatası) uyarı; diğer 5xx hata olarak yazılır
+            if (e is DomainException && status >= 500) log.LogWarning("[api] {Path}: {Message}", ctx.Request.Path, e.Message);
+            else if (status >= 500) log.LogError(e, "[api] {Method} {Path}", ctx.Request.Method, ctx.Request.Path);
             ctx.Response.StatusCode = status;
             if (details is null) await ctx.Response.WriteAsJsonAsync(new { error = message });
             else await ctx.Response.WriteAsJsonAsync(new { error = message, details });

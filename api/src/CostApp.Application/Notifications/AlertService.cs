@@ -217,7 +217,7 @@ public sealed class AlertService(IAppDbContext db, AppDataService data, StockSer
     }
 
     // ---------------------------------------------------------------- e-posta
-    private string AppUrl => (Environment.GetEnvironmentVariable("APP_URL") ?? "").TrimEnd('/');
+    private string AppUrl => (mail.AppUrl ?? "").TrimEnd('/');
     private string Fmt(Note n) => $"• {n.Title}{(string.IsNullOrEmpty(n.Body) ? "" : $"\n  {n.Body.Replace("\n", "\n  ", StringComparison.Ordinal)}")}{(AppUrl.Length > 0 && !string.IsNullOrEmpty(n.Link) ? $"\n  {AppUrl}/#{n.Link}" : "")}";
 
     private async Task<List<(string Email, string Name, NotifyPrefs Prefs)>> Recipients(CancellationToken ct)

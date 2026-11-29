@@ -17,8 +17,11 @@ using Microsoft.Extensions.Options;
 
 namespace CostApp.Infrastructure.Persistence;
 
-public sealed class CostAppDbContext : DbContext, IUnitOfWork, IAppDbContext
+public sealed class CostAppDbContext : DbContext, IUnitOfWork, IAppDbContext, Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
+    /// <summary>Şifreleme anahtarları (SMTP şifresi gibi gizli ayarlar için).</summary>
+    public DbSet<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey> DataProtectionKeys => Set<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey>();
+
     public DbSet<Branch> Branches => Set<Branch>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
@@ -87,6 +90,11 @@ public sealed class CostAppDbContext : DbContext, IUnitOfWork, IAppDbContext
     {
         var b = modelBuilder;
         b.ApplyConfigurationsFromAssembly(typeof(CostAppDbContext).Assembly);
+        b.Entity<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey>(k =>
+        {
+            k.ToTable("DataProtectionKeys");
+            k.Property(x => x.FriendlyName).HasMaxLength(200);
+        });
 
         foreach (var entity in b.Model.GetEntityTypes().Where(e => !e.IsOwned()))
         {
