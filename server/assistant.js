@@ -333,14 +333,15 @@ export async function weeklyInsights(user) {
   const r = await ask({ messages: [{ role: 'user', content: WEEKLY_PROMPT }] }, user ?? { displayName: 'Otomatik rapor' }, { maxTurns: 12 });
   const pool = await getPool();
   const ins = await br(pool.request()).input('t', sql.NVarChar(sql.MAX), r.answer).input('by', sql.NVarChar(200), user?.displayName ?? 'Otomatik')
-    .query(`INSERT INTO ${T('AssistantReports')} (BranchId, Text, CreatedBy) OUTPUT INSERTED.Id, INSERTED.At VALUES (@br, @t, @by)`);
+    .query(`INSERT INTO ${T('AssistantReports')} (BranchId, Text, CreatedBy) VALUES (@br, @t, @by);
+      SELECT Id, At FROM ${T('AssistantReports')} WHERE Id = LAST_INSERT_ID()`);
   return { id: ins.recordset[0].Id, at: ins.recordset[0].At?.toISOString?.() ?? null, text: r.answer, usage: r.usage };
 }
 
 export async function listReports({ limit = 12 } = {}) {
   const pool = await getPool();
   const r = await br(pool.request()).input('l', sql.Int, Math.min(Math.max(Number(limit) || 12, 1), 52))
-    .query(`SELECT TOP (@l) Id, At, Text, CreatedBy FROM ${T('AssistantReports')} WHERE BranchId=@br ORDER BY At DESC`);
+    .query(`SELECT Id, At, Text, CreatedBy FROM ${T('AssistantReports')} WHERE BranchId=@br ORDER BY At DESC, Id DESC LIMIT @l`);
   return r.recordset.map((x) => ({ id: x.Id, at: x.At?.toISOString?.() ?? null, text: x.Text, createdBy: x.CreatedBy ?? '' }));
 }
 

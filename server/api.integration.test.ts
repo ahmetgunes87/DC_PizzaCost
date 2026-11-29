@@ -1,7 +1,7 @@
 // @ts-nocheck — sunucunun JS modüllerini dinamik içe aktarır
 /**
  * Kullanıcı girişi, yetkiler, sürüm kontrolü ve değişiklik kaydı — gerçek SQL Server'a karşı uçtan uca API testi.
- * Çalıştırmak için:  DB_INTEGRATION=1 DB_DATABASE=CostAppE2E npx vitest run server/api.integration.test.ts
+ * Çalıştırmak için:  DB_INTEGRATION=1 DB_DATABASE=CostAppE2E npx vitest run server/api.integration.test.ts  (MySQL)
  * DİKKAT: Hedef veritabanındaki kullanıcıları ve veriyi siler; yalnızca test veritabanında çalıştırın.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -62,7 +62,8 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const { createApp } = await import('./app.js');
     await migrate(() => {});
     const pool = await getPool();
-    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; IF OBJECT_ID('${T('Roles')}') IS NOT NULL DELETE FROM ${T('Roles')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')}; DELETE FROM ${T('PosMappings')}; DELETE FROM ${T('PosTemplates')}; IF OBJECT_ID('${T('AlertState')}') IS NOT NULL DELETE FROM ${T('AlertState')}; IF OBJECT_ID('${T('Notifications')}') IS NOT NULL DELETE FROM ${T('Notifications')}; IF OBJECT_ID('${T('Invoices')}') IS NOT NULL DELETE FROM ${T('Invoices')}; IF OBJECT_ID('${T('InvoiceMappings')}') IS NOT NULL DELETE FROM ${T('InvoiceMappings')};`);
+    await pool.request().query(['Sessions', 'Users', 'Roles', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'AlertState', 'NotificationReads', 'Notifications', 'Invoices', 'InvoiceMappings']
+      .map((t) => `DELETE FROM ${T(t)}`).join(';'));
     await replaceAll(seed);
     await rebuildVersions();
     await prepareSetup();

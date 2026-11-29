@@ -1,4 +1,4 @@
-import { SCHEMA, T, getPool } from './db.js';
+import { SCHEMA, T, getPool, tableName } from './db.js';
 
 /**
  * Şema ve tablolar. Tüm ifadeler tekrar çalıştırılabilir (idempotent):
@@ -464,49 +464,79 @@ const indexes = [
 /** Tabloların sırası FK bağımlılığına göre; silme işlemleri tersten yapılır. */
 export const TABLE_ORDER = tables.map(([n]) => n);
 
+/**
+ * Tablo tanımları okunaklı tek bir biçimde yazılır; burada MySQL'e çevrilir:
+ * türler, varsayılanlar ve satır içi REFERENCES (MySQL bunları yok sayar) → tablo düzeyinde FOREIGN KEY.
+ */
+export function columnDDL(type) {
+  return type
+    .replace(/NVARCHAR\(MAX\)/gi, 'LONGTEXT')
+    .replace(/VARBINARY\(MAX\)/gi, 'LONGBLOB')
+    .replace(/NVARCHAR\((\d+)\)/gi, 'VARCHAR($1)')
+    .replace(/\bBIT\b/g, 'TINYINT(1)')
+    .replace(/DATETIME2\(0\)/gi, 'DATETIME')
+    .replace(/\bDATETIME2\b/gi, 'DATETIME(3)')
+    .replace(/\b(INT|BIGINT)\s+IDENTITY\(1,\s*1\)/gi, '$1 AUTO_INCREMENT')
+    .replace(/DEFAULT\s+SYSUTCDATETIME\(\)/gi, 'DEFAULT CURRENT_TIMESTAMP')
+    .replace(/CONSTRAINT\s+DF_\w+\s+DEFAULT/gi, 'DEFAULT')
+    .replace(/DEFAULT\s+N'/gi, "DEFAULT '");
+}
+
+export function tableDDL(name, body) {
+  const fks = [];
+  const lines = body.replace(/--[^\n]*/g, '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.replace(/,$/, ''));
+  const out = lines.map((line) => {
+    let l = line;
+    const ref = /\s+REFERENCES\s+(\S+?)\((\w+)\)((?:\s+ON\s+DELETE\s+(?:CASCADE|SET NULL|NO ACTION))?)/i.exec(l);
+    const col = /^\[?([A-Za-z_]\w*)\]?\s/.exec(l)?.[1];
+    if (ref && col) {
+      fks.push(`FOREIGN KEY (\`${col}\`) REFERENCES ${ref[1]}(\`${ref[2]}\`)${ref[3]}`);
+      l = l.replace(ref[0], '');
+    }
+    if (/^CONSTRAINT\s/i.test(l)) {
+      return l
+        .replace(/^CONSTRAINT\s+PK_\w+\s+PRIMARY KEY/i, 'PRIMARY KEY')
+        .replace(/^CONSTRAINT\s+(UQ_\w+)\s+UNIQUE/i, 'UNIQUE KEY $1');
+    }
+    // sütun adı tırnaklanır (Key, Lines gibi ayrılmış sözcükler)
+    return columnDDL(l.replace(/^\[?([A-Za-z_]\w*)\]?(\s)/, '`$1`$2'));
+  });
+  return `CREATE TABLE ${T(name)} (\n  ${[...out, ...fks].join(',\n  ')}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+}
+
+const exists = async (pool, q, params) => {
+  const r = pool.request();
+  for (const [k, v] of Object.entries(params)) r.input(k, v);
+  return (await r.query(q)).recordset.length > 0;
+};
+
 export async function migrate(log = console.log) {
   const pool = await getPool();
-  await pool.request().query(`IF SCHEMA_ID(N'${SCHEMA}') IS NULL EXEC(N'CREATE SCHEMA [${SCHEMA}]')`);
   for (const [name, body] of tables) {
-    const r = await pool.request().query(`
-      IF OBJECT_ID(N'${SCHEMA}.${name}', N'U') IS NULL
-      BEGIN
-        CREATE TABLE ${T(name)} (${body});
-        SELECT 1 AS created;
-      END`);
-    if (r.recordset?.length) log(`  + ${SCHEMA}.${name} oluşturuldu`);
+    if (await exists(pool, 'SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @t', { t: tableName(name) })) continue;
+    await pool.request().query(tableDDL(name, body));
+    log(`  + ${tableName(name)} oluşturuldu`);
   }
   for (const [table, col, type] of columns) {
-    const r = await pool.request().query(`
-      IF COL_LENGTH(N'${SCHEMA}.${table}', N'${col}') IS NULL
-      BEGIN
-        ALTER TABLE ${T(table)} ADD [${col}] ${type};
-        SELECT 1 AS added;
-      END`);
-    if (r.recordset?.length) log(`  + ${SCHEMA}.${table}.${col} sütunu eklendi`);
+    if (await exists(pool, 'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @t AND COLUMN_NAME = @c', { t: tableName(table), c: col })) continue;
+    await pool.request().query(`ALTER TABLE ${T(table)} ADD COLUMN \`${col}\` ${columnDDL(type)}`);
+    log(`  + ${tableName(table)}.${col} sütunu eklendi`);
   }
   // eski "ürünü menüde gizle" bayrağı → ürünün bulunduğu her menüde gizli satır (bir kez çalışır, sonra boşa döner)
   await pool.request().query(`
-    IF EXISTS (SELECT 1 FROM ${T('Products')} WHERE HideInMenu=1)
-    BEGIN
-      UPDATE mi SET Hidden=1 FROM ${T('MenuItems')} mi JOIN ${T('Products')} p ON p.Id = mi.ProductId WHERE p.HideInMenu=1;
-      UPDATE ${T('Products')} SET HideInMenu=0 WHERE HideInMenu=1;
-    END`);
+    UPDATE ${T('MenuItems')} mi JOIN ${T('Products')} p ON p.Id = mi.ProductId SET mi.Hidden = 1 WHERE p.HideInMenu = 1;
+    UPDATE ${T('Products')} SET HideInMenu = 0 WHERE HideInMenu = 1;`);
   // eski tek "min. stok" → her şubeye kopyalanır, hammadde kaydındaki değer temizlenir (bir kez)
   await pool.request().query(`
-    IF EXISTS (SELECT 1 FROM ${T('Ingredients')} WHERE MinStock IS NOT NULL)
-    BEGIN
-      INSERT INTO ${T('BranchStock')} (BranchId, IngredientId, MinStock)
-        SELECT b.Id, i.Id, i.MinStock FROM ${T('Ingredients')} i
-        CROSS JOIN (SELECT Id FROM ${T('Branches')} UNION SELECT N'main') b
-        WHERE i.MinStock > 0 AND NOT EXISTS (SELECT 1 FROM ${T('BranchStock')} x WHERE x.BranchId = b.Id AND x.IngredientId = i.Id);
-      UPDATE ${T('Ingredients')} SET MinStock=NULL WHERE MinStock IS NOT NULL;
-    END`);
+    INSERT IGNORE INTO ${T('BranchStock')} (BranchId, IngredientId, MinStock)
+      SELECT b.Id, i.Id, i.MinStock FROM ${T('Ingredients')} i
+      CROSS JOIN (SELECT Id FROM ${T('Branches')} UNION SELECT 'main') b
+      WHERE i.MinStock > 0;
+    UPDATE ${T('Ingredients')} SET MinStock = NULL WHERE MinStock IS NOT NULL;`);
   // ana şube her zaman vardır
-  await pool.request().query(`IF NOT EXISTS (SELECT 1 FROM ${T('Branches')} WHERE Id=N'main') INSERT INTO ${T('Branches')} (Id, Name, SortOrder) VALUES (N'main', N'Merkez', 0)`);
+  await pool.request().query(`INSERT IGNORE INTO ${T('Branches')} (Id, Name, SortOrder) VALUES ('main', 'Merkez', 0)`);
   for (const [ix, table, cols] of indexes) {
-    await pool.request().query(`
-      IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'${ix}' AND object_id = OBJECT_ID(N'${SCHEMA}.${table}'))
-        CREATE INDEX [${ix}] ON ${T(table)} ${cols};`);
+    if (await exists(pool, 'SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @t AND INDEX_NAME = @i', { t: tableName(table), i: ix })) continue;
+    await pool.request().query(`CREATE INDEX \`${ix}\` ON ${T(table)} ${cols}`);
   }
 }

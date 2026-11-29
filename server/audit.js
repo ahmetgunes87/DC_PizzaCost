@@ -94,8 +94,8 @@ export async function listHistory(collection, id) {
   if (!HISTORY.has(collection)) throw httpError(400, 'Bu kayıt türünde sürüm geçmişi yok');
   const pool = await getPool();
   const r = await pool.request().input('c', sql.NVarChar(30), collection).input('i', ID, id)
-    .query(`SELECT TOP 200 RowId, At, ModifiedBy, Snapshot, (SELECT COUNT(*) FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i) AS Total
-            FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i ORDER BY RowId DESC`);
+    .query(`SELECT RowId, At, ModifiedBy, Snapshot, (SELECT COUNT(*) FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i) AS Total
+            FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i ORDER BY RowId DESC LIMIT 200`);
   // sürüm numarası kayıt sırasıdır (yedekten dönüşte EntityVersions sıfırlansa da geçmiş karışmaz)
   const total = r.recordset[0]?.Total ?? 0;
   const rows = r.recordset.map((x, k) => ({ version: total - k, id: x.RowId, at: x.At?.toISOString?.() ?? null, by: x.ModifiedBy ?? '', snap: JSON.parse(x.Snapshot) }));
@@ -144,7 +144,7 @@ async function productNames(tx, ids) {
 
 async function readVersion(tx, collection, id) {
   return (await new sql.Request(tx).input('c', sql.NVarChar(30), collection).input('i', ID, id)
-    .query(`SELECT Version, ModifiedAt, ModifiedBy, Snapshot FROM ${T('EntityVersions')} WITH (UPDLOCK, HOLDLOCK) WHERE Collection=@c AND EntityId=@i`)).recordset[0];
+    .query(`SELECT Version, ModifiedAt, ModifiedBy, Snapshot FROM ${T('EntityVersions')} WHERE Collection=@c AND EntityId=@i FOR UPDATE`)).recordset[0];
 }
 
 function conflict(row) {
@@ -173,16 +173,17 @@ export function versionedPut({ user, collection, id, value, sort = 0, expected, 
     const r = new sql.Request(tx).input('c', sql.NVarChar(30), collection).input('i', ID, eid).input('v', sql.Int, version)
       .input('by', sql.NVarChar(200), user?.displayName ?? null).input('s', sql.NVarChar(sql.MAX), JSON.stringify(value));
     await r.query(`
-      UPDATE ${T('EntityVersions')} SET Version=@v, ModifiedAt=SYSUTCDATETIME(), ModifiedBy=@by, Snapshot=@s WHERE Collection=@c AND EntityId=@i;
-      IF @@ROWCOUNT = 0 INSERT INTO ${T('EntityVersions')} (Collection, EntityId, Version, ModifiedBy, Snapshot) VALUES (@c, @i, @v, @by, @s);`);
+      INSERT INTO ${T('EntityVersions')} (Collection, EntityId, Version, ModifiedBy, Snapshot) VALUES (@c, @i, @v, @by, @s)
+      ON DUPLICATE KEY UPDATE Version=VALUES(Version), ModifiedAt=UTC_TIMESTAMP(), ModifiedBy=VALUES(ModifiedBy), Snapshot=VALUES(Snapshot)`);
     // ürün ve ara reçetelerde her değişen sürüm saklanır (eski reçeteye bakma / geri alma)
     if (HISTORY.has(collection) && (!row || changes.length)) {
       // geçmiş tutulmaya başlamadan önceki hal de ilk sürüm olarak saklanır
       if (before) {
         await new sql.Request(tx).input('c', sql.NVarChar(30), collection).input('i', ID, eid).input('v', sql.Int, current)
           .input('by', sql.NVarChar(200), row.ModifiedBy ?? null).input('at', sql.DateTime2(0), row.ModifiedAt ?? null).input('s', sql.NVarChar(sql.MAX), row.Snapshot)
-          .query(`IF NOT EXISTS (SELECT 1 FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i)
-                  INSERT INTO ${T('EntityHistory')} (Collection, EntityId, Version, At, ModifiedBy, Snapshot) VALUES (@c, @i, @v, ISNULL(@at, SYSUTCDATETIME()), @by, @s)`);
+          .query(`INSERT INTO ${T('EntityHistory')} (Collection, EntityId, Version, At, ModifiedBy, Snapshot)
+                  SELECT @c, @i, @v, IFNULL(@at, UTC_TIMESTAMP()), @by, @s FROM DUAL
+                  WHERE NOT EXISTS (SELECT 1 FROM ${T('EntityHistory')} WHERE Collection=@c AND EntityId=@i)`);
       }
       await new sql.Request(tx).input('c', sql.NVarChar(30), collection).input('i', ID, eid).input('v', sql.Int, version)
         .input('by', sql.NVarChar(200), user?.displayName ?? null).input('s', sql.NVarChar(sql.MAX), JSON.stringify(value))
@@ -253,7 +254,7 @@ export async function listAudit({ entity, entityId, user, from, to, q, limit = 3
   if (to) { rq.input('t', sql.DateTime2, new Date(`${to}T23:59:59Z`)); where.push('At<=@t'); }
   if (q) { rq.input('q', sql.NVarChar(200), `%${String(q).slice(0, 100)}%`); where.push('(EntityName LIKE @q OR UserName LIKE @q OR Changes LIKE @q)'); }
   rq.input('lim', sql.Int, Math.min(Math.max(Number(limit) || 300, 1), 2000));
-  const rows = (await rq.query(`SELECT TOP (@lim) * FROM ${T('AuditLog')} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY At DESC, Id DESC`)).recordset;
+  const rows = (await rq.query(`SELECT * FROM ${T('AuditLog')} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY At DESC, Id DESC LIMIT @lim`)).recordset;
   return rows.map((r) => ({
     id: r.Id, at: r.At.toISOString(), userId: r.UserId, userName: r.UserName, action: r.Action, entity: r.Entity, entityLabel: entityLabel(r.Entity),
     entityId: r.EntityId, entityName: r.EntityName, changes: r.Changes ? JSON.parse(r.Changes) : null,

@@ -34,7 +34,7 @@ export async function setMinStock(ingredientId, value, branch = branchId()) {
   const rq = pool.request().input('b', ID, branch).input('i', ID, ingredientId);
   if (!v) await rq.query(`DELETE FROM ${T('BranchStock')} WHERE BranchId=@b AND IngredientId=@i`);
   else await rq.input('v', DEC, v).query(`
-    UPDATE ${T('BranchStock')} SET MinStock=@v WHERE BranchId=@b AND IngredientId=@i;
-    IF @@ROWCOUNT = 0 INSERT INTO ${T('BranchStock')} (BranchId, IngredientId, MinStock) VALUES (@b, @i, @v);`);
+    INSERT INTO ${T('BranchStock')} (BranchId, IngredientId, MinStock) VALUES (@b, @i, @v)
+    ON DUPLICATE KEY UPDATE MinStock=VALUES(MinStock)`);
   return minStocks(branch);
 }

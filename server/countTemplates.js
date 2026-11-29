@@ -22,19 +22,19 @@ export async function saveTemplate(id, { name, items, sortOrder } = {}, userName
     .map((x) => ({ ingredientId: x.ingredientId.slice(0, 64), ...(x.section ? { section: String(x.section).slice(0, 100) } : {}) }));
   const pool = await getPool();
   const tid = id || randomUUID();
-  await br(pool.request()).input('id', ID, tid).input('n', sql.NVarChar(200), n).input('i', sql.NVarChar(sql.MAX), JSON.stringify(clean))
-    .input('s', sql.Int, Number.isInteger(sortOrder) ? sortOrder : 0).input('by', sql.NVarChar(200), userName ?? null)
-    .query(`
-      UPDATE ${T('CountTemplates')} SET Name=@n, Items=@i, SortOrder=@s, UpdatedBy=@by, UpdatedAt=SYSUTCDATETIME() WHERE Id=@id AND BranchId=@br;
-      IF @@ROWCOUNT = 0 BEGIN
-        IF EXISTS (SELECT 1 FROM ${T('CountTemplates')} WHERE Id=@id) THROW 50001, 'Şablon başka şubeye ait', 1;
-        INSERT INTO ${T('CountTemplates')} (Id, BranchId, Name, Items, SortOrder, UpdatedBy) VALUES (@id, @br, @n, @i, @s, @by);
-      END`).catch((e) => { if (/başka şubeye/.test(e.message)) throw httpError(404, 'Şablon bulunamadı'); throw e; });
+  const rq = () => br(pool.request()).input('id', ID, tid).input('n', sql.NVarChar(200), n).input('i', sql.NVarChar(sql.MAX), JSON.stringify(clean))
+    .input('s', sql.Int, Number.isInteger(sortOrder) ? sortOrder : 0).input('by', sql.NVarChar(200), userName ?? null);
+  const up = await rq().query(`UPDATE ${T('CountTemplates')} SET Name=@n, Items=@i, SortOrder=@s, UpdatedBy=@by, UpdatedAt=UTC_TIMESTAMP() WHERE Id=@id AND BranchId=@br`);
+  if (!up.rowsAffected[0]) {
+    // aynı kimlikte başka şubenin şablonu varsa üzerine yazılmaz
+    if ((await rq().query(`SELECT 1 AS x FROM ${T('CountTemplates')} WHERE Id=@id`)).recordset.length) throw httpError(404, 'Şablon bulunamadı');
+    await rq().query(`INSERT INTO ${T('CountTemplates')} (Id, BranchId, Name, Items, SortOrder, UpdatedBy) VALUES (@id, @br, @n, @i, @s, @by)`);
+  }
   return (await listTemplates()).find((t) => t.id === tid);
 }
 
 export async function deleteTemplate(id) {
   const pool = await getPool();
-  const r = await br(pool.request()).input('id', ID, id).query(`DELETE FROM ${T('CountTemplates')} WHERE Id=@id AND BranchId=@br; SELECT @@ROWCOUNT AS n`);
-  if (!r.recordset[0].n) throw httpError(404, 'Şablon bulunamadı');
+  const r = await br(pool.request()).input('id', ID, id).query(`DELETE FROM ${T('CountTemplates')} WHERE Id=@id AND BranchId=@br`);
+  if (!r.rowsAffected[0]) throw httpError(404, 'Şablon bulunamadı');
 }

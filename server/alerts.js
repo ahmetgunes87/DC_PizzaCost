@@ -70,11 +70,11 @@ export async function listNotifications(user, { limit = 40 } = {}) {
   kinds.forEach((k, i) => rq.input(`k${i}`, sql.NVarChar(20), k));
   const inK = kinds.map((_, i) => `@k${i}`).join(',');
   const r = await rq.query(`
-    SELECT TOP (@lim) n.*, CASE WHEN r.UserId IS NULL THEN 0 ELSE 1 END AS IsRead
+    SELECT n.*, CASE WHEN r.UserId IS NULL THEN 0 ELSE 1 END AS IsRead
     FROM ${T('Notifications')} n LEFT JOIN ${T('NotificationReads')} r ON r.NotificationId = n.Id AND r.UserId = @u
-    WHERE n.Kind IN (${inK}) ORDER BY n.At DESC, n.Id DESC;
+    WHERE n.Kind IN (${inK}) ORDER BY n.At DESC, n.Id DESC LIMIT @lim;
     SELECT COUNT(*) AS c FROM ${T('Notifications')} n
-    WHERE n.Kind IN (${inK}) AND n.At > DATEADD(day, -60, SYSUTCDATETIME())
+    WHERE n.Kind IN (${inK}) AND n.At > UTC_TIMESTAMP() - INTERVAL 60 DAY
       AND NOT EXISTS (SELECT 1 FROM ${T('NotificationReads')} r WHERE r.NotificationId = n.Id AND r.UserId = @u)`);
   return {
     items: r.recordsets[0].map((x) => ({
@@ -98,8 +98,8 @@ export async function markRead(user, { ids, all } = {}) {
   }
   for (const id of (ids ?? []).slice(0, 200)) {
     await pool.request().input('n', sql.Int, Number(id)).input('u', sql.NVarChar(64), user.id).query(`
-      IF EXISTS (SELECT 1 FROM ${T('Notifications')} WHERE Id=@n) AND NOT EXISTS (SELECT 1 FROM ${T('NotificationReads')} WHERE NotificationId=@n AND UserId=@u)
-        INSERT INTO ${T('NotificationReads')} (NotificationId, UserId) VALUES (@n, @u)`);
+      INSERT IGNORE INTO ${T('NotificationReads')} (NotificationId, UserId)
+        SELECT n.Id, @u FROM ${T('Notifications')} n WHERE n.Id=@n`);
   }
 }
 
@@ -175,7 +175,7 @@ export async function sendDigests(now = new Date(), business = 'Restoran') {
     const since = last ? new Date(`${last}T05:00:00Z`) : new Date(now.getTime() - (r.emailMode === 'weekly' ? 7 : 1) * 86400000);
     const rq = pool.request().input('s', sql.DateTime2, since);
     r.kinds.forEach((k, i) => rq.input(`k${i}`, sql.NVarChar(20), k));
-    const items = (await rq.query(`SELECT TOP 100 * FROM ${T('Notifications')} WHERE At > @s AND Kind IN (${r.kinds.map((_, i) => `@k${i}`).join(',')}) ORDER BY At DESC`)).recordset
+    const items = (await rq.query(`SELECT * FROM ${T('Notifications')} WHERE At > @s AND Kind IN (${r.kinds.map((_, i) => `@k${i}`).join(',')}) ORDER BY At DESC LIMIT 100`)).recordset
       .map((x) => ({ title: x.Title, body: x.Body, link: x.Link, kind: x.Kind }));
     await setState(pool, key, today);
     if (!items.length) continue;
@@ -197,8 +197,8 @@ export async function sendTestMail(user) {
 // ---------------------------------------------------------------- durum ve değerlendirme
 async function setState(pool, key, value) {
   await pool.request().input('k', sql.NVarChar(200), key).input('v', sql.NVarChar(sql.MAX), String(value)).query(`
-    UPDATE ${T('AlertState')} SET Value=@v, UpdatedAt=SYSUTCDATETIME() WHERE StateKey=@k;
-    IF @@ROWCOUNT = 0 INSERT INTO ${T('AlertState')} (StateKey, Value) VALUES (@k, @v);`);
+    INSERT INTO ${T('AlertState')} (StateKey, Value) VALUES (@k, @v)
+    ON DUPLICATE KEY UPDATE Value=VALUES(Value), UpdatedAt=UTC_TIMESTAMP()`);
 }
 
 const stockValue = (i) => (i.packagePrice * (1 + (i.vatPct || 0) / 100)) / (i.packageSize || 1);
@@ -354,14 +354,14 @@ export async function evaluateAlerts() {
     for (const n of notes) {
       const r = await new sql.Request(tx).input('k', sql.NVarChar(20), n.kind).input('s', sql.NVarChar(10), n.severity).input('t', sql.NVarChar(300), n.title.slice(0, 300))
         .input('b', sql.NVarChar(sql.MAX), n.body ?? null).input('l', sql.NVarChar(300), n.link ?? null)
-        .query(`INSERT INTO ${T('Notifications')} (Kind, Severity, Title, Body, Link) OUTPUT INSERTED.Id VALUES (@k, @s, @t, @b, @l)`);
-      created.push({ ...n, id: r.recordset[0].Id });
+        .query(`INSERT INTO ${T('Notifications')} (Kind, Severity, Title, Body, Link) VALUES (@k, @s, @t, @b, @l)`);
+      created.push({ ...n, id: r.insertId });
     }
     for (const [k, v] of next) {
       if (st.get(k) === String(v)) continue;
       await new sql.Request(tx).input('k', sql.NVarChar(200), k).input('v', sql.NVarChar(sql.MAX), String(v)).query(`
-        UPDATE ${T('AlertState')} SET Value=@v, UpdatedAt=SYSUTCDATETIME() WHERE StateKey=@k;
-        IF @@ROWCOUNT = 0 INSERT INTO ${T('AlertState')} (StateKey, Value) VALUES (@k, @v);`);
+        INSERT INTO ${T('AlertState')} (StateKey, Value) VALUES (@k, @v)
+        ON DUPLICATE KEY UPDATE Value=VALUES(Value), UpdatedAt=UTC_TIMESTAMP()`);
     }
   });
   await emailInstant(created, s.businessName || 'Restoran');
@@ -404,8 +404,8 @@ export async function weeklyReports(now = new Date()) {
       const n = { kind: 'insight', severity: 'low', title: `${branches.length > 1 ? `${b.Name}: ` : ''}Haftalık içgörü raporu hazır`, body: first.slice(0, 400), link: '/asistan' };
       const ins = await pool.request().input('k', sql.NVarChar(20), n.kind).input('s', sql.NVarChar(10), n.severity).input('t', sql.NVarChar(300), n.title)
         .input('b', sql.NVarChar(sql.MAX), n.body).input('l', sql.NVarChar(300), n.link)
-        .query(`INSERT INTO ${T('Notifications')} (Kind, Severity, Title, Body, Link) OUTPUT INSERTED.Id VALUES (@k, @s, @t, @b, @l)`);
-      await emailInstant([{ ...n, id: ins.recordset[0].Id }], data.settings.businessName || 'Restoran');
+        .query(`INSERT INTO ${T('Notifications')} (Kind, Severity, Title, Body, Link) VALUES (@k, @s, @t, @b, @l)`);
+      await emailInstant([{ ...n, id: ins.insertId }], data.settings.businessName || 'Restoran');
     });
   }
   return made;

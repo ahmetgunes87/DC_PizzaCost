@@ -92,10 +92,10 @@ export async function listMovements({ ingredientId, from, to, type, limit = 500 
   }
   rq.input('lim', sql.Int, Math.min(Math.max(Number(limit) || 500, 1), 5000));
   const r = await rq.query(`
-    SELECT TOP (@lim) m.*, o.Note AS OrderNote
+    SELECT m.*, o.Note AS OrderNote
     FROM ${T('StockMovements')} m LEFT JOIN ${T('SalesOrders')} o ON o.Id = m.OrderId
     WHERE ${where.join(' AND ')}
-    ORDER BY m.MoveDate DESC, m.CreatedAt DESC`);
+    ORDER BY m.MoveDate DESC, m.CreatedAt DESC LIMIT @lim`);
   return r.recordset.map((m) => ({
     id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, ingredientId: m.IngredientId, qty: num(m.Qty),
     unitPrice: num(m.UnitPrice), orderId: m.OrderId ?? null, note: m.Note ?? m.OrderNote ?? '', invoiceId: m.InvoiceId ?? null,
@@ -160,10 +160,13 @@ export async function deleteMovement(id) {
   if (r.recordset[0].MoveType === 'transfer') throw httpError(400, 'Transfer hareketleri Transfer listesinden geri alınır');
   const batch = r.recordset[0].BatchId;
   // aynı kaydın (ürün firesi, üretim) tüm hareketleri; transfer karşı şubeyi de içerdiği için burada silinmez
-  const d = await pool.request().input('id', ID, id).input('b', ID, batch)
-    .query(`DELETE FROM ${T('StockMovements')} WHERE Id=@id OR (@b IS NOT NULL AND BatchId=@b AND OrderId IS NULL AND MoveType<>'transfer'); SELECT @@ROWCOUNT AS n;
-            IF @b IS NOT NULL DELETE FROM ${T('SubStockMovements')} WHERE BatchId=@b AND OrderId IS NULL;`);
-  return { deleted: d.recordset[0].n };
+  const deleted = await withTx(async (tx) => {
+    const d = await new sql.Request(tx).input('id', ID, id).input('b', ID, batch)
+      .query(`DELETE FROM ${T('StockMovements')} WHERE Id=@id OR (@b IS NOT NULL AND BatchId=@b AND OrderId IS NULL AND MoveType<>'transfer')`);
+    if (batch) await new sql.Request(tx).input('b', ID, batch).query(`DELETE FROM ${T('SubStockMovements')} WHERE BatchId=@b AND OrderId IS NULL`);
+    return d.rowsAffected[0];
+  });
+  return { deleted };
 }
 
 // ------------------------------------------------------------- şubeler arası transfer
@@ -201,12 +204,12 @@ export function transferStock({ date, toBranch, note, items } = {}) {
 export async function listTransfers({ limit = 100 } = {}) {
   const pool = await getPool();
   const r = await br(pool.request()).input('lim', sql.Int, Math.min(Math.max(Number(limit) || 100, 1), 1000)).query(`
-    SELECT TOP (@lim) m.BatchId, MIN(m.MoveDate) AS MoveDate, MIN(m.CreatedAt) AS CreatedAt, COUNT(*) AS Items,
+    SELECT m.BatchId, MIN(m.MoveDate) AS MoveDate, MIN(m.CreatedAt) AS CreatedAt, COUNT(*) AS Items,
       MAX(CASE WHEN m.Qty < 0 THEN 1 ELSE 0 END) AS Outgoing,
-      (SELECT TOP 1 x.BranchId FROM ${T('StockMovements')} x WHERE x.BatchId = m.BatchId AND x.BranchId <> @br) AS Other,
+      (SELECT x.BranchId FROM ${T('StockMovements')} x WHERE x.BatchId = m.BatchId AND x.BranchId <> @br LIMIT 1) AS Other,
       MAX(m.Note) AS Note
     FROM ${T('StockMovements')} m WHERE m.MoveType='transfer' AND m.BranchId=@br
-    GROUP BY m.BatchId ORDER BY MIN(m.CreatedAt) DESC`);
+    GROUP BY m.BatchId ORDER BY MIN(m.CreatedAt) DESC LIMIT @lim`);
   return r.recordset.map((x) => ({ batchId: x.BatchId, date: isoDate(x.MoveDate), items: x.Items, outgoing: !!x.Outgoing, otherBranch: x.Other ?? null, note: x.Note ?? '' }));
 }
 
@@ -216,8 +219,8 @@ export async function deleteTransfer(batchId) {
   const r = await br(pool.request()).input('b', ID, batchId)
     .query(`SELECT COUNT(*) AS n FROM ${T('StockMovements')} WHERE BatchId=@b AND MoveType='transfer' AND BranchId=@br AND Qty<0`);
   if (!r.recordset[0].n) throw httpError(404, 'Transfer bulunamadı veya bu şube göndermemiş');
-  const d = await pool.request().input('b', ID, batchId).query(`DELETE FROM ${T('StockMovements')} WHERE BatchId=@b AND MoveType='transfer'; SELECT @@ROWCOUNT AS n`);
-  return { deleted: d.recordset[0].n };
+  const d = await pool.request().input('b', ID, batchId).query(`DELETE FROM ${T('StockMovements')} WHERE BatchId=@b AND MoveType='transfer'`);
+  return { deleted: d.rowsAffected[0] };
 }
 
 // ------------------------------------------------------------- varyans
@@ -225,8 +228,8 @@ export async function deleteTransfer(batchId) {
 export async function countDates() {
   const pool = await getPool();
   const r = await br(pool.request()).query(`
-    SELECT TOP 60 MoveDate, COUNT(DISTINCT IngredientId) AS Items
-    FROM ${T('StockMovements')} WHERE MoveType='count' AND BranchId=@br GROUP BY MoveDate ORDER BY MoveDate DESC`);
+    SELECT MoveDate, COUNT(DISTINCT IngredientId) AS Items
+    FROM ${T('StockMovements')} WHERE MoveType='count' AND BranchId=@br GROUP BY MoveDate ORDER BY MoveDate DESC LIMIT 60`);
   return r.recordset.map((x) => ({ date: isoDate(x.MoveDate), items: x.Items }));
 }
 
@@ -267,7 +270,7 @@ export async function listOrders({ from, to, limit = 200 } = {}) {
   if (from) { rq.input('from', sql.Date, toDate(from)); where.push('OrderDate>=@from'); }
   if (to) { rq.input('to', sql.Date, toDate(to)); where.push('OrderDate<=@to'); }
   rq.input('lim', sql.Int, Math.min(Math.max(Number(limit) || 200, 1), 2000));
-  const orders = (await rq.query(`SELECT TOP (@lim) * FROM ${T('SalesOrders')} WHERE ${where.join(' AND ')} ORDER BY OrderDate DESC, CreatedAt DESC`)).recordset;
+  const orders = (await rq.query(`SELECT * FROM ${T('SalesOrders')} WHERE ${where.join(' AND ')} ORDER BY OrderDate DESC, CreatedAt DESC LIMIT @lim`)).recordset;
   if (!orders.length) return [];
   const ids = orders.map((o) => o.Id);
   const items = await inList(pool, `SELECT * FROM ${T('SalesOrderItems')} WHERE OrderId IN (%IDS%) ORDER BY OrderId, SortOrder`, ids);
@@ -367,8 +370,8 @@ export function importPos({ orders = [], replaceIds = [], mappings = [] } = {}, 
     let removed = 0;
     for (const id of replaceIds.slice(0, 400)) {
       const r = await br(new sql.Request(tx)).input('id', ID, String(id))
-        .query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id AND Source='pos' AND BranchId=@br; SELECT @@ROWCOUNT AS n`);
-      removed += r.recordset[0].n;
+        .query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id AND Source='pos' AND BranchId=@br`);
+      removed += r.rowsAffected[0];
     }
     const ings = await existingIngredients(tx);
     const created = [];
@@ -385,8 +388,8 @@ async function saveMappingsTx(tx, mappings, userName) {
     await new sql.Request(tx).input('k', sql.NVarChar(200), key).input('n', sql.NVarChar(200), str(m.posName, 200) ?? key)
       .input('p', ID, m.ignored ? null : str(m.productId, 64)).input('i', sql.Bit, !!m.ignored).input('u', sql.NVarChar(200), str(userName, 200))
       .query(`
-        UPDATE ${T('PosMappings')} SET PosName=@n, ProductId=@p, Ignored=@i, UpdatedAt=SYSUTCDATETIME(), UpdatedBy=@u WHERE PosKey=@k;
-        IF @@ROWCOUNT = 0 INSERT INTO ${T('PosMappings')} (PosKey, PosName, ProductId, Ignored, UpdatedBy) VALUES (@k, @n, @p, @i, @u);`);
+        INSERT INTO ${T('PosMappings')} (PosKey, PosName, ProductId, Ignored, UpdatedBy) VALUES (@k, @n, @p, @i, @u)
+        ON DUPLICATE KEY UPDATE PosName=VALUES(PosName), ProductId=VALUES(ProductId), Ignored=VALUES(Ignored), UpdatedAt=UTC_TIMESTAMP(), UpdatedBy=VALUES(UpdatedBy)`);
   }
 }
 
@@ -423,8 +426,8 @@ export async function savePosTemplate(id, { name, config }) {
   const pool = await getPool();
   await pool.request().input('id', ID, String(id).slice(0, 64)).input('n', sql.NVarChar(200), str(name, 200)).input('c', sql.NVarChar(sql.MAX), json)
     .query(`
-      UPDATE ${T('PosTemplates')} SET Name=@n, Config=@c, UpdatedAt=SYSUTCDATETIME() WHERE Id=@id;
-      IF @@ROWCOUNT = 0 INSERT INTO ${T('PosTemplates')} (Id, Name, Config) VALUES (@id, @n, @c);`);
+      INSERT INTO ${T('PosTemplates')} (Id, Name, Config) VALUES (@id, @n, @c)
+      ON DUPLICATE KEY UPDATE Name=VALUES(Name), Config=VALUES(Config), UpdatedAt=UTC_TIMESTAMP()`);
 }
 
 export async function deletePosTemplate(id) {
@@ -434,8 +437,8 @@ export async function deletePosTemplate(id) {
 
 export async function deleteOrder(id) {
   const pool = await getPool();
-  const r = await br(pool.request()).input('id', ID, id).query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id AND BranchId=@br; SELECT @@ROWCOUNT AS n`);
-  if (!r.recordset[0].n) throw httpError(404, 'Satış girişi bulunamadı');
+  const r = await br(pool.request()).input('id', ID, id).query(`DELETE FROM ${T('SalesOrders')} WHERE Id=@id AND BranchId=@br`);
+  if (!r.rowsAffected[0]) throw httpError(404, 'Satış girişi bulunamadı');
 }
 
 // ------------------------------------------------------- yedek / geri yükleme

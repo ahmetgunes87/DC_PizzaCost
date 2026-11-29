@@ -109,8 +109,8 @@ export async function savePdfTemplate({ key, name, headers } = {}, userName) {
   const pool = await getPool();
   await pool.request().input('k', sql.NVarChar(120), k).input('n', sql.NVarChar(200), str(name, 200)).input('c', sql.NVarChar(sql.MAX), JSON.stringify(clean))
     .input('by', sql.NVarChar(200), str(userName, 200)).query(`
-      UPDATE ${T('InvoicePdfTemplates')} SET Name=@n, Config=@c, UpdatedBy=@by, UpdatedAt=SYSUTCDATETIME() WHERE SupplierKey=@k;
-      IF @@ROWCOUNT = 0 INSERT INTO ${T('InvoicePdfTemplates')} (SupplierKey, Name, Config, UpdatedBy) VALUES (@k, @n, @c, @by);`);
+      INSERT INTO ${T('InvoicePdfTemplates')} (SupplierKey, Name, Config, UpdatedBy) VALUES (@k, @n, @c, @by)
+      ON DUPLICATE KEY UPDATE Name=VALUES(Name), Config=VALUES(Config), UpdatedBy=VALUES(UpdatedBy), UpdatedAt=UTC_TIMESTAMP()`);
   return { key: k, name: str(name, 200) ?? '', headers: clean };
 }
 
@@ -132,8 +132,8 @@ async function saveMappingsTx(tx, list) {
     await new sql.Request(tx).input('k', sql.NVarChar(200), key).input('n', sql.NVarChar(300), str(m.name, 300) ?? key)
       .input('i', ID, m.ignored ? null : str(m.ingredientId, 64)).input('f', DEC, num(m.factor)).input('g', sql.Bit, !!m.ignored)
       .query(`
-        UPDATE ${T('InvoiceMappings')} SET Name=@n, IngredientId=@i, Factor=@f, Ignored=@g, UpdatedAt=SYSUTCDATETIME() WHERE LineKey=@k;
-        IF @@ROWCOUNT = 0 INSERT INTO ${T('InvoiceMappings')} (LineKey, Name, IngredientId, Factor, Ignored) VALUES (@k, @n, @i, @f, @g);`);
+        INSERT INTO ${T('InvoiceMappings')} (LineKey, Name, IngredientId, Factor, Ignored) VALUES (@k, @n, @i, @f, @g)
+        ON DUPLICATE KEY UPDATE Name=VALUES(Name), IngredientId=VALUES(IngredientId), Factor=VALUES(Factor), Ignored=VALUES(Ignored), UpdatedAt=UTC_TIMESTAMP()`);
   }
 }
 
@@ -150,7 +150,7 @@ export async function findInvoice(invoiceNo, supplierName) {
   if (!invoiceNo) return null;
   const pool = await getPool();
   const r = await pool.request().input('n', sql.NVarChar(100), invoiceNo).input('s', sql.NVarChar(200), supplierName ?? '')
-    .query(`SELECT TOP 1 Id, InvoiceDate, CreatedAt, CreatedBy FROM ${T('Invoices')} WHERE InvoiceNo=@n AND ISNULL(SupplierName,'')=@s`);
+    .query(`SELECT Id, InvoiceDate, CreatedAt, CreatedBy FROM ${T('Invoices')} WHERE InvoiceNo=@n AND IFNULL(SupplierName,'')=@s LIMIT 1`);
   const x = r.recordset[0];
   return x ? { id: x.Id, date: isoDate(x.InvoiceDate), createdAt: x.CreatedAt?.toISOString?.() ?? '', createdBy: x.CreatedBy ?? '' } : null;
 }
@@ -171,7 +171,7 @@ export function saveInvoice(b, userName) {
   return withTx(async (tx) => {
     if (b.invoiceNo && !b.force) {
       const dup = (await new sql.Request(tx).input('n', sql.NVarChar(100), str(b.invoiceNo, 100)).input('s', sql.NVarChar(200), b.supplierName ?? '')
-        .query(`SELECT TOP 1 Id FROM ${T('Invoices')} WHERE InvoiceNo=@n AND ISNULL(SupplierName,'')=@s`)).recordset[0];
+        .query(`SELECT Id FROM ${T('Invoices')} WHERE InvoiceNo=@n AND IFNULL(SupplierName,'')=@s LIMIT 1`)).recordset[0];
       if (dup) throw httpError(409, `Bu fatura (${b.invoiceNo}) daha önce işlenmiş`);
     }
     const ings = new Set((await new sql.Request(tx).query(`SELECT Id FROM ${T('Ingredients')}`)).recordset.map((r) => r.Id));
@@ -182,7 +182,7 @@ export function saveInvoice(b, userName) {
       .input('fn', sql.NVarChar(260), str(b.file?.name, 260)).input('mt', sql.NVarChar(100), str(b.file?.mimeType, 100))
       .input('data', sql.VarBinary(sql.MAX), buf).input('src', sql.NVarChar(12), ['xml', 'pdf', 'ai', 'manual'].includes(b.source) ? b.source : 'manual')
       .input('lines', sql.NVarChar(sql.MAX), JSON.stringify(b.lines ?? []).slice(0, 2_000_000)).input('by', sql.NVarChar(200), str(userName, 200))
-      .query(`INSERT INTO ${T('Invoices')} (Id, InvoiceNo, InvoiceDate, SupplierId, SupplierName, Subtotal, Total, FileName, MimeType, FileData, Source, Lines, CreatedBy, BranchId)
+      .query(`INSERT INTO ${T('Invoices')} (Id, InvoiceNo, InvoiceDate, SupplierId, SupplierName, Subtotal, Total, FileName, MimeType, FileData, Source, [Lines], CreatedBy, BranchId)
               VALUES (@id, @no, @d, @sid, @sn, @sub, @tot, @fn, @mt, @data, @src, @lines, @by, @br)`);
     const note = `Fatura ${b.invoiceNo ?? ''}${b.supplierName ? ` · ${b.supplierName}` : ''}`.trim().slice(0, 500);
     const rows = lines.map((l) => {
@@ -198,9 +198,9 @@ export function saveInvoice(b, userName) {
 export async function listInvoices({ limit = 100 } = {}) {
   const pool = await getPool();
   const r = await br(pool.request()).input('lim', sql.Int, Math.min(Math.max(Number(limit) || 100, 1), 500)).query(`
-    SELECT TOP (@lim) i.Id, i.InvoiceNo, i.InvoiceDate, i.SupplierName, i.Subtotal, i.Total, i.FileName, i.MimeType, i.Source, i.CreatedBy, i.CreatedAt,
-      DATALENGTH(i.FileData) AS Size, (SELECT COUNT(*) FROM ${T('StockMovements')} m WHERE m.InvoiceId = i.Id) AS Moves
-    FROM ${T('Invoices')} i WHERE i.BranchId=@br ORDER BY i.InvoiceDate DESC, i.CreatedAt DESC`);
+    SELECT i.Id, i.InvoiceNo, i.InvoiceDate, i.SupplierName, i.Subtotal, i.Total, i.FileName, i.MimeType, i.Source, i.CreatedBy, i.CreatedAt,
+      OCTET_LENGTH(i.FileData) AS Size, (SELECT COUNT(*) FROM ${T('StockMovements')} m WHERE m.InvoiceId = i.Id) AS Moves
+    FROM ${T('Invoices')} i WHERE i.BranchId=@br ORDER BY i.InvoiceDate DESC, i.CreatedAt DESC LIMIT @lim`);
   return r.recordset.map((x) => ({
     id: x.Id, invoiceNo: x.InvoiceNo ?? '', date: isoDate(x.InvoiceDate), supplierName: x.SupplierName ?? '', subtotal: num(x.Subtotal), total: num(x.Total),
     fileName: x.FileName ?? '', mimeType: x.MimeType ?? '', size: x.Size ?? 0, source: x.Source, createdBy: x.CreatedBy ?? '',
@@ -221,9 +221,9 @@ export function deleteInvoice(id) {
     const own = (await br(new sql.Request(tx)).input('id', ID, id).query(`SELECT 1 AS x FROM ${T('Invoices')} WHERE Id=@id AND BranchId=@br`)).recordset.length;
     if (!own) throw httpError(404, 'Fatura bulunamadı');
     const r = await new sql.Request(tx).input('id', ID, id).query(`
-      DELETE FROM ${T('StockMovements')} WHERE InvoiceId=@id; DECLARE @m INT = @@ROWCOUNT;
-      DELETE FROM ${T('Invoices')} WHERE Id=@id; SELECT @@ROWCOUNT AS n, @m AS m`);
-    if (!r.recordset[0].n) throw httpError(404, 'Fatura bulunamadı');
-    return { movements: r.recordset[0].m };
+      DELETE FROM ${T('StockMovements')} WHERE InvoiceId=@id;
+      DELETE FROM ${T('Invoices')} WHERE Id=@id`);
+    if (!r.rowsAffected[1]) throw httpError(404, 'Fatura bulunamadı');
+    return { movements: r.rowsAffected[0] };
   });
 }

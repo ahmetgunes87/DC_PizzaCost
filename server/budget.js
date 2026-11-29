@@ -29,8 +29,8 @@ export async function saveBudget({ month, revenue, foodCostPct, purchases } = {}
   const pool = await getPool();
   await br(pool.request()).input('m', sql.Char(7), month).input('r', sql.Decimal(19, 2), pos(revenue)).input('f', sql.Decimal(9, 2), fc).input('p', sql.Decimal(19, 2), pos(purchases))
     .query(`
-      UPDATE ${T('Budgets')} SET Revenue=@r, FoodCostPct=@f, Purchases=@p, UpdatedAt=SYSUTCDATETIME() WHERE BranchId=@br AND Month=@m;
-      IF @@ROWCOUNT = 0 INSERT INTO ${T('Budgets')} (BranchId, Month, Revenue, FoodCostPct, Purchases) VALUES (@br, @m, @r, @f, @p);`);
+      INSERT INTO ${T('Budgets')} (BranchId, Month, Revenue, FoodCostPct, Purchases) VALUES (@br, @m, @r, @f, @p)
+      ON DUPLICATE KEY UPDATE Revenue=VALUES(Revenue), FoodCostPct=VALUES(FoodCostPct), Purchases=VALUES(Purchases), UpdatedAt=UTC_TIMESTAMP()`);
   return { month, revenue: pos(revenue), foodCostPct: fc, purchases: pos(purchases) };
 }
 

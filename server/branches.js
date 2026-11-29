@@ -54,8 +54,8 @@ export async function saveBranch(id, { name, menuId, address, active, sortOrder 
     .input('a', sql.NVarChar(500), address ? String(address).slice(0, 500) : null).input('ac', sql.Bit, active !== false)
     .input('s', sql.Int, Number.isInteger(sortOrder) ? sortOrder : 0)
     .query(`
-      UPDATE ${T('Branches')} SET Name=@n, MenuId=@m, Address=@a, Active=@ac, SortOrder=@s WHERE Id=@id;
-      IF @@ROWCOUNT = 0 INSERT INTO ${T('Branches')} (Id, Name, MenuId, Address, Active, SortOrder) VALUES (@id, @n, @m, @a, @ac, @s);`);
+      INSERT INTO ${T('Branches')} (Id, Name, MenuId, Address, Active, SortOrder) VALUES (@id, @n, @m, @a, @ac, @s)
+      ON DUPLICATE KEY UPDATE Name=VALUES(Name), MenuId=VALUES(MenuId), Address=VALUES(Address), Active=VALUES(Active), SortOrder=VALUES(SortOrder)`);
   await load();
   return cache.find((b) => b.id === bid);
 }

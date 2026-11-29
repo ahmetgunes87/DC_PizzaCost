@@ -6,7 +6,7 @@ erişilebilir yapar. Sunucuda port açmak veya sabit IP almak gerekmez; bağlant
 Cloudflare Tunnel sunucudan dışarıya doğru kurar.
 
 ```
-Kullanıcı ──HTTPS──► Cloudflare (Access: e-posta ile giriş) ──tünel──► Sunucu: Node.js :3001 ──► MS SQL
+Kullanıcı ──HTTPS──► Cloudflare (Access: e-posta ile giriş) ──tünel──► Sunucu: Node.js :3001 ──► MySQL
 ```
 
 ## Geçici test yayını (bu Mac'ten)
@@ -20,12 +20,12 @@ değişir; sabit ve sürekli erişim için aşağıdaki sunucu kurulumunu yapın
 
 | Ne | Not |
 |---|---|
-| Sunucu | Windows Server veya Linux; MS SQL'e ağdan erişebilen herhangi bir makine (SQL sunucusunun kendisi de olur) |
+| Sunucu | Windows Server veya Linux; MySQL'e ağdan erişebilen herhangi bir makine (veritabanı sunucusunun kendisi de olur) |
 | Node.js 18 LTS veya üstü | https://nodejs.org (16 da çalışır ama 18+ önerilir) |
 | Git | Kodu almak için. Windows'ta **Git for Windows** (https://git-scm.com) kurun |
 | Cloudflare hesabı | Ücretsiz plan yeterli |
 | Cloudflare'de yönetilen bir alan adı | Alan adının DNS'i Cloudflare'e taşınmış olmalı (ücretsiz) |
-| MS SQL bilgileri | Sunucu, veritabanı, kullanıcı/şifre — kullanıcıda ilk kurulum için `CREATE SCHEMA/TABLE` yetkisi |
+| MySQL bilgileri | MySQL 8 veya MariaDB 10.5+: sunucu, port (3306), veritabanı, kullanıcı/şifre — ilk kurulum için `CREATE/ALTER/INDEX/REFERENCES` yetkisi |
 
 ---
 
@@ -60,9 +60,9 @@ npm run build
 copy .env.example .env
 notepad .env      # DB_SERVER, DB_DATABASE, DB_USER, DB_PASSWORD ... doldurun
 
-# 4) Bağlantı testi ve ilk kurulum (tablolar + Excel başlangıç verisi)
+# 4) Bağlantı testi ve ilk kurulum (tablolar; Excel verisi yüklenmez)
 npm run db:check
-npm run db:seed
+npm run db:migrate
 
 # 5) Windows servisi olarak kur (bilgisayar açılınca otomatik başlar)
 powershell -ExecutionPolicy Bypass -File deploy\windows\install-service.ps1
@@ -76,7 +76,7 @@ Kontrol: sunucuda tarayıcıdan `http://localhost:3001` açılmalı.
 sudo git clone https://github.com/gtorun90/cost-app.git /opt/cost-app && cd /opt/cost-app
 sudo npm ci && sudo npm run build
 sudo cp .env.example .env && sudo nano .env
-npm run db:check && npm run db:seed
+npm run db:check && npm run db:migrate
 
 sudo cp deploy/linux/cost-app.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now cost-app
@@ -239,7 +239,7 @@ Güncellemeden önce **Ayarlar → JSON yedeği indir** ile yedek almanız öner
 
 | Belirti | Kontrol |
 |---|---|
-| Sitede "Veriler yüklenemedi" | `npm run db:check` — `.env` bilgileri, SQL Server'da TCP/IP açık mı, güvenlik duvarı (1433) |
+| Sitede "Veriler yüklenemedi" | `npm run db:check` — `.env` bilgileri, MySQL dışarıdan bağlantı kabul ediyor mu, güvenlik duvarı (3306) |
 | Cloudflare 502 / Bad gateway | Uygulama servisi çalışıyor mu? Sunucuda `http://localhost:3001` açılıyor mu? |
 | Cloudflare 1033 hatası | cloudflared servisi çalışmıyor: Windows'ta `Get-Service cloudflared`, Linux'ta `systemctl status cloudflared` |
 | Windows servis günlükleri | `C:\cost-app\logs\` (servis kurulum betiği oluşturur) |

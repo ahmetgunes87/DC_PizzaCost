@@ -153,8 +153,8 @@ export async function setPassword(id, password, { mustChange }) {
   checkPasswordPolicy(password);
   const pool = await getPool();
   const r = await pool.request().input('id', ID, id).input('h', sql.NVarChar(300), await hashPassword(password)).input('m', sql.Bit, !!mustChange)
-    .query(`UPDATE ${T('Users')} SET PasswordHash=@h, MustChangePassword=@m WHERE Id=@id; SELECT @@ROWCOUNT AS n`);
-  if (!r.recordset[0].n) throw httpError(404, 'Kullanıcı bulunamadı');
+    .query(`UPDATE ${T('Users')} SET PasswordHash=@h, MustChangePassword=@m WHERE Id=@id`);
+  if (!r.rowsAffected[0]) throw httpError(404, 'Kullanıcı bulunamadı');
 }
 
 // ------------------------------------------------------------------- arayüz tercihleri

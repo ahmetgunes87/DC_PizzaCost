@@ -19,7 +19,7 @@ import { addMovements, createOrder, deleteOrder, exportStock, listOrders, stockC
 
 const run = process.env.DB_INTEGRATION === '1';
 
-describe.runIf(run)('MS SQL entegrasyonu', () => {
+describe.runIf(run)('Veritabanı (MySQL) entegrasyonu', () => {
   afterAll(() => closePool());
 
   it('şema oluşturulur ve tekrar çalıştırmak sorun çıkarmaz', async () => {
@@ -112,7 +112,9 @@ describe.runIf(run)('MS SQL entegrasyonu', () => {
     const qty = async () => ((await stockSummary()) as { ingredientId: string; qty: number }[]).find((r) => r.ingredientId === moz)?.qty ?? 0;
     expect(await stockCount({ date: '2026-11-01', counts: [{ ingredientId: moz, counted: 10000 }] })).toBe(1);
     expect(await qty()).toBe(10000);
-    expect(await stockCount({ date: '2026-11-01', counts: [{ ingredientId: moz, counted: 10000 }] })).toBe(0); // fark yok
+    // fark yok: stok değişmez ama sayım yine kaydedilir (varyans raporu sayılan günü buradan bilir)
+    expect(await stockCount({ date: '2026-11-01', counts: [{ ingredientId: moz, counted: 10000 }] })).toBe(1);
+    expect(await qty()).toBe(10000);
     const { id } = await createOrder({ date: '2026-11-02', note: 'test', items: [{ productId: 'p1', productName: 'Margarita', qty: 3, unitCost: 130.94, unitPrice: 830 }], consumption: [{ ingredientId: moz, qty: 600 }] });
     expect(await qty()).toBe(9400);
     await addMovements([{ date: '2026-11-03', type: 'waste', ingredientId: moz, qty: -400, note: 'bozuldu' }]);

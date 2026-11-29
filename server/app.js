@@ -165,8 +165,8 @@ export function createApp() {
   // sistem bilgisi (yalnızca giriş yapmış kullanıcılar)
   app.get('/api/system', wrap(async (_req, res) => {
     const pool = await getPool();
-    const r = await pool.request().query('SELECT @@VERSION AS v, DB_NAME() AS db');
-    res.json({ database: r.recordset[0].db, server: r.recordset[0].v.split('\n')[0] });
+    const r = await pool.request().query('SELECT VERSION() AS v, DATABASE() AS db');
+    res.json({ database: r.recordset[0].db, server: `MySQL ${r.recordset[0].v}` });
   }));
 
   // ------------------------------------------------------------------ kullanıcı yönetimi

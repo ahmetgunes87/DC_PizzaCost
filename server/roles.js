@@ -46,8 +46,8 @@ export async function saveRole(id, body = {}) {
   const pool = await getPool();
   await pool.request().input('id', RID, rid).input('l', sql.NVarChar(100), label).input('d', sql.NVarChar(400), description || null)
     .input('p', sql.NVarChar(sql.MAX), JSON.stringify(perms))
-    .query(`UPDATE ${T('Roles')} SET Label=@l, Description=@d, PermsJson=@p WHERE Id=@id;
-            IF @@ROWCOUNT = 0 INSERT INTO ${T('Roles')} (Id, Label, Description, PermsJson) VALUES (@id, @l, @d, @p);`);
+    .query(`INSERT INTO ${T('Roles')} (Id, Label, Description, PermsJson) VALUES (@id, @l, @d, @p)
+            ON DUPLICATE KEY UPDATE Label=VALUES(Label), Description=VALUES(Description), PermsJson=VALUES(PermsJson)`);
   await loadRoles();
   return { before: before ? { id, ...before } : null, after: { id: rid, ...getRole(rid) } };
 }

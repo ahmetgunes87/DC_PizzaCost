@@ -131,9 +131,8 @@ async function upsert(tx, table, id, cols) {
   names.forEach((n) => r.input(n, cols[n][0], cols[n][1]));
   const hasModified = ['Ingredients', 'SubRecipes', 'Products'].includes(table);
   await r.query(`
-    UPDATE ${T(table)} SET ${names.map((n) => `[${n}]=@${n}`).join(', ')}${hasModified ? ', ModifiedAt=SYSUTCDATETIME()' : ''} WHERE Id=@id;
-    IF @@ROWCOUNT = 0
-      INSERT INTO ${T(table)} (Id, ${names.map((n) => `[${n}]`).join(', ')}) VALUES (@id, ${names.map((n) => `@${n}`).join(', ')});`);
+    INSERT INTO ${T(table)} (Id, ${names.map((n) => `[${n}]`).join(', ')}) VALUES (@id, ${names.map((n) => `@${n}`).join(', ')})
+    ON DUPLICATE KEY UPDATE ${names.map((n) => `[${n}]=VALUES([${n}])`).join(', ')}${hasModified ? ', ModifiedAt=UTC_TIMESTAMP()' : ''}`);
 }
 
 const LINE_COLS = [
@@ -344,7 +343,7 @@ async function writeSettings(tx, settings, meta) {
     const r = req(tx);
     r.input('k', sql.NVarChar(100), k);
     r.input('v', sql.NVarChar(sql.MAX), JSON.stringify(v ?? {}));
-    await r.query(`UPDATE ${T('Settings')} SET [Value]=@v WHERE [Key]=@k; IF @@ROWCOUNT=0 INSERT INTO ${T('Settings')} ([Key],[Value]) VALUES (@k,@v);`);
+    await r.query(`INSERT INTO ${T('Settings')} ([Key],[Value]) VALUES (@k,@v) ON DUPLICATE KEY UPDATE [Value]=VALUES([Value])`);
   }
 }
 

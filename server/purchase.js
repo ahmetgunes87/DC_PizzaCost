@@ -56,7 +56,7 @@ export async function listPurchaseOrders({ status, limit = 200 } = {}) {
     const list = String(status).split(',').filter((s) => PO_STATUS.includes(s));
     if (list.length) { list.forEach((s, k) => rq.input(`s${k}`, sql.NVarChar(12), s)); where += ` AND Status IN (${list.map((_, k) => `@s${k}`).join(',')})`; }
   }
-  const orders = (await rq.query(`SELECT TOP (@lim) * FROM ${T('PurchaseOrders')} ${where} ORDER BY CreatedAt DESC`)).recordset;
+  const orders = (await rq.query(`SELECT * FROM ${T('PurchaseOrders')} ${where} ORDER BY CreatedAt DESC LIMIT @lim`)).recordset;
   if (!orders.length) return [];
   const irq = pool.request();
   orders.forEach((o, k) => irq.input(`o${k}`, ID, o.Id));
@@ -65,7 +65,7 @@ export async function listPurchaseOrders({ status, limit = 200 } = {}) {
 }
 
 async function getTx(tx, id) {
-  const o = (await br(new sql.Request(tx)).input('id', ID, id).query(`SELECT * FROM ${T('PurchaseOrders')} WITH (UPDLOCK) WHERE Id=@id AND BranchId=@br`)).recordset[0];
+  const o = (await br(new sql.Request(tx)).input('id', ID, id).query(`SELECT * FROM ${T('PurchaseOrders')} WHERE Id=@id AND BranchId=@br FOR UPDATE`)).recordset[0];
   if (!o) throw httpError(404, 'Sipariş bulunamadı');
   const items = (await new sql.Request(tx).input('id', ID, id).query(`SELECT * FROM ${T('PurchaseOrderItems')} WHERE OrderId=@id ORDER BY SortOrder`)).recordset;
   return mapOrder(o, items);
@@ -93,7 +93,7 @@ export function createPurchaseOrder(o, userName) {
     const id = randomUUID();
     const status = o.status === 'ordered' ? 'ordered' : 'draft';
     const rows = itemRows(id, o.items, await ingredientIds(tx));
-    const n = (await new sql.Request(tx).query(`SELECT ISNULL(MAX(Number), 0) + 1 AS n FROM ${T('PurchaseOrders')} WITH (UPDLOCK, HOLDLOCK)`)).recordset[0].n;
+    const n = (await new sql.Request(tx).query(`SELECT IFNULL(MAX(Number), 0) + 1 AS n FROM ${T('PurchaseOrders')} FOR UPDATE`)).recordset[0].n;
     await br(new sql.Request(tx)).input('id', ID, id).input('n', sql.Int, n).input('s', ID, str(o.supplierId, 64)).input('sn', sql.NVarChar(200), str(o.supplierName, 200))
       .input('st', sql.NVarChar(12), status).input('od', sql.Date, status === 'ordered' ? toDate(o.orderDate ?? new Date().toISOString().slice(0, 10)) : optDate(o.orderDate))
       .input('ed', sql.Date, optDate(o.expectedDate)).input('note', sql.NVarChar(1000), str(o.note, 1000)).input('by', sql.NVarChar(200), str(userName, 200))
@@ -169,14 +169,13 @@ export async function deletePurchaseOrder(id) {
 export async function usage() {
   const pool = await getPool();
   const r = await br(pool.request()).query(`
-    DECLARE @t DATE = CAST(SYSUTCDATETIME() AS DATE);
     SELECT IngredientId,
-      -SUM(CASE WHEN MoveDate > DATEADD(day, -7, @t) THEN Qty ELSE 0 END) AS D7,
-      -SUM(CASE WHEN MoveDate > DATEADD(day, -14, @t) THEN Qty ELSE 0 END) AS D14,
+      -SUM(CASE WHEN MoveDate > UTC_DATE() - INTERVAL 7 DAY THEN Qty ELSE 0 END) AS D7,
+      -SUM(CASE WHEN MoveDate > UTC_DATE() - INTERVAL 14 DAY THEN Qty ELSE 0 END) AS D14,
       -SUM(Qty) AS D28,
       MIN(MoveDate) AS FirstUse
     FROM ${T('StockMovements')}
-    WHERE BranchId=@br AND MoveType IN ('sale','waste','prep') AND MoveDate > DATEADD(day, -28, @t) AND MoveDate <= @t
+    WHERE BranchId=@br AND MoveType IN ('sale','waste','prep') AND MoveDate > UTC_DATE() - INTERVAL 28 DAY AND MoveDate <= UTC_DATE()
     GROUP BY IngredientId`);
   return r.recordset.map((x) => ({ ingredientId: x.IngredientId, d7: num(x.D7), d14: num(x.D14), d28: num(x.D28), firstUse: isoDate(x.FirstUse) }));
 }

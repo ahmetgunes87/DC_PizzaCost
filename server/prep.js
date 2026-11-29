@@ -75,7 +75,7 @@ export async function listSubMoves({ subRecipeId, from, to, limit = 500 } = {}) 
   if (from) { rq.input('f', sql.Date, toDate(from)); where.push('MoveDate>=@f'); }
   if (to) { rq.input('t', sql.Date, toDate(to)); where.push('MoveDate<=@t'); }
   rq.input('lim', sql.Int, Math.min(Math.max(Number(limit) || 500, 1), 5000));
-  const r = await rq.query(`SELECT TOP (@lim) * FROM ${T('SubStockMovements')} WHERE ${where.join(' AND ')} ORDER BY MoveDate DESC, CreatedAt DESC`);
+  const r = await rq.query(`SELECT * FROM ${T('SubStockMovements')} WHERE ${where.join(' AND ')} ORDER BY MoveDate DESC, CreatedAt DESC LIMIT @lim`);
   return r.recordset.map((m) => ({
     id: m.Id, date: isoDate(m.MoveDate), type: m.MoveType, subRecipeId: m.SubRecipeId, qty: num(m.Qty), orderId: m.OrderId ?? null,
     batchId: m.BatchId ?? null, note: m.Note ?? '', createdBy: m.CreatedBy ?? '',
@@ -156,10 +156,11 @@ export async function deleteSubMove(id) {
   if (!r.recordset.length) throw httpError(404, 'Hareket bulunamadı');
   if (r.recordset[0].OrderId) throw httpError(400, 'Satış hareketleri satış girişi silinerek geri alınır');
   const b = r.recordset[0].BatchId;
-  const d = await pool.request().input('id', ID, id).input('b', ID, b).query(`
-    DELETE FROM ${T('SubStockMovements')} WHERE Id=@id OR (@b IS NOT NULL AND BatchId=@b AND OrderId IS NULL); DECLARE @n INT = @@ROWCOUNT;
-    DECLARE @m INT = 0;
-    IF @b IS NOT NULL BEGIN DELETE FROM ${T('StockMovements')} WHERE BatchId=@b AND MoveType='prep'; SET @m = @@ROWCOUNT; END;
-    SELECT @n + @m AS n`);
-  return { deleted: d.recordset[0].n };
+  const d = await withTx(async (tx) => {
+    const a = await new sql.Request(tx).input('id', ID, id).input('b', ID, b)
+      .query(`DELETE FROM ${T('SubStockMovements')} WHERE Id=@id OR (@b IS NOT NULL AND BatchId=@b AND OrderId IS NULL)`);
+    const m = b ? await new sql.Request(tx).input('b', ID, b).query(`DELETE FROM ${T('StockMovements')} WHERE BatchId=@b AND MoveType='prep'`) : { rowsAffected: [0] };
+    return a.rowsAffected[0] + m.rowsAffected[0];
+  });
+  return { deleted: d };
 }

@@ -5,22 +5,24 @@
 ## Mimari
 
 ```
-Tarayıcı (React)  ──/api──►  Node.js API (server/)  ──►  MS SQL Server  (şema: cost)
+Tarayıcı (React)  ──/api──►  Node.js API (server/)  ──►  MySQL  (tablo öneki: cost_)
 ```
 
-- Veriler **MS SQL Server**'da, mevcut veritabanınızın içinde ayrı bir `cost` şemasında tutulur.
-  Mevcut tablolarınıza dokunulmaz. Şema adı `.env` içindeki `DB_SCHEMA` ile değiştirilebilir.
-- Tablolar ilk çalıştırmada otomatik oluşturulur. Veritabanı boşsa Excel'den aktarılan başlangıç verisi yüklenir.
+- Veriler **MySQL 8** (veya MariaDB 10.5+) veritabanında, `cost_` önekli tablolarda tutulur (`cost_Products`, `cost_Users` …).
+  Veritabanındaki diğer tablolara dokunulmaz. Önek `.env` içindeki `DB_SCHEMA` ile değiştirilebilir.
+- Tablolar ilk çalıştırmada otomatik oluşturulur. Excel'den aktarılan başlangıç verisi yalnızca `DB_AUTO_SEED=true` ise ve veritabanı boşsa yüklenir.
+- Sorgular `server/db.js` katmanından geçer: kod `@parametre` ve `[Sütun]` yazımını kullanır, katman bunları MySQL'e çevirir.
 - Düzenlemeler önce taslak olarak tutulur; ekranın altındaki **Kaydet** (veya ⌘S / Ctrl+S) ile değişiklik listesi gösterilir ve onaylanınca veritabanına yazılır. **Vazgeç** son kaydedilen hale döndürür. Satış girişi, mal girişi, sayım ve fire kayıtları da onay penceresiyle kaydedilir.
 
 ## Kurulum
 
 1. Bağımlılıkları kurun: `npm install` (Node.js 16 veya üstü)
 2. `.env.example` dosyasını `.env` olarak kopyalayıp veritabanı bilgilerini girin.
-   SQL kullanıcısının ilk kurulumda `CREATE SCHEMA` ve `CREATE TABLE` yetkisi olmalı.
+   Veritabanı kullanıcısının ilk kurulumda `CREATE`, `ALTER`, `INDEX` ve `REFERENCES` yetkisi olmalı.
    Sonrasında okuma/yazma (`SELECT/INSERT/UPDATE/DELETE`) yetkisi yeterlidir.
+   Yerelde denemek için: `docker run -d -p 13306:3306 -e MYSQL_ROOT_PASSWORD=... -e MYSQL_DATABASE=CostAppTest mysql:8.0`
 3. Bağlantıyı test edin: `npm run db:check`
-4. Tabloları oluşturup başlangıç verisini yükleyin: `npm run db:seed`
+4. Tabloları oluşturun: `npm run db:migrate` (Excel deneme verisi isteniyorsa: `npm run db:seed`)
 
 ## Çalıştırma
 
@@ -41,10 +43,10 @@ Veritabanı komutları:
 | `npm run db:seed` | Veritabanı boşsa Excel başlangıç verisini yükler |
 | `npm run db:seed -- --force` | **Tüm veriyi silip** başlangıç verisini yükler |
 
-Uçtan uca veritabanı testi (yalnızca test veritabanında çalıştırın, şemadaki veriyi siler):
-`DB_INTEGRATION=1 npx vitest run server/db.integration.test.ts`
+Uçtan uca veritabanı testleri (yalnızca test veritabanında çalıştırın, `cost_` tablolarındaki veriyi siler):
+`DB_DATABASE=CostAppE2E npm run test:db`
 
-### Tablolar (`cost` şeması)
+### Tablolar (`cost_` öneki)
 
 `Ingredients`, `IngredientPrices` (fiyat geçmişi), `SubRecipes`, `Products`, `RecipeLines` (ürün, ara reçete ve
 topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppliers`, `SupplierItems`,

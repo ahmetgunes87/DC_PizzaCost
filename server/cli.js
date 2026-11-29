@@ -14,8 +14,8 @@ const [cmd, flag] = process.argv.slice(2);
 
 async function main() {
   const pool = await getPool();
-  const info = (await pool.request().query('SELECT DB_NAME() AS db, @@SERVERNAME AS srv')).recordset[0];
-  console.log(`Bağlandı: ${info.srv} / ${info.db} (şema: ${SCHEMA})`);
+  const info = (await pool.request().query('SELECT DATABASE() AS db, VERSION() AS ver')).recordset[0];
+  console.log(`Bağlandı: MySQL ${info.ver} / ${info.db} (tablo öneki: ${SCHEMA}_)`);
   if (cmd === 'check') return;
   if (cmd === 'migrate' || cmd === 'seed') await migrate();
   if (cmd === 'seed') {
