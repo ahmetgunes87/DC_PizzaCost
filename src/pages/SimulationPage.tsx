@@ -1,17 +1,36 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useBranchMenuId } from '../lib/branch';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Check, FlaskConical, Plus, Save, Trash2 } from 'lucide-react';
 import { useEngine, useStore } from '../store';
 import { useCan } from '../lib/auth';
 import { CostEngine, affectedProducts, analyze, avg, menuRows, roundUp } from '../lib/calc';
 import { fmtDate, money, pct } from '../lib/format';
+import ProductPriceSim from './ProductPriceSim';
 import {
-  Badge, Button, Card, EmptyState, FoodCostBadge, IconButton, NumInput, PageHeader, Select, Stat, Toggle, tableCls, useConfirm, useToast,
+  Badge, Button, Card, EmptyState, FoodCostBadge, IconButton, NumInput, PageHeader, Select, Stat, Tabs, Toggle, tableCls, useConfirm, useToast,
 } from '../components/ui';
 
 type Change = { key: string; kind: 'ingredient' | 'group' | 'all'; ref: string; pct: number };
 
+type Mode = 'ingredient' | 'price';
+
 export default function SimulationPage() {
+  const [params, setParams] = useSearchParams();
+  const mode: Mode = params.get('mod') === 'fiyat' ? 'price' : 'ingredient';
+  const setMode = (m: Mode) => setParams(m === 'price' ? { mod: 'fiyat' } : {}, { replace: true });
+  return (
+    <div>
+      <PageHeader title="Fiyat Simülasyonu" subtitle="Hammadde zamlarının veya satış fiyatı değişikliklerinin menüye etkisini önceden görün. Simülasyon verilerinizi değiştirmez; isterseniz sonunda uygularsınız." />
+      <div className="mb-4">
+        <Tabs<Mode> value={mode} onChange={setMode} items={[{ value: 'ingredient', label: 'Hammadde zammı' }, { value: 'price', label: 'Ürün fiyatı zammı' }]} />
+      </div>
+      {mode === 'ingredient' ? <IngredientSim /> : <ProductPriceSim />}
+    </div>
+  );
+}
+
+function IngredientSim() {
   const canSettings = useCan('settings');
   const canIngredients = useCan('ingredients');
   const canMenus = useCan('menus');
@@ -22,7 +41,10 @@ export default function SimulationPage() {
   const { confirm, dialog } = useConfirm();
   const s = data.settings;
   const [changes, setChanges] = useState<Change[]>([{ key: '1', kind: 'all', ref: '', pct: 10 }]);
-  const [menuId, setMenuId] = useState(data.menus[0]?.id ?? '');
+  const branchMenu = useBranchMenuId(data.menus);
+  const [menuSel, setMenuId] = useState<string | null>(null);
+  // varsayılan: seçili şubenin menüsü (şube değişince sayfa yeniden açılır)
+  const menuId = menuSel && data.menus.some((m) => m.id === menuSel) ? menuSel : branchMenu;
   const [onlyAffected, setOnlyAffected] = useState(true);
   const groups = useMemo(() => [...new Set(data.ingredients.map((i) => i.group))].sort((a, b) => a.localeCompare(b, 'tr')), [data.ingredients]);
 
@@ -58,11 +80,11 @@ export default function SimulationPage() {
   const lostProfit = rows.reduce((a, x) => a + (x.newCost - x.r.a.cost) * (monthly[x.r.item.productId] ?? 0), 0);
 
   const upd = (k: string, p: Partial<Change>) => setChanges(changes.map((c) => (c.key === k ? { ...c, ...p } : c)));
+  const saved = (data.scenarios ?? []).filter((sc) => !sc.price);
   const ingChanges = [...perIng.entries()].map(([ingredientId, p]) => ({ ingredientId, pct: p }));
 
   return (
     <div>
-      <PageHeader title="Fiyat Simülasyonu" subtitle="Hammadde zamlarının menüye etkisini önceden görün. Simülasyon verilerinizi değiştirmez; isterseniz sonunda uygularsınız." />
       <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[380px_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card title="Senaryo" actions={<Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setChanges([...changes, { key: String(Date.now()), kind: 'ingredient', ref: data.ingredients[0]?.id ?? '', pct: 10 }])}>Kural</Button>}>
@@ -94,10 +116,10 @@ export default function SimulationPage() {
               }}>Hammadde fiyatlarına uygula</Button>
             </div>
           </Card>
-          {(data.scenarios?.length ?? 0) > 0 && (
+          {saved.length > 0 && (
             <Card title="Kayıtlı senaryolar" padded={false}>
               <div className="overflow-x-auto"><table className={tableCls}><tbody>
-                {data.scenarios!.map((sc) => (
+                {saved.map((sc) => (
                   <tr key={sc.id}>
                     <td><p className="font-medium">{sc.name}</p><p className="text-xs text-slate-500">{fmtDate(sc.createdAt)} · {sc.changes.length} hammadde</p></td>
                     <td className="text-right">

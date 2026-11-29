@@ -65,7 +65,29 @@ const toUser = (r) => r && ({
   mustChangePassword: !!r.MustChangePassword, createdAt: r.CreatedAt?.toISOString?.() ?? null, lastLoginAt: r.LastLoginAt?.toISOString?.() ?? null,
   // erişebildiği şubeler; null = tümü (yöneticiler her zaman tümü)
   branches: r.Role === 'admin' ? null : parseBranches(r.Branches),
+  // şubeye özel roller { şubeId: rolId }; yöneticide yok
+  branchRoles: r.Role === 'admin' ? {} : parseBranchRoles(r.BranchRoles),
 });
+function parseBranchRoles(v) {
+  if (!v) return {};
+  try {
+    const o = JSON.parse(v);
+    return o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).filter(([k, x]) => typeof k === 'string' && typeof x === 'string')) : {};
+  } catch { return {}; }
+}
+/** Şubeye özel rol eşlemesini doğrular: geçerli rol, yönetici olamaz (yönetici her şubede geçerli tek roldür) */
+function cleanBranchRoles(v) {
+  if (v === null) return {};
+  if (typeof v !== 'object' || Array.isArray(v)) throw httpError(400, 'Geçersiz şube rolleri');
+  const out = {};
+  for (const [b, r] of Object.entries(v).slice(0, 100)) {
+    if (r === null || r === '') continue;
+    if (!isRole(r)) throw httpError(400, 'Geçersiz rol');
+    if (r === 'admin') throw httpError(400, 'Yönetici rolü şubeye özel verilemez; varsayılan rol olarak verin');
+    out[String(b).slice(0, 64)] = r;
+  }
+  return out;
+}
 function parseBranches(v) {
   if (!v) return null;
   try { const a = JSON.parse(v); return Array.isArray(a) && a.length ? a.map(String) : null; } catch { return null; }
@@ -105,7 +127,7 @@ export async function createUser({ username, displayName, role, password, mustCh
   return toUser(await getUserRow('Id=@id', { id: [ID, id] }));
 }
 
-export async function updateUser(id, { displayName, role, active, branches }) {
+export async function updateUser(id, { displayName, role, active, branches, branchRoles }) {
   const before = await getUserRow('Id=@id', { id: [ID, id] });
   if (!before) throw httpError(404, 'Kullanıcı bulunamadı');
   if (role !== undefined && !isRole(role)) throw httpError(400, 'Geçersiz rol');
@@ -121,7 +143,8 @@ export async function updateUser(id, { displayName, role, active, branches }) {
     .input('d', sql.NVarChar(200), displayName !== undefined ? String(displayName).slice(0, 200) : before.DisplayName)
     .input('r', sql.NVarChar(20), role ?? before.Role).input('a', sql.Bit, active ?? !!before.Active)
     .input('b', sql.NVarChar(sql.MAX), branches === undefined ? before.Branches ?? null : Array.isArray(branches) && branches.length ? JSON.stringify(branches.map(String).slice(0, 100)) : null)
-    .query(`UPDATE ${T('Users')} SET DisplayName=@d, Role=@r, Active=@a, Branches=@b WHERE Id=@id`);
+    .input('br', sql.NVarChar(sql.MAX), branchRoles === undefined ? before.BranchRoles ?? null : JSON.stringify(cleanBranchRoles(branchRoles)))
+    .query(`UPDATE ${T('Users')} SET DisplayName=@d, Role=@r, Active=@a, Branches=@b, BranchRoles=@br WHERE Id=@id`);
   if (active === false || (role !== undefined && role !== before.Role)) await revokeSessions(id);
   return { before: toUser(before), after: toUser(await getUserRow('Id=@id', { id: [ID, id] })) };
 }
@@ -132,6 +155,22 @@ export async function setPassword(id, password, { mustChange }) {
   const r = await pool.request().input('id', ID, id).input('h', sql.NVarChar(300), await hashPassword(password)).input('m', sql.Bit, !!mustChange)
     .query(`UPDATE ${T('Users')} SET PasswordHash=@h, MustChangePassword=@m WHERE Id=@id; SELECT @@ROWCOUNT AS n`);
   if (!r.recordset[0].n) throw httpError(404, 'Kullanıcı bulunamadı');
+}
+
+// ------------------------------------------------------------------- arayüz tercihleri
+const UI_MAX = 20000;
+export async function getUiPrefs(id) {
+  const row = await getUserRow('Id=@id', { id: [ID, id] });
+  try { const v = row?.UiPrefs ? JSON.parse(row.UiPrefs) : {}; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+/** Kullanıcının kendi arayüz tercihleri; içerik arayüzde doğrulanır, burada yalnızca biçim ve boyut kontrolü yapılır */
+export async function setUiPrefs(id, prefs) {
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) throw httpError(400, 'Geçersiz tercih');
+  const json = JSON.stringify(prefs);
+  if (json.length > UI_MAX) throw httpError(400, 'Tercih verisi çok büyük');
+  const pool = await getPool();
+  await pool.request().input('id', ID, id).input('p', sql.NVarChar(sql.MAX), json).query(`UPDATE ${T('Users')} SET UiPrefs=@p WHERE Id=@id`);
+  return prefs;
 }
 
 // ------------------------------------------------------------------- oturum

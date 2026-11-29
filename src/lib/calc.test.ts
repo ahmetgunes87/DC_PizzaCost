@@ -73,12 +73,16 @@ describe('stoktan düşüm (reçete açılımı)', () => {
 
 import { avg as avgOf, menuRows as rowsOf } from './calc';
 describe('aktif/pasif ve menüde göster', () => {
-  const withFlags = (patch: Record<string, { archived?: boolean; hideInMenu?: boolean }>): AppData => ({
-    ...data, products: data.products.map((p) => ({ ...p, ...(patch[p.id] ?? {}) })),
+  const withFlags = (patch: Record<string, { archived?: boolean; hidden?: boolean }>, menuId = 'm1'): AppData => ({
+    ...data,
+    products: data.products.map((p) => ({ ...p, ...(patch[p.id]?.archived ? { archived: true } : {}) })),
+    menus: data.menus.map((m) => (m.id !== menuId ? m : {
+      ...m, categories: m.categories.map((c) => ({ ...c, items: c.items.map((it) => (patch[it.productId]?.hidden ? { ...it, hidden: true } : it)) })),
+    })),
   });
   it('pasif ve gizli ürünler menü satırlarına ve ortalamalara girmez', () => {
     const base = rowsOf(data, new CostEngine(data), 'm1');
-    const d = withFlags({ p5: { archived: true }, p1: { hideInMenu: true } }); // Bonfile pizza pasif, Margarita gizli
+    const d = withFlags({ p5: { archived: true }, p1: { hidden: true } }); // Bonfile pizza pasif, Margarita gizli
     const e = new CostEngine(d);
     const rows = rowsOf(d, e, 'm1');
     expect(rows.length).toBe(base.length - 2);
@@ -91,6 +95,15 @@ describe('aktif/pasif ve menüde göster', () => {
     const pizzaFc = (rs: typeof rows) => avgOf(rs.filter((r) => r.categoryName === 'Pizzalar').map((r) => r.a.foodCostPct))!;
     const withoutBoth = base.filter((r) => r.item.productId !== 'p5' && r.item.productId !== 'p1');
     expect(pizzaFc(rows)).toBeCloseTo(pizzaFc(withoutBoth), 10);
+  });
+  it('menüde gizleme yalnızca o menüyü (şubeyi) etkiler', () => {
+    // aynı ürünü içeren ikinci bir menü (ör. Beykoz şubesi)
+    const m1 = data.menus.find((m) => m.id === 'm1')!;
+    const two: AppData = { ...data, menus: [...data.menus, { ...m1, id: 'beykoz', name: 'Beykoz Menü' }] };
+    const d = { ...two, menus: two.menus.map((m) => (m.id !== 'beykoz' ? m : { ...m, categories: m.categories.map((c) => ({ ...c, items: c.items.map((it) => (it.productId === 'p1' ? { ...it, hidden: true } : it)) })) })) };
+    const e = new CostEngine(d);
+    expect(rowsOf(d, e, 'beykoz').some((r) => r.item.productId === 'p1')).toBe(false);
+    expect(rowsOf(d, e, 'm1').some((r) => r.item.productId === 'p1')).toBe(true);
   });
   it('pasif ürünün kendi maliyeti ve onu kullanan reçeteler değişmez', () => {
     const d = withFlags({ p5: { archived: true } });

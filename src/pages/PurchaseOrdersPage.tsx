@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useBranchIngredients } from '../lib/branchStock';
 import { useSearchParams } from 'react-router-dom';
 import {
   Ban, CheckCircle2, ClipboardCopy, Download, MessageCircle, PackageCheck, Printer, RefreshCw, Save, Send, ShoppingBasket, Trash2, Truck,
@@ -73,6 +74,7 @@ export default function PurchaseOrdersPage() {
 // ===================================================================== öneri
 function SuggestTab({ stock, usage, orders, onCreated }: { stock: Map<string, number> | null; usage: UsageRow[]; orders: PurchaseOrder[]; onCreated: (o: PurchaseOrder) => Promise<void> }) {
   const data = useStore();
+  const branchIngs = useBranchIngredients(); // minimum stok seçili şubeye özel
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const s = data.settings;
@@ -87,14 +89,14 @@ function SuggestTab({ stock, usage, orders, onCreated }: { stock: Map<string, nu
   const canSettings = useCan('settings');
 
   const list = useMemo(() => stock ? suggestOrders({
-    ingredients: data.ingredients, suppliers: data.suppliers, supplierItems: data.supplierItems, settings: s,
+    ingredients: branchIngs, suppliers: data.suppliers, supplierItems: data.supplierItems, settings: s,
     stock, usage, openOrders: orders, today: today(), avgDays: avg, coverDays: cover ?? 7, safetyDays: safety ?? 0,
   }).map((x) => {
     const sid = supOverride.get(x.ing.id);
     if (sid === undefined) return x;
     const sup = data.suppliers.find((y) => y.id === sid) ?? null;
     return { ...x, choice: { supplier: sup, price: x.packagePrice, reason: 'preferred' as const } };
-  }) : null, [data.ingredients, data.suppliers, data.supplierItems, s, stock, usage, orders, avg, cover, safety, supOverride]);
+  }) : null, [branchIngs, data.suppliers, data.supplierItems, s, stock, usage, orders, avg, cover, safety, supOverride]);
 
   const pk = useCallback((x: Suggestion) => qty.get(x.ing.id) ?? x.packages, [qty]);
   const groups = useMemo(() => groupBySupplier((list ?? []).filter((x) => !skip.has(x.ing.id)), pk), [list, skip, pk]);

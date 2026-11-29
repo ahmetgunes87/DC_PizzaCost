@@ -55,7 +55,7 @@ topping satırları), `Menus`, `MenuCategories`, `MenuItems`, `Toppings`, `Suppl
 ## Kullanıcılar ve yetkiler
 
 - İlk açılışta **İlk kurulum** ekranı gelir; gereken kod sunucuda `logs/ilk-kurulum-kodu.txt` dosyasındadır.
-- Roller: Yönetici, Şef, Satın alma, Kasa / Servis, İzleyici (ayrıntı: [deploy/README.md](deploy/README.md)).
+- Roller: Yönetici, Şef, Satın alma, Kasa / Servis, İzleyici (ayrıntı: [deploy/README.md](deploy/README.md)). Yönetici, **Kullanıcılar → Roller ve yetkiler** tablosundan rollerin yetkilerini değiştirebilir, yeni rol ekleyebilir; Yönetici rolü her zaman tam yetkilidir.
   Yetkiler hem arayüzde (yetkisiz alanlar salt okunur) hem API'de uygulanır.
 - Her kayıt değişikliği kim/ne zaman/eski → yeni değer olarak **Değişiklik Geçmişi**'ne yazılır;
   ürün, ara reçete ve hammadde sayfalarında o kaydın geçmişi görünür.

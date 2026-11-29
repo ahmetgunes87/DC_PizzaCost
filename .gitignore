@@ -7,3 +7,4 @@ dist
 logs
 deploy/windows/tools
 deploy/mac/tools
+backups

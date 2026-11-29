@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useBranchMenuId } from '../lib/branch';
 import { Link } from 'react-router-dom';
 import { CartesianGrid, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts';
 import { useEngine, useStore } from '../store';
@@ -21,7 +22,10 @@ export default function EngineeringPage() {
   const data = useStore();
   const engine = useEngine();
   const st = useStore.getState();
-  const [menuId, setMenuId] = useState(data.menus[0]?.id ?? '');
+  const branchMenu = useBranchMenuId(data.menus);
+  const [menuSel, setMenuId] = useState<string | null>(null);
+  // varsayılan: seçili şubenin menüsü (şube değişince sayfa yeniden açılır)
+  const menuId = menuSel && data.menus.some((m) => m.id === menuSel) ? menuSel : branchMenu;
   const [cat, setCat] = useState('');
   const sales = data.sales[menuId] ?? {};
   const menu = data.menus.find((m) => m.id === menuId);

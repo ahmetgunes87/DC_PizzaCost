@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { ReadOnly, ReadOnlyBanner } from './components/ui';
-import { useAuth, useCan } from './lib/auth';
-import { ROLES, type Perm } from './lib/perms';
+import { useAuth, useCan, useCanEditMenu } from './lib/auth';
+import { effectiveRole, roleLabel, type Perm } from './lib/perms';
+import { useBranch } from './lib/branch';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import MenuPage from './pages/MenuPage';
@@ -41,10 +42,24 @@ const PERM_TEXT: Partial<Record<Perm, string>> = {
 /** Sayfanın düzenleme yetkisi yoksa salt okunur açar ve üstte açıklama gösterir */
 function Guard({ perm, children }: { perm: Perm; children: ReactNode }) {
   const allowed = useCan(perm);
-  const role = useAuth((s) => s.user?.role);
+  const user = useAuth((s) => s.user);
+  useBranch((b) => b.current);
+  const role = effectiveRole(user);
   return (
     <ReadOnly when={!allowed}>
-      {!allowed && <ReadOnlyBanner>Salt okunur: rolünüz ({role ? ROLES[role].label : ''}) {PERM_TEXT[perm] ?? 'bu sayfayı'} değiştirmeye yetkili değil.</ReadOnlyBanner>}
+      {!allowed && <ReadOnlyBanner>Salt okunur: rolünüz ({roleLabel(role)}) {PERM_TEXT[perm] ?? 'bu sayfayı'} değiştirmeye yetkili değil.</ReadOnlyBanner>}
+      {children}
+    </ReadOnly>
+  );
+}
+
+/** Menü sayfası: düzenleme yetkisi menünün ait olduğu şubedeki role göre */
+function MenuGuard({ children }: { children: ReactNode }) {
+  const { menuId = '' } = useParams();
+  const allowed = useCanEditMenu(menuId);
+  return (
+    <ReadOnly when={!allowed}>
+      {!allowed && <ReadOnlyBanner>Salt okunur: bu menünün şubesinde menü ve topping fiyatlarını değiştirme yetkiniz yok.</ReadOnlyBanner>}
       {children}
     </ReadOnly>
   );
@@ -55,7 +70,7 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
-        <Route path="menuler/:menuId" element={<Guard perm="menus"><MenuPage /></Guard>} />
+        <Route path="menuler/:menuId" element={<MenuGuard><MenuPage /></MenuGuard>} />
         <Route path="urunler" element={<Guard perm="recipes"><ProductsPage /></Guard>} />
         <Route path="urunler/:id" element={<Guard perm="recipes"><ProductDetail /></Guard>} />
         <Route path="ara-receteler" element={<Guard perm="recipes"><SubRecipesPage /></Guard>} />

@@ -205,6 +205,12 @@ Servisi yeniden başlatın; her kullanıcı zil → tercihler'den adresini ve s�
 | Kasa / Servis | Yalnızca Satış Girişi (silme hariç) |
 | İzleyici | Her şeyi görür, hiçbir şeyi değiştiremez |
 
+Bunlar varsayılan yetkilerdir. Yönetici **Kullanıcılar → Roller ve yetkiler** tablosundan her rolün yetkisini
+daraltabilir veya genişletebilir, yeni rol (ör. "Vardiya sorumlusu") ekleyebilir; değişiklik o roldeki herkese
+hemen uygulanır ve değişiklik geçmişine yazılır. Değiştirilen varsayılan rol tek tıkla ilk haline döner.
+Yönetici rolü her zaman tam yetkilidir; yönetici olmayan biri (rolüne kullanıcı yönetimi verilse bile) yönetici
+rolü veremez ve yönetici hesaplarını değiştiremez.
+
 Yönetici şifresini unutursanız başka bir yönetici sıfırlayabilir; hiç yönetici kalmadıysa
 veritabanında `DELETE FROM cost.Sessions; DELETE FROM cost.Users;` çalıştırıp servisi yeniden
 başlatın — ilk kurulum ekranı ve yeni kod gelir (diğer veriler silinmez).

@@ -23,6 +23,7 @@ export interface Ingredient {
   updatedAt: string;
   priceHistory: PricePoint[];
   /** Minimum stok seviyesi (temel birimde). Altına düşünce uyarı verilir. */
+  /** Seçili şubenin minimum stoğu (sunucuda şube bazında tutulur; bkz. lib/branchStock) */
   minStock?: number | null;
   /** İçerdiği alerjenler (ALLERGENS kodları). Tanımsız = bilgi girilmemiş, [] = alerjen yok */
   allergens?: string[] | null;
@@ -92,7 +93,7 @@ export interface Product {
   imageUrl?: string;
   /** Pasif ürün: menüde görünmez, analiz ve maliyet özetlerine dahil edilmez */
   archived?: boolean;
-  /** Menüde gösterilmez (menüdeki yeri ve fiyatı korunur) */
+  /** @deprecated Eski sürüm: ürünü tüm menülerde gizlerdi. Artık MenuItem.hidden kullanılır; sunucu ilk açılışta dönüştürür. */
   hideInMenu?: boolean;
   card?: RecipeCard | null;
 }
@@ -101,6 +102,8 @@ export interface MenuItem {
   productId: string;
   price: number | null;
   oldPrice: number | null;
+  /** Bu menüde gizli (yeri ve fiyatı korunur). Gizleme menüye — dolayısıyla şubeye — özeldir. */
+  hidden?: boolean;
 }
 
 export interface MenuCategory {
@@ -236,6 +239,17 @@ export interface Scenario {
   name: string;
   createdAt: string;
   changes: { ingredientId: string; pct: number }[];
+  /** Varsa satış fiyatı senaryosudur (changes boş kalır) */
+  price?: PriceScenario;
+}
+
+/** Ürün fiyatı zammı senaryosu: kurallar, elle fiyatlar ve adet varsayımı */
+export interface PriceScenario {
+  menuId: string;
+  rules: { kind: 'all' | 'category' | 'product'; ref: string; pct: number }[];
+  /** productId → elle girilen yeni fiyat */
+  overrides: Record<string, number>;
+  volumePct: number;
 }
 
 export interface AppData {

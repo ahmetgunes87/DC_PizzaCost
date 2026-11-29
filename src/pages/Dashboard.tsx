@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useBranchIngredients } from '../lib/branchStock';
 import { BudgetSummary } from '../components/BudgetProgress';
 import type { BudgetProgress } from '../lib/api';
 import { Link } from 'react-router-dom';
@@ -173,23 +174,25 @@ export default function Dashboard() {
   const opportunities = oppAll.slice(0, 8);
   const oppTotal = oppAll.reduce((a, x) => a + (x.monthly ?? 0), 0);
 
+  const branchIngs = useBranchIngredients(); // minimum stok seçili şubeye özel
   // ------------------------------------------------------------ stok
   const stockAlerts = useMemo(() => {
     const out: { id: string; name: string; qty: number; unit: string; min: number | null; kind: 'neg' | 'low' }[] = [];
     let value = 0;
+    const byId = new Map(branchIngs.map((i) => [i.id, i]));
     for (const r of stock ?? []) {
-      const ing = engine.ingredient(r.ingredientId);
+      const ing = byId.get(r.ingredientId);
       if (!ing) continue;
       value += Math.max(0, r.qty) * engine.ingredientUnitCost(ing.id);
       if (r.qty < -1e-9) out.push({ id: ing.id, name: ing.name, qty: r.qty, unit: ing.unit, min: ing.minStock ?? null, kind: 'neg' });
       else if (ing.minStock !== null && ing.minStock !== undefined && r.qty < ing.minStock) out.push({ id: ing.id, name: ing.name, qty: r.qty, unit: ing.unit, min: ing.minStock, kind: 'low' });
     }
     // hiç hareketi olmayan ama min. stoğu tanımlı kalemler de az sayılır
-    for (const ing of data.ingredients) {
+    for (const ing of branchIngs) {
       if (ing.minStock && !(stock ?? []).some((x) => x.ingredientId === ing.id)) out.push({ id: ing.id, name: ing.name, qty: 0, unit: ing.unit, min: ing.minStock, kind: 'low' });
     }
     return { list: out.sort((a, b) => (a.kind === b.kind ? a.qty - b.qty : a.kind === 'neg' ? -1 : 1)), value, tracked: (stock ?? []).length };
-  }, [stock, engine, data.ingredients]);
+  }, [stock, engine, branchIngs]);
 
   // ------------------------------------------------------------ fiyat değişiklikleri
   const priceChangesAll = useMemo(() => data.ingredients

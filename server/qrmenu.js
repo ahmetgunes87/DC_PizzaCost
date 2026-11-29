@@ -85,7 +85,7 @@ export async function menuData(token, menuId, lang = 'tr') {
     name: c.name,
     items: c.items.map((it) => {
       const p = prod.get(it.productId);
-      if (!p || p.archived || p.hideInMenu || it.price === null || it.price === undefined) return null;
+      if (!p || p.archived || it.hidden || it.price === null || it.price === undefined) return null;
       const n = q.showAllergens === false && q.showCalories === false ? null : nutritionOf(data, p.id);
       const img = imageId(p.imageUrl);
       return {
@@ -112,8 +112,8 @@ export async function menuImage(token, id) {
   const q = config(data, token);
   if (!q) return null;
   const allowed = new Set([imageId(q.logoUrl)]);
-  const visible = new Set(visibleMenus(data, q).flatMap((m) => m.categories.flatMap((c) => c.items.map((i) => i.productId))));
-  data.products.forEach((p) => { if (visible.has(p.id) && !p.archived && !p.hideInMenu) allowed.add(imageId(p.imageUrl)); });
+  const visible = new Set(visibleMenus(data, q).flatMap((m) => m.categories.flatMap((c) => c.items.filter((i) => !i.hidden).map((i) => i.productId))));
+  data.products.forEach((p) => { if (visible.has(p.id) && !p.archived) allowed.add(imageId(p.imageUrl)); });
   if (!allowed.has(id)) return null;
   return getImage(id);
 }

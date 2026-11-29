@@ -1,4 +1,5 @@
 import { T, getPool, sql } from './db.js';
+import { withBranchMins } from './branchStock.js';
 import { httpError, loadAll } from './repo.js';
 import { MODEL, getClient, mapAiError } from './ai.js';
 import { branchId } from './branch.js';
@@ -71,7 +72,7 @@ const TOOLS = [
           if (!p || p.archived) continue;
           const cost = c.engine.productCost(p.id);
           const net = it.price ? netOf(it.price, c.data.settings) : null;
-          out.push({ productId: p.id, name: p.name, menu: menu.name, category: cat.name, price: it.price, cost: r2(cost), foodCostPct: net ? r1((cost / net) * 100) : null, hiddenInMenu: !!p.hideInMenu, link: `#/urunler/${p.id}` });
+          out.push({ productId: p.id, name: p.name, menu: menu.name, category: cat.name, price: it.price, cost: r2(cost), foodCostPct: net ? r1((cost / net) * 100) : null, hiddenInMenu: !!it.hidden, link: `#/urunler/${p.id}` });
         }
       }
       return { count: out.length, items: out.slice(0, 120) };
@@ -239,7 +240,7 @@ const TOOLS = [
       const pool = await getPool();
       const r = await br(pool.request()).query(`SELECT IngredientId, SUM(Qty) AS Qty FROM ${T('StockMovements')} WHERE BranchId=@br GROUP BY IngredientId`);
       const q = new Map(r.recordset.map((x) => [x.IngredientId, Number(x.Qty)]));
-      const out = c.data.ingredients.filter((i) => (i.minStock > 0 && (q.get(i.id) ?? 0) < i.minStock) || (q.get(i.id) ?? 0) < 0)
+      const out = (await withBranchMins(c.data.ingredients)).filter((i) => (i.minStock > 0 && (q.get(i.id) ?? 0) < i.minStock) || (q.get(i.id) ?? 0) < 0)
         .map((i) => ({ name: i.name, unit: i.unit, qty: r2(q.get(i.id) ?? 0), minStock: i.minStock ?? null, link: `#/hammaddeler?id=${i.id}` }));
       return { count: out.length, items: out.slice(0, 40) };
     },

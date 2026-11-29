@@ -12,7 +12,8 @@ import {
 } from '../components/ui';
 import type { Ingredient, MoveType, StockMovement, StockRow } from '../types';
 import { IngredientPicker, type PickItem } from '../components/IngredientPicker';
-import { useBranch } from '../lib/branch';
+import { useBranch, useCurrentBranch } from '../lib/branch';
+import { useBranchIngredients, useMinStock } from '../lib/branchStock';
 
 export const MOVE_LABEL: Record<MoveType, string> = { sale: 'Satış', purchase: 'Mal girişi', count: 'Sayım farkı', waste: 'Fire', adjust: 'Düzeltme', prep: 'Ara reçete üretimi', transfer: 'Transfer' };
 const MOVE_TONE: Record<MoveType, 'slate' | 'green' | 'blue' | 'red' | 'amber'> = { sale: 'slate', purchase: 'green', count: 'blue', waste: 'red', adjust: 'amber', prep: 'slate', transfer: 'blue' };
@@ -34,6 +35,8 @@ export default function StockPage() {
   const [group, setGroup] = useState('');
   const [filter, setFilter] = useState<'all' | 'tracked' | 'low'>('tracked');
   const [modal, setModal] = useState<null | { kind: 'purchase' | 'waste'; ingredientId?: string } | { kind: 'count' } | { kind: 'transfer' } | { kind: 'history'; ingredientId: string }>(null);
+  // minimum stok seçili şubeye özeldir
+  const ingredients = useBranchIngredients();
   const otherBranches = useBranch((s) => s.branches.filter((b) => b.active && b.id !== s.current));
   const { sort, toggle } = useSort<K>('name');
 
@@ -42,14 +45,14 @@ export default function StockPage() {
   }, [toast]);
   useEffect(() => { void load(); }, [load]);
 
-  const groups = useMemo(() => [...new Set(data.ingredients.map((i) => i.group))].sort((a, b) => a.localeCompare(b, 'tr')), [data.ingredients]);
-  const rows = useMemo(() => data.ingredients.map((i) => {
+  const groups = useMemo(() => [...new Set(ingredients.map((i) => i.group))].sort((a, b) => a.localeCompare(b, 'tr')), [ingredients]);
+  const rows = useMemo(() => ingredients.map((i) => {
     const s = stock?.get(i.id);
     const qty = s?.qty ?? 0;
     const unitCost = engine.ingredientUnitCost(i.id);
     const low = i.minStock !== null && i.minStock !== undefined && qty < i.minStock;
     return { i, s, qty, value: Math.max(0, qty) * unitCost, low, negative: qty < -1e-9 };
-  }), [data.ingredients, stock, engine]);
+  }), [ingredients, stock, engine]);
 
   const shown = rows
     .filter((r) => trIncludes(r.i.name, q) && (!group || r.i.group === group))
@@ -152,9 +155,13 @@ export default function StockPage() {
 function MinStockInput({ ing }: { ing: Ingredient }) {
   const units = inputUnits(ing).filter((u) => !u.label.startsWith('paket'));
   const u = units[0];
+  const toast = useToast();
+  const branchName = useCurrentBranch()?.name;
   return (
-    <NumInput compact allowEmpty value={ing.minStock !== null && ing.minStock !== undefined ? ing.minStock / u.factor : null} digits={3} suffix={u.label}
-      onChange={(v) => useStore.getState().updateIngredient(ing.id, { minStock: v === null ? null : v * u.factor })} />
+    <span title={branchName ? `${branchName} şubesinin minimum stoğu (diğer şubeleri etkilemez)` : undefined}>
+      <NumInput compact allowEmpty value={ing.minStock !== null && ing.minStock !== undefined ? ing.minStock / u.factor : null} digits={3} suffix={u.label}
+        onChange={(v) => { useMinStock.getState().set(ing.id, v === null ? null : v * u.factor).catch((e) => toast((e as Error).message, 'err')); }} />
+    </span>
   );
 }
 

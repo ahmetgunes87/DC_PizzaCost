@@ -253,3 +253,8 @@ Gereksinim: yeterli satış ve stok geçmişi. Claude API bağlantısı fatura o
 - [x] Reçete kartı: ürün/ara reçete fotoğrafı, hazırlanış adımları, A4/A5 yazdırma (maliyetli/maliyetsiz), sürüm geçmişi ve geri alma (madde 8)
 - [x] Alerjen ve besin değerleri: hammaddede 14 alerjen + 100 g başına değer, toplu giriş ve yapay zeka önerisi, ürün/ara reçetede otomatik (madde 7)
 - [x] Stok: ürün bazlı fire (reçeteden hammaddeye açılır, tek kayıt olarak silinir); mal girişinde tedarikçi, fatura no ve fatura tarihi
+- [x] Fiyat Simülasyonu'nda ürün bazlı satış fiyatı zammı: tümü/kategori/ürün kuralları, elle fiyat, hedef FC'ye çekme, adet kaybı varsayımı, aylık ciro ve kâr etkisi, menüye uygulama, senaryo kaydetme
+- [x] Rol yetkilerinin yönetici tarafından düzenlenmesi: yetki tablosu, yeni rol, varsayılana döndürme, "raporları görme" yetkisi (Kasa kısıtı artık buna bağlı), yükseltme koruması, değişiklik geçmişi
+- [x] Kişiselleştirilebilir sol menü: favoriler (yıldız, sıralanabilir), sayfa ve grup adlarını değiştirme, daraltılabilir gruplar, sayfa gizleme, grup/sayfa sıralama, varsayılana dönme; hesaba kaydedilir (her cihazda aynı); ⌘K hızlı arama sayfaları da bulur
+- [x] Menüde göster/gizle şube (menü) bazında: gizleme menü satırında tutulur, bir şubenin menüsünden gizlenen ürün diğer şubelerde görünmeye devam eder; eski ürün bayrağı ilk açılışta otomatik dönüştürülür
+- [x] Şube bazında yönetim: kullanıcıya şube başına rol, şubeye bağlı menüyü o şubedeki rolle düzenleme, şubeye özel minimum stok, şube değişince sayfaların (varsayılan menü, menü sayfası, yetkiler, sol menü) şubeyi izlemesi

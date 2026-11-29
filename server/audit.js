@@ -9,7 +9,7 @@ const SINGLE_ID = '_';
 const ENTITY_LABEL = {
   ingredients: 'Hammadde', subRecipes: 'Ara reçete', products: 'Ürün', menus: 'Menü', toppings: 'Topping', suppliers: 'Tedarikçi',
   supplierItems: 'Tedarikçi fiyatı', scenarios: 'Senaryo', settings: 'Ayarlar', sales: 'Aylık satış adetleri', importIssues: 'Veri kontrol kayıtları',
-  orders: 'Satış girişi', purchaseOrders: 'Satın alma siparişi', invoices: 'Fatura', stock: 'Stok hareketi', users: 'Kullanıcı', data: 'Tüm veri',
+  orders: 'Satış girişi', purchaseOrders: 'Satın alma siparişi', invoices: 'Fatura', stock: 'Stok hareketi', users: 'Kullanıcı', roles: 'Rol', data: 'Tüm veri',
 };
 export const entityLabel = (e) => ENTITY_LABEL[e] ?? e;
 
@@ -60,6 +60,7 @@ function menuDiff(before, after, names) {
     else {
       if (o.price !== x.price) out.push({ f: `${n(pid)}: fiyat`, from: o.price, to: x.price });
       if (o.cat !== x.cat) out.push({ f: `${n(pid)}: kategori`, from: o.cat, to: x.cat });
+      if (!!o.hidden !== !!x.hidden) out.push({ f: `${n(pid)}: menüde`, from: o.hidden ? 'Gizli' : 'Görünür', to: x.hidden ? 'Gizli' : 'Görünür' });
     }
   }
   for (const [pid, o] of b) if (!a.has(pid)) out.push({ f: 'Ürün çıkarıldı', from: `${n(pid)} (${o.cat})` });
@@ -82,7 +83,7 @@ export function diffEntity(collection, before, after, names = new Map()) {
   if (collection === 'toppings' && !same(before?.line, after?.line)) out.push(...linesDiff(before?.line ? [before.line] : [], after?.line ? [after.line] : []));
   if (collection === 'menus') out.push(...menuDiff(before, after, names));
   if (collection === 'supplierItems' && !same(before?.prices, after?.prices)) out.push({ f: 'Tedarikçi fiyatları', from: before?.prices, to: after?.prices });
-  if (collection === 'scenarios' && !same(before?.changes, after?.changes)) out.push({ f: 'Senaryo kuralları değişti' });
+  if (collection === 'scenarios' && (!same(before?.changes, after?.changes) || !same(before?.price, after?.price))) out.push({ f: 'Senaryo kuralları değişti' });
   return out;
 }
 

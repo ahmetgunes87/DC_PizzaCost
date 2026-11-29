@@ -43,7 +43,9 @@ interface Actions {
   updateProduct: (id: string, p: Partial<Product>) => void;
   deleteProduct: (id: string) => void;
   /** Birden çok ürünün aktif/pasif ve menüde göster bayraklarını değiştirir */
-  setProductFlags: (ids: string[], p: Pick<Product, 'archived' | 'hideInMenu'>) => void;
+  setProductFlags: (ids: string[], p: Pick<Product, 'archived'>) => void;
+  /** Ürünleri yalnızca bu menüde gizler / gösterir (diğer menüler ve şubeler etkilenmez) */
+  setMenuItemsHidden: (menuId: string, productIds: string[], hidden: boolean) => void;
   duplicateProduct: (id: string) => string;
   // satırlar (ürün, ara reçete)
   setLines: (owner: { kind: 'product' | 'sub'; id: string }, lines: RecipeLine[]) => void;
@@ -172,8 +174,15 @@ export const useStore = create<Store>()(
           s.products.forEach((x) => {
             if (!set_.has(x.id)) return;
             if (p.archived !== undefined) { if (p.archived) x.archived = true; else delete x.archived; }
-            if (p.hideInMenu !== undefined) { if (p.hideInMenu) x.hideInMenu = true; else delete x.hideInMenu; }
           });
+        }),
+      setMenuItemsHidden: (menuId, productIds, hidden) =>
+        set((s) => {
+          const ids = new Set(productIds);
+          findMenu(s, menuId)?.categories.forEach((c) => c.items.forEach((it) => {
+            if (!ids.has(it.productId)) return;
+            if (hidden) it.hidden = true; else delete it.hidden;
+          }));
         }),
       deleteProduct: (id) =>
         set((s) => {

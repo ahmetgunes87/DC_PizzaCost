@@ -6,6 +6,7 @@ import { migrate } from './schema.js';
 import { isEmpty, readSeed, replaceAll } from './repo.js';
 import { rebuildVersions, versionsEmpty } from './audit.js';
 import { SETUP_CODE_FILE, prepareSetup } from './auth.js';
+import { ensureRoles } from './roles.js';
 import { startAlertLoop } from './alerts.js';
 import { createApp } from './app.js';
 
@@ -29,6 +30,7 @@ async function start() {
       const n = await rebuildVersions();
       console.log(`Kayıt sürümleri oluşturuldu (${n} kayıt).`);
     }
+    await ensureRoles();
     if (await prepareSetup()) {
       console.log('\n================================================================');
       console.log(' Henüz kullanıcı yok. İlk yönetici hesabını oluşturmak için');

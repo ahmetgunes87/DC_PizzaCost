@@ -15,6 +15,7 @@ vi.setConfig({ testTimeout: 60000, hookTimeout: 180000 });
 const run = process.env.DB_INTEGRATION === '1' && /e2e|test/i.test(process.env.DB_DATABASE ?? '');
 
 type Res = { status: number; body: any; cookie?: string };
+const PERMS_ALL = ['reports', 'ingredients', 'recipes', 'menus', 'suppliers', 'stock', 'orders', 'ordersDelete', 'settings', 'data', 'users'];
 let base = '';
 let server: http.Server;
 
@@ -61,7 +62,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const { createApp } = await import('./app.js');
     await migrate(() => {});
     const pool = await getPool();
-    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')}; DELETE FROM ${T('PosMappings')}; DELETE FROM ${T('PosTemplates')}; IF OBJECT_ID('${T('AlertState')}') IS NOT NULL DELETE FROM ${T('AlertState')}; IF OBJECT_ID('${T('Notifications')}') IS NOT NULL DELETE FROM ${T('Notifications')}; IF OBJECT_ID('${T('Invoices')}') IS NOT NULL DELETE FROM ${T('Invoices')}; IF OBJECT_ID('${T('InvoiceMappings')}') IS NOT NULL DELETE FROM ${T('InvoiceMappings')};`);
+    await pool.request().query(`DELETE FROM ${T('Sessions')}; DELETE FROM ${T('Users')}; IF OBJECT_ID('${T('Roles')}') IS NOT NULL DELETE FROM ${T('Roles')}; DELETE FROM ${T('AuditLog')}; DELETE FROM ${T('EntityVersions')}; DELETE FROM ${T('PosMappings')}; DELETE FROM ${T('PosTemplates')}; IF OBJECT_ID('${T('AlertState')}') IS NOT NULL DELETE FROM ${T('AlertState')}; IF OBJECT_ID('${T('Notifications')}') IS NOT NULL DELETE FROM ${T('Notifications')}; IF OBJECT_ID('${T('Invoices')}') IS NOT NULL DELETE FROM ${T('Invoices')}; IF OBJECT_ID('${T('InvoiceMappings')}') IS NOT NULL DELETE FROM ${T('InvoiceMappings')};`);
     await replaceAll(seed);
     await rebuildVersions();
     await prepareSetup();
@@ -381,8 +382,11 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     expect((await putS({ enabled: false, token, menuIds: [], title: 'Test <Lokanta>', color: '#123456' })).status).toBe(200);
     expect((await raw(`/qr/${token}/${menu.id}`)).status).toBe(404);
     expect((await putS({ enabled: true, token, menuIds: [], title: 'Test <Lokanta>', color: '#123456', footer: 'KDV dahil' })).status).toBe(200);
-    await call('PUT', `/api/products/${hidden.id}`, { ...hidden, hideInMenu: true }, { cookie: admin, headers: { 'X-Force': '1' } });
-    await call('PUT', `/api/products/${shown.id}`, { ...shown, hideInMenu: false, archived: false, card: { steps: [], prepMinutes: null, cookMinutes: null, serviceNote: 'GIZLI-SERVIS', description: 'Lezzetli <b>açıklama</b>', nameEn: 'EnglishName' } }, { cookie: admin, headers: { 'X-Force': '1' } });
+    // ürün yalnızca bu menüde gizlenir (menü satırı)
+    const hiddenMenu = { ...menu, categories: menu.categories.map((c: any) => ({ ...c, items: c.items.map((i: any) => (i.productId === hidden.id ? { ...i, hidden: true } : i)) })) };
+    expect((await call('PUT', `/api/menus/${menu.id}?sort=0`, hiddenMenu, { cookie: admin, headers: { 'X-Force': '1' } })).status).toBe(200);
+    expect((await call('GET', '/api/data', undefined, { cookie: admin })).body.menus[0].categories.flatMap((c: any) => c.items).find((i: any) => i.productId === hidden.id).hidden).toBe(true);
+    await call('PUT', `/api/products/${shown.id}`, { ...shown, archived: false, card: { steps: [], prepMinutes: null, cookMinutes: null, serviceNote: 'GIZLI-SERVIS', description: 'Lezzetli <b>açıklama</b>', nameEn: 'EnglishName' } }, { cookie: admin, headers: { 'X-Force': '1' } });
     const r = await raw(`/qr/${token}/${menu.id}?masa=7`);
     expect(r.status).toBe(200);
     expect(r.headers['content-type']).toMatch(/text\/html/);
@@ -410,13 +414,14 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const imgId = img.url.split('/').pop();
     await putS({ enabled: true, token, menuIds: [], title: 'x', color: '#123456' });
     expect((await raw(`/qr/${token}/img/${imgId}`)).status).toBe(404);
-    await call('PUT', `/api/products/${hidden.id}`, { ...hidden, imageUrl: img.url, hideInMenu: true }, { cookie: admin, headers: { 'X-Force': '1' } });
+    await call('PUT', `/api/products/${hidden.id}`, { ...hidden, imageUrl: img.url }, { cookie: admin, headers: { 'X-Force': '1' } });
     expect((await raw(`/qr/${token}/img/${imgId}`)).status).toBe(404);
     await call('PUT', `/api/products/${shown.id}`, { ...shown, imageUrl: img.url }, { cookie: admin, headers: { 'X-Force': '1' } });
     const ok = await raw(`/qr/${token}/img/${imgId}`);
     expect(ok.status).toBe(200);
     expect(ok.headers['content-type']).toBe('image/jpeg');
     // geri al
+    await call('PUT', `/api/menus/${menu.id}?sort=0`, menu, { cookie: admin, headers: { 'X-Force': '1' } });
     await call('PUT', `/api/products/${hidden.id}`, hidden, { cookie: admin, headers: { 'X-Force': '1' } });
     await call('PUT', `/api/products/${shown.id}`, shown, { cookie: admin, headers: { 'X-Force': '1' } });
     await putS({ enabled: false, token, menuIds: [], title: '', color: '#ea580c' });
@@ -744,13 +749,114 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     // tekrar değerlendirmede aynı bildirim üretilmez
     expect((await run()).created).toBe(0);
 
-    // düşük stok: minimum stok tanımlanınca
-    expect((await put({ ...ing, packagePrice: Math.round(ing.packagePrice * 1.2 * 100) / 100, minStock: 999999999 })).status).toBe(200);
+    // düşük stok: şubenin minimum stoğu tanımlanınca
+    expect((await call('PUT', '/api/stock/min', { ingredientId: ing.id, minStock: 999999999 }, { cookie: admin })).status).toBe(200);
     await run();
     const adminList = (await call('GET', '/api/notifications', undefined, { cookie: admin })).body;
     expect(adminList.items.some((x: any) => x.kind === 'stock' && x.title.includes(ing.name) && x.link === '/siparis')).toBe(true);
     expect((await call('GET', '/api/notifications', undefined, { cookie: chef })).body.items.some((x: any) => x.kind === 'stock')).toBe(false);
-    await put({ ...ing, minStock: null });
+    await call('PUT', '/api/stock/min', { ingredientId: ing.id, minStock: null }, { cookie: admin });
+  });
+
+  it('roller: yönetici yetkileri değiştirir, yeni rol ekler; diğerleri değiştiremez; yükseltme engellenir', async () => {
+    expect((await call('GET', '/api/auth/status')).body.roles).toEqual([]); // girişsiz rol listesi verilmez
+    const roleOf = (list: any[], id: string) => list.find((r) => r.id === id);
+    // yalnızca yönetici
+    expect((await call('PUT', '/api/roles/chef', { perms: PERMS_ALL }, { cookie: chef })).status).toBe(403);
+    expect((await call('PUT', '/api/roles/admin', { perms: [] }, { cookie: admin })).status).toBe(400);
+    expect((await call('DELETE', '/api/roles/admin', undefined, { cookie: admin })).status).toBe(400);
+
+    // kasaya rapor yetkisi: rapor uçları açılır
+    expect((await call('GET', '/api/stock/count-dates', undefined, { cookie: cashier })).status).toBe(403);
+    let r = await call('PUT', '/api/roles/cashier', { perms: ['reports', 'orders'] }, { cookie: admin });
+    expect(r.status).toBe(200);
+    expect(roleOf(r.body, 'cashier')).toMatchObject({ perms: ['reports', 'orders'], customized: true });
+    expect((await call('GET', '/api/stock/count-dates', undefined, { cookie: cashier })).status).toBe(200);
+
+    // şefe kullanıcı yönetimi: kullanıcıları görür ama yönetici veremez, yöneticiye dokunamaz
+    expect((await call('GET', '/api/users', undefined, { cookie: chef })).status).toBe(403);
+    await call('PUT', '/api/roles/chef', { perms: ['reports', 'recipes', 'users', 'bilinmeyen'] }, { cookie: admin });
+    const users = await call('GET', '/api/users', undefined, { cookie: chef });
+    expect(users.status).toBe(200);
+    const adminId = users.body.find((u: any) => u.username === 'admin').id;
+    expect((await call('POST', '/api/users', { username: 'yeni.yonetici', role: 'admin', password: 'Gecici123' }, { cookie: chef })).status).toBe(403);
+    expect((await call('PUT', `/api/users/${ids.izleyici}`, { role: 'admin' }, { cookie: chef })).status).toBe(403);
+    expect((await call('PUT', `/api/users/${adminId}`, { displayName: 'X' }, { cookie: chef })).status).toBe(403);
+    expect((await call('POST', `/api/users/${adminId}/password`, { password: 'Hacked1234' }, { cookie: chef })).status).toBe(403);
+
+    // yeni rol: oluştur, kullanıcıya ver, kullanımdayken silinemez
+    r = await call('POST', '/api/roles', { label: 'Vardiya sorumlusu', description: 'Sayım ve satış', perms: ['reports', 'stock', 'orders'] }, { cookie: admin });
+    expect(r.status).toBe(200);
+    const shift = r.body.find((x: any) => x.label === 'Vardiya sorumlusu');
+    expect(shift).toMatchObject({ builtin: false, perms: ['reports', 'stock', 'orders'] });
+    expect((await call('POST', '/api/roles', { label: 'vardiya SORUMLUSU', perms: [] }, { cookie: admin })).status).toBe(409);
+    const u = await call('POST', '/api/users', { username: 'vardiya', role: shift.id, password: 'Gecici123' }, { cookie: admin });
+    expect(u.status).toBe(200);
+    expect((await call('POST', '/api/users', { username: 'gecersiz', role: 'yok_boyle', password: 'Gecici123' }, { cookie: admin })).status).toBe(400);
+    expect((await call('DELETE', `/api/roles/${shift.id}`, undefined, { cookie: admin })).status).toBe(409);
+    await call('PUT', `/api/users/${u.body.id}`, { role: 'viewer' }, { cookie: admin });
+    r = await call('DELETE', `/api/roles/${shift.id}`, undefined, { cookie: admin });
+    expect(r.status).toBe(200);
+    expect(roleOf(r.body, shift.id)).toBeUndefined();
+
+    // varsayılana döndürme ve değişiklik kaydı
+    r = await call('DELETE', '/api/roles/chef', undefined, { cookie: admin });
+    expect(roleOf(r.body, 'chef')).toMatchObject({ perms: ['reports', 'recipes'], customized: false });
+    await call('DELETE', '/api/roles/cashier', undefined, { cookie: admin });
+    expect((await call('GET', '/api/stock/count-dates', undefined, { cookie: cashier })).status).toBe(403);
+    const log = (await call('GET', '/api/audit?entity=roles', undefined, { cookie: admin })).body;
+    expect(log.some((e: any) => e.action === 'update' && e.entityName === 'Kasa / Servis' && e.changes.some((c: any) => c.f === 'Yetki: Maliyet ve raporları görme' && c.to === 'Var'))).toBe(true);
+    expect(log.some((e: any) => e.action === 'reset' && e.entityId === 'chef')).toBe(true);
+  });
+
+  it('menü tercihleri kullanıcıya özel saklanır; boyut ve biçim sınırlı', async () => {
+    expect((await call('GET', '/api/me/ui', undefined, { cookie: viewer })).body).toEqual({});
+    const nav = { favorites: ['simulation', 'stock'], hidden: ['qr'], collapsed: ['admin'], groupOrder: [], itemOrder: {}, labels: { stock: 'Depo' } };
+    expect((await call('PUT', '/api/me/ui', { nav }, { cookie: viewer })).status).toBe(200);
+    expect((await call('GET', '/api/me/ui', undefined, { cookie: viewer })).body).toEqual({ nav });
+    expect((await call('GET', '/api/me/ui', undefined, { cookie: chef })).body).toEqual({}); // başkasınınki görünmez
+    expect((await call('PUT', '/api/me/ui', [1, 2], { cookie: viewer })).status).toBe(400);
+    expect((await call('PUT', '/api/me/ui', { nav: { favorites: ['x'.repeat(25000)] } }, { cookie: viewer })).status).toBe(400);
+  });
+
+  it('şube bazında rol, şubeye özel menü yetkisi ve şubeye özel minimum stok', async () => {
+    const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const m1 = data.menus[0];
+    // ayrı menüsü olan yeni şube
+    const bMenu = { ...m1, id: `m_b${Date.now()}`, name: 'Şube Menü', categories: m1.categories.map((c: any) => ({ ...c, id: `${c.id}_b${Date.now()}` })) };
+    expect((await call('PUT', `/api/menus/${bMenu.id}?sort=1`, bMenu, { cookie: admin })).status).toBe(200);
+    const br = (await call('POST', '/api/branches', { name: `Beykoz ${Date.now()}`, menuId: bMenu.id }, { cookie: admin })).body;
+    const B = { 'X-Branch': br.id };
+    const roles = (await call('POST', '/api/roles', { label: `Şube menücüsü ${Date.now()}`, perms: ['reports', 'menus', 'stock'] }, { cookie: admin })).body;
+    const menuRole = roles.find((r: any) => r.label.startsWith('Şube menücüsü')).id;
+    // izleyici: varsayılan izleyici, Beykoz'da menü+stok yetkili
+    expect((await call('PUT', `/api/users/${ids.izleyici}`, { branchRoles: { [br.id]: 'admin' } }, { cookie: admin })).status).toBe(400);
+    const u = await call('PUT', `/api/users/${ids.izleyici}`, { branchRoles: { [br.id]: menuRole } }, { cookie: admin });
+    expect(u.status).toBe(200);
+    expect(u.body.branchRoles).toEqual({ [br.id]: menuRole });
+    // kendi şube rolünü değiştiremez
+    expect((await call('PUT', `/api/users/${ids.izleyici}`, { branchRoles: {} }, { cookie: viewer })).status).toBe(403);
+    // Beykoz menüsü: seçili şube ne olursa olsun Beykoz'daki role göre düzenlenir; Merkez menüsü düzenlenemez
+    const fresh = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
+    const bm = fresh.menus.find((m: any) => m.id === bMenu.id);
+    expect((await call('PUT', `/api/menus/${bm.id}`, { ...bm, name: 'Beykoz Menü' }, { cookie: viewer, headers: { 'X-Force': '1' } })).status).toBe(200);
+    expect((await call('PUT', `/api/menus/${m1.id}`, m1, { cookie: viewer, headers: { 'X-Force': '1' } })).status).toBe(403);
+    // stok: Beykoz'da yetkili, Merkez'de değil
+    const ing = data.ingredients[5].id;
+    expect((await call('PUT', '/api/stock/min', { ingredientId: ing, minStock: 2500 }, { cookie: viewer })).status).toBe(403);
+    expect((await call('PUT', '/api/stock/min', { ingredientId: ing, minStock: 2500 }, { cookie: viewer, headers: B })).status).toBe(200);
+    expect((await call('GET', '/api/stock/min', undefined, { cookie: admin, headers: B })).body[ing]).toBe(2500);
+    expect((await call('GET', '/api/stock/min', undefined, { cookie: admin })).body[ing]).toBeUndefined(); // Merkez etkilenmez
+    expect((await call('PUT', '/api/stock/min', { ingredientId: ing, minStock: -1 }, { cookie: admin, headers: B })).status).toBe(400);
+    expect((await call('PUT', '/api/stock/min', { ingredientId: ing, minStock: null }, { cookie: admin, headers: B })).body[ing]).toBeUndefined();
+    // hammadde kaydı artık min. stok taşımaz (eski istemci yazsa da yok sayılır)
+    expect(fresh.ingredients[5].minStock).toBeUndefined();
+    // değişiklik geçmişinde şube rolü
+    const log = (await call('GET', `/api/audit?entity=users&entityId=${ids.izleyici}`, undefined, { cookie: admin })).body;
+    expect(log.some((e: any) => e.changes?.some((c: any) => c.f === 'Şube rolleri'))).toBe(true);
+    // temizle
+    await call('PUT', `/api/users/${ids.izleyici}`, { branchRoles: {} }, { cookie: admin });
+    await call('DELETE', `/api/branches/${br.id}`, undefined, { cookie: admin });
   });
 
   it('izleyici hiçbir şeyi değiştiremez', async () => {

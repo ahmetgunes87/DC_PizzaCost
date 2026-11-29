@@ -261,10 +261,10 @@ export interface MenuRow {
   hidden: 'inactive' | 'hidden' | null;
 }
 
-export function hiddenReason(p: Product | undefined): MenuRow['hidden'] {
+export function hiddenReason(p: Product | undefined, item?: MenuItem): MenuRow['hidden'] {
   if (!p) return null;
   if (p.archived) return 'inactive';
-  if (p.hideInMenu) return 'hidden';
+  if (item?.hidden) return 'hidden';
   return null;
 }
 
@@ -272,18 +272,22 @@ export function hiddenReason(p: Product | undefined): MenuRow['hidden'] {
  * Menüdeki ürün satırları ve fiyat analizleri.
  * Varsayılan olarak pasif ve menüde gizli ürünler dahil edilmez (ortalamalar, analizler, simülasyon).
  */
+/** Kategori hedefi varsa: hedef ve uyarı eşiği aynı farkla kayar */
+export function categorySettings(s: Settings, categoryName: string): Settings {
+  const ct = s.categoryTargets?.[categoryName];
+  return typeof ct === 'number' ? { ...s, targetFoodCostPct: ct, warningFoodCostPct: ct + (s.warningFoodCostPct - s.targetFoodCostPct) } : s;
+}
+
 export function menuRows(data: AppData, engine: CostEngine, menuId: string, opts: { includeHidden?: boolean } = {}): MenuRow[] {
   const menu = data.menus.find((m) => m.id === menuId);
   if (!menu) return [];
   const rows: MenuRow[] = [];
   const s = data.settings;
   for (const c of menu.categories) {
-    // kategori hedefi: hedef ve uyarı eşiği aynı farkla kayar
-    const ct = s.categoryTargets?.[c.name];
-    const cs = typeof ct === 'number' ? { ...s, targetFoodCostPct: ct, warningFoodCostPct: ct + (s.warningFoodCostPct - s.targetFoodCostPct) } : s;
+    const cs = categorySettings(s, c.name);
     for (const it of c.items) {
       const product = engine.product(it.productId);
-      const hidden = hiddenReason(product);
+      const hidden = hiddenReason(product, it);
       if (hidden && !opts.includeHidden) continue;
       const cost = product ? engine.productCost(product.id) : 0;
       rows.push({

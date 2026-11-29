@@ -65,6 +65,8 @@ export async function loadAll() {
   const salesOut = {};
   for (const s of sales) (salesOut[s.MenuId] ??= {})[s.ProductId] = s.Qty;
 
+  // eski sürüm bayrağı (geçiş tamamlanmadıysa): ürün tüm menülerinde gizli sayılır
+  const legacyHidden = new Set(prods.filter((r) => r.HideInMenu).map((r) => r.Id));
   return {
     version: 1,
     meta: kv.meta ?? { source: '', importedAt: '' },
@@ -72,7 +74,7 @@ export async function loadAll() {
     ingredients: ings.map((r) => ({
       id: r.Id, name: r.Name, group: r.GroupName, unit: r.Unit, packageSize: num(r.PackageSize), packagePrice: num(r.PackagePrice),
       vatPct: num(r.VatPct), wastePct: num(r.WastePct), supplier: r.Supplier ?? '', notes: r.Notes ?? '', updatedAt: isoDate(r.UpdatedAt),
-      minStock: num(r.MinStock), allergens: parseJson(r.Allergens), nutrition: parseJson(r.Nutrition), ...(r.Barcodes ? { barcodes: parseJson(r.Barcodes) ?? [] } : {}),
+      allergens: parseJson(r.Allergens), nutrition: parseJson(r.Nutrition), ...(r.Barcodes ? { barcodes: parseJson(r.Barcodes) ?? [] } : {}),
       priceHistory: (priceMap.get(r.Id) ?? []).map((p) => ({ date: isoDate(p.PriceDate), price: num(p.Price), ...(p.Note ? { note: p.Note } : {}) })),
     })),
     subRecipes: subs.map((r) => ({
@@ -81,14 +83,14 @@ export async function loadAll() {
     })),
     products: prods.map((r) => ({
       id: r.Id, name: r.Name, portions: num(r.Portions), notes: r.Notes ?? '', lines: linesOf('product', r.Id),
-      ...(r.ImageUrl ? { imageUrl: r.ImageUrl } : {}), ...(r.Archived ? { archived: true } : {}), ...(r.HideInMenu ? { hideInMenu: true } : {}),
+      ...(r.ImageUrl ? { imageUrl: r.ImageUrl } : {}), ...(r.Archived ? { archived: true } : {}),
       ...(r.Card ? { card: parseJson(r.Card) } : {}),
     })),
     menus: menus.map((m) => ({
       id: m.Id, name: m.Name,
       categories: (catMap.get(m.Id) ?? []).map((c) => ({
         id: c.Id, name: c.Name,
-        items: (itemMap.get(c.Id) ?? []).map((i) => ({ productId: i.ProductId, price: num(i.Price), oldPrice: num(i.OldPrice) })),
+        items: (itemMap.get(c.Id) ?? []).map((i) => ({ productId: i.ProductId, price: num(i.Price), oldPrice: num(i.OldPrice), ...(i.Hidden || legacyHidden.has(i.ProductId) ? { hidden: true } : {}) })),
       })),
     })),
     toppings: tops.map((t) => ({
@@ -101,7 +103,7 @@ export async function loadAll() {
       prices: Object.fromEntries((spMap.get(s.Id) ?? []).map((p) => [p.SupplierId, num(p.Price)])),
     })),
     sales: salesOut,
-    scenarios: scen.map((s) => ({ id: s.Id, name: s.Name, createdAt: isoDate(s.CreatedAt), changes: JSON.parse(s.ChangesJson) })),
+    scenarios: scen.map((s) => ({ id: s.Id, name: s.Name, createdAt: isoDate(s.CreatedAt), changes: JSON.parse(s.ChangesJson), ...(s.PriceJson ? { price: JSON.parse(s.PriceJson) } : {}) })),
     importIssues: issues.map((i) => ({ level: i.Level, area: i.Area ?? '', item: i.Item ?? '', message: i.Message ?? '' })),
   };
 }
@@ -204,7 +206,7 @@ const writers = {
       Unit: [sql.NVarChar(20), str(x.unit || 'g', 20)], PackageSize: [DEC, num(x.packageSize) ?? 1], PackagePrice: [DEC, num(x.packagePrice) ?? 0],
       VatPct: [sql.Decimal(9, 4), num(x.vatPct) ?? 0], WastePct: [sql.Decimal(9, 4), num(x.wastePct) ?? 0],
       Supplier: [sql.NVarChar(200), str(x.supplier, 200)], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null], UpdatedAt: [sql.Date, toDate(x.updatedAt)],
-      MinStock: [DEC, num(x.minStock)],
+      MinStock: [DEC, null], // minimum stok artık şubeye özel (BranchStock)
       Allergens: [sql.NVarChar(400), cleanAllergens(x.allergens)], Nutrition: [sql.NVarChar(400), cleanNutrition(x.nutrition)],
       Barcodes: [sql.NVarChar(1000), cleanBarcodes(x.barcodes)],
     });
@@ -226,7 +228,7 @@ const writers = {
     need(x, 'id', 'name');
     await upsert(tx, 'Products', x.id, {
       Name: [sql.NVarChar(200), str(x.name, 200)], Portions: [DEC, num(x.portions) ?? 1], Notes: [sql.NVarChar(sql.MAX), x.notes ?? null],
-      ImageUrl: [sql.NVarChar(1000), str(x.imageUrl, 1000)], Archived: [sql.Bit, !!x.archived], HideInMenu: [sql.Bit, !!x.hideInMenu],
+      ImageUrl: [sql.NVarChar(1000), str(x.imageUrl, 1000)], Archived: [sql.Bit, !!x.archived], HideInMenu: [sql.Bit, false], // gizleme artık menü satırında (MenuItems.Hidden)
       Card: [sql.NVarChar(sql.MAX), cleanCard(x.card)],
     });
     await replaceLines(tx, 'product', x.id, x.lines);
@@ -241,13 +243,13 @@ const writers = {
       [{ name: 'Id', type: ID }, { name: 'MenuId', type: ID }, { name: 'Name', type: sql.NVarChar(200) }, { name: 'SortOrder', type: sql.Int }],
       cats.map((c, i) => [c.id, x.id, str(c.name, 200), i]));
     const rows = [];
-    cats.forEach((c) => (c.items ?? []).forEach((it, i) => rows.push([c.id, it.productId, i, num(it.price), num(it.oldPrice)])));
+    cats.forEach((c) => (c.items ?? []).forEach((it, i) => rows.push([c.id, it.productId, i, num(it.price), num(it.oldPrice), !!it.hidden])));
     if (rows.length) {
       // silinmiş ürünlere ait kayıtları atla (FK hatasını önler)
       const pool = req(tx);
       const existing = new Set((await pool.query(`SELECT Id FROM ${T('Products')}`)).recordset.map((r) => r.Id));
       await insertMany(tx, 'MenuItems',
-        [{ name: 'CategoryId', type: ID }, { name: 'ProductId', type: ID }, { name: 'SortOrder', type: sql.Int }, { name: 'Price', type: DEC4 }, { name: 'OldPrice', type: DEC4 }],
+        [{ name: 'CategoryId', type: ID }, { name: 'ProductId', type: ID }, { name: 'SortOrder', type: sql.Int }, { name: 'Price', type: DEC4 }, { name: 'OldPrice', type: DEC4 }, { name: 'Hidden', type: sql.Bit }],
         rows.filter((r) => existing.has(r[1])));
     }
   },
@@ -283,6 +285,7 @@ const writers = {
     need(x, 'id', 'name');
     await upsert(tx, 'Scenarios', x.id, {
       Name: [sql.NVarChar(200), str(x.name, 200)], CreatedAt: [sql.Date, toDate(x.createdAt) ?? new Date()], ChangesJson: [sql.NVarChar(sql.MAX), JSON.stringify(x.changes ?? [])],
+      PriceJson: [sql.NVarChar(sql.MAX), x.price ? JSON.stringify(x.price) : null],
     });
   },
 };
@@ -371,13 +374,25 @@ export function replaceAll(data) {
   need(data, 'ingredients', 'products', 'menus');
   return withTx(async (tx) => {
     // kullanıcılar, oturumlar, değişiklik kaydı ve sürümler veri değildir; geri yükleme/sıfırlamada korunur
-    const KEEP = new Set(['Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'PurchaseOrders', 'PurchaseOrderItems', 'Invoices', 'InvoiceMappings', 'Notifications', 'NotificationReads', 'Images', 'EntityHistory', 'Branches', 'Budgets', 'CountTemplates', 'AssistantReports', 'InvoicePdfTemplates']);
+    const KEEP = new Set(['BranchStock', 'Roles', 'Users', 'Sessions', 'AuditLog', 'EntityVersions', 'PosMappings', 'PosTemplates', 'PurchaseOrders', 'PurchaseOrderItems', 'Invoices', 'InvoiceMappings', 'Notifications', 'NotificationReads', 'Images', 'EntityHistory', 'Branches', 'Budgets', 'CountTemplates', 'AssistantReports', 'InvoicePdfTemplates']);
     for (const t of [...TABLE_ORDER].reverse().filter((x) => !KEEP.has(x))) await req(tx).query(`DELETE FROM ${T(t)}`);
     await writeSettings(tx, data.settings ?? {}, data.meta ?? { source: '', importedAt: '' });
     for (const x of data.ingredients) await writers.ingredients(tx, x);
     for (const x of data.subRecipes ?? []) await writers.subRecipes(tx, x);
     for (const x of data.products) await writers.products(tx, x);
-    for (const [i, x] of data.menus.entries()) await writers.menus(tx, x, i);
+    // eski yedeklerde "ürünü menüde gizle" ürün üzerindeydi → bulunduğu her menüde gizli satır
+    const legacy = new Set((data.products ?? []).filter((p) => p.hideInMenu).map((p) => p.id));
+    const menus = legacy.size
+      ? data.menus.map((m) => ({ ...m, categories: (m.categories ?? []).map((c) => ({ ...c, items: (c.items ?? []).map((it) => (legacy.has(it.productId) ? { ...it, hidden: true } : it)) })) }))
+      : data.menus;
+    for (const [i, x] of menus.entries()) await writers.menus(tx, x, i);
+    // eski yedeklerde min. stok hammadde kaydındaydı → şubelerde tanımlı değilse her şubeye
+    for (const x of (data.ingredients ?? []).filter((i) => Number(i.minStock) > 0)) {
+      await req(tx).input('i', ID, x.id).input('v', DEC, Number(x.minStock)).query(`
+        INSERT INTO ${T('BranchStock')} (BranchId, IngredientId, MinStock)
+          SELECT b.Id, @i, @v FROM (SELECT Id FROM ${T('Branches')} UNION SELECT N'main') b
+          WHERE NOT EXISTS (SELECT 1 FROM ${T('BranchStock')} s WHERE s.BranchId = b.Id AND s.IngredientId = @i)`);
+    }
     for (const [i, x] of (data.toppings ?? []).entries()) await writers.toppings(tx, x, i);
     for (const [i, x] of (data.suppliers ?? []).entries()) await writers.suppliers(tx, x, i);
     for (const [i, x] of (data.supplierItems ?? []).entries()) await writers.supplierItems(tx, x, i);

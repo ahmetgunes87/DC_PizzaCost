@@ -9,7 +9,7 @@ import expected from '../tools/expected_costs.json';
 import { CostEngine } from '../src/lib/calc';
 import type { AppData } from '../src/types';
 // @ts-expect-error JS modülü
-import { closePool } from './db.js';
+import { T, closePool, getPool } from './db.js';
 // @ts-expect-error JS modülü
 import { migrate } from './schema.js';
 // @ts-expect-error JS modülü
@@ -62,6 +62,47 @@ describe.runIf(run)('MS SQL entegrasyonu', () => {
     // ürün silinince menüden de düşer (FK cascade)
     expect(d2.menus.some((m) => m.categories.some((c) => c.items.some((i) => i.productId === p.id)))).toBe(false);
     await replaceAll(seed); // temizle
+  }, 120000);
+
+  it('hammadde ve satış fiyatı senaryoları yazılıp okunur', async () => {
+    const ingSc = { id: 'sc-ing', name: 'Hammadde', createdAt: '2026-11-28', changes: [{ ingredientId: 'i1', pct: 10 }] };
+    const priceSc = {
+      id: 'sc-price', name: 'Pizza zammı', createdAt: '2026-11-28', changes: [],
+      price: { menuId: 'm1', rules: [{ kind: 'category', ref: 'Pizza', pct: 8 }], overrides: { p1: 900 }, volumePct: -5 },
+    };
+    await putEntity('scenarios', ingSc, 0);
+    await putEntity('scenarios', priceSc, 0);
+    const d = (await loadAll()) as AppData;
+    expect(d.scenarios!.find((x) => x.id === 'sc-ing')).toEqual(ingSc);
+    expect(d.scenarios!.find((x) => x.id === 'sc-price')).toEqual(priceSc);
+    await deleteEntity('scenarios', 'sc-ing');
+    await deleteEntity('scenarios', 'sc-price');
+  }, 60000);
+
+  it('menüde gizli satır menüye özel saklanır; eski ürün bayrağı ilk açılışta dönüştürülür', async () => {
+    await replaceAll(seed);
+    const s = seed as unknown as AppData;
+    const m1 = s.menus[0];
+    const pid = m1.categories[0].items[0].productId;
+    const copy = { ...m1, id: 'm_beykoz', name: 'Beykoz Menü', categories: m1.categories.map((c) => ({ ...c, id: `${c.id}_b`, items: c.items.map((i) => (i.productId === pid ? { ...i, hidden: true } : i)) })) };
+    await putEntity('menus', copy, 1);
+    let d = (await loadAll()) as AppData;
+    const item = (menuId: string) => d.menus.find((m) => m.id === menuId)!.categories.flatMap((c) => c.items).find((i) => i.productId === pid)!;
+    expect(item('m_beykoz').hidden).toBe(true);
+    expect(item(m1.id).hidden).toBeUndefined();
+    // eski sürüm: ürün bayrağı → migrate ile her menüde gizli satır, bayrak temizlenir
+    const pool = await getPool();
+    await pool.request().query(`UPDATE ${T('Products')} SET HideInMenu=1 WHERE Id=N'${pid}'`);
+    await migrate(() => {});
+    d = (await loadAll()) as AppData;
+    expect(item(m1.id).hidden).toBe(true);
+    expect((await pool.request().query(`SELECT HideInMenu FROM ${T('Products')} WHERE Id=N'${pid}'`)).recordset[0].HideInMenu).toBe(false);
+    // eski yedek: ürün bayrağı menü satırına taşınır
+    await replaceAll({ ...s, products: s.products.map((p) => (p.id === pid ? { ...p, hideInMenu: true } : p)) });
+    d = (await loadAll()) as AppData;
+    expect(item(m1.id).hidden).toBe(true);
+    expect(d.products.find((p) => p.id === pid)!.hideInMenu).toBeUndefined();
+    await replaceAll(seed);
   }, 120000);
 
   it('stok: sayım, satış girişi, fire, yedekten dönüş ve satışın geri alınması', async () => {

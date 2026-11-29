@@ -209,12 +209,28 @@ const tables = [
     UpdatedBy    NVARCHAR(200) NULL,
     UpdatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSUTCDATETIME()`],
 
+  // Şubeye özel stok ayarları (minimum stok). Yabancı anahtar yok: yedekten dönüş/sıfırlamada korunur;
+  // silinmiş hammaddeye ait satır zararsızdır (arayüz bilinmeyen hammaddeyi yok sayar)
+  ['BranchStock', `
+    BranchId     NVARCHAR(64)  NOT NULL,
+    IngredientId NVARCHAR(64)  NOT NULL,
+    MinStock     DECIMAL(19,6) NOT NULL,
+    CONSTRAINT PK_${SCHEMA}_BranchStock PRIMARY KEY (BranchId, IngredientId)`],
+
   // ---- kullanıcılar ve güvenlik
+  // Rol tanımları: yalnızca değiştirilmiş varsayılan roller ve sonradan eklenen roller (bkz. server/roles.js)
+  ['Roles', `
+    Id           NVARCHAR(20)  NOT NULL PRIMARY KEY,
+    Label        NVARCHAR(100) NOT NULL,
+    Description  NVARCHAR(400) NULL,
+    PermsJson    NVARCHAR(MAX) NOT NULL,
+    SortOrder    INT           NOT NULL DEFAULT 0`],
+
   ['Users', `
     Id           NVARCHAR(64)  NOT NULL PRIMARY KEY,
     Username     NVARCHAR(100) NOT NULL,
     DisplayName  NVARCHAR(200) NOT NULL,
-    Role         NVARCHAR(20)  NOT NULL,   -- admin | chef | purchasing | cashier | viewer
+    Role         NVARCHAR(20)  NOT NULL,   -- admin | chef | purchasing | cashier | viewer | Roles.Id
     PasswordHash NVARCHAR(300) NOT NULL,
     Active       BIT           NOT NULL DEFAULT 1,
     MustChangePassword BIT     NOT NULL DEFAULT 0,
@@ -405,10 +421,18 @@ const columns = [
   ['StockMovements', 'BatchId', 'NVARCHAR(64) NULL'],
   ['Users', 'Email', 'NVARCHAR(200) NULL'],
   ['Users', 'NotifyPrefs', 'NVARCHAR(MAX) NULL'],
+  // kişisel arayüz tercihleri (sol menü düzeni: favoriler, gizlenenler, sıralama)
+  ['Users', 'UiPrefs', 'NVARCHAR(MAX) NULL'],
+  // menüde gizli satır: gizleme menüye (dolayısıyla şubeye) özeldir, ürünün diğer menülerini etkilemez
+  // şube bazında rol: { şubeId: rolId } (yoksa kullanıcının varsayılan rolü geçerli)
+  ['Users', 'BranchRoles', 'NVARCHAR(MAX) NULL'],
+  ['MenuItems', 'Hidden', `BIT NOT NULL CONSTRAINT DF_${SCHEMA}_MenuItems_Hidden DEFAULT 0`],
   ['SalesOrders', 'SourceRef', 'NVARCHAR(200) NULL'],
   ['SalesOrderItems', 'ListPrice', 'DECIMAL(19,4) NULL'],
   ['SalesOrderItems', 'Discount', 'DECIMAL(19,4) NULL'],
   ['SalesOrderItems', 'CompQty', 'DECIMAL(19,4) NULL'],
+  // satış fiyatı senaryosu (Fiyat Simülasyonu → Ürün fiyatı zammı)
+  ['Scenarios', 'PriceJson', 'NVARCHAR(MAX) NULL'],
 ];
 
 const indexes = [
@@ -461,6 +485,23 @@ export async function migrate(log = console.log) {
       END`);
     if (r.recordset?.length) log(`  + ${SCHEMA}.${table}.${col} sütunu eklendi`);
   }
+  // eski "ürünü menüde gizle" bayrağı → ürünün bulunduğu her menüde gizli satır (bir kez çalışır, sonra boşa döner)
+  await pool.request().query(`
+    IF EXISTS (SELECT 1 FROM ${T('Products')} WHERE HideInMenu=1)
+    BEGIN
+      UPDATE mi SET Hidden=1 FROM ${T('MenuItems')} mi JOIN ${T('Products')} p ON p.Id = mi.ProductId WHERE p.HideInMenu=1;
+      UPDATE ${T('Products')} SET HideInMenu=0 WHERE HideInMenu=1;
+    END`);
+  // eski tek "min. stok" → her şubeye kopyalanır, hammadde kaydındaki değer temizlenir (bir kez)
+  await pool.request().query(`
+    IF EXISTS (SELECT 1 FROM ${T('Ingredients')} WHERE MinStock IS NOT NULL)
+    BEGIN
+      INSERT INTO ${T('BranchStock')} (BranchId, IngredientId, MinStock)
+        SELECT b.Id, i.Id, i.MinStock FROM ${T('Ingredients')} i
+        CROSS JOIN (SELECT Id FROM ${T('Branches')} UNION SELECT N'main') b
+        WHERE i.MinStock > 0 AND NOT EXISTS (SELECT 1 FROM ${T('BranchStock')} x WHERE x.BranchId = b.Id AND x.IngredientId = i.Id);
+      UPDATE ${T('Ingredients')} SET MinStock=NULL WHERE MinStock IS NOT NULL;
+    END`);
   // ana şube her zaman vardır
   await pool.request().query(`IF NOT EXISTS (SELECT 1 FROM ${T('Branches')} WHERE Id=N'main') INSERT INTO ${T('Branches')} (Id, Name, SortOrder) VALUES (N'main', N'Merkez', 0)`);
   for (const [ix, table, cols] of indexes) {

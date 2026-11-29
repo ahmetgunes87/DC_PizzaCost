@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBranchIngredients } from '../lib/branchStock';
 import { ArrowDown, ArrowUp, CloudOff, ListOrdered, Minus, PackagePlus, Plus, ClipboardCheck, ScanLine, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useStore } from '../store';
@@ -55,7 +56,7 @@ export default function MobilePage() {
 
 // ------------------------------------------------------------------ sayım
 function MobileCount({ online }: { online: boolean }) {
-  const ingredients = useStore((s) => s.ingredients);
+  const ingredients = useBranchIngredients(); // minimum stok seçili şubeye özel
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const [stock, setStock] = useState<Map<string, number>>(new Map());

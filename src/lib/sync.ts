@@ -227,7 +227,7 @@ function describe(key: string, p: Pending, data: Store): ChangeSummary {
         break;
       case 'menus': {
         const prodName = (id: string) => data.products.find((x) => x.id === id)?.name ?? id;
-        type C = { id: string; name: string; items: { productId: string; price: number | null }[] };
+        type C = { id: string; name: string; items: { productId: string; price: number | null; hidden?: boolean }[] };
         const bc = (base.categories ?? []) as C[], ac = (cur.categories ?? []) as C[];
         const bi = new Map(bc.flatMap((c) => c.items.map((i) => [i.productId, { ...i, cat: c.name }])));
         const ai = new Map(ac.flatMap((c) => c.items.map((i) => [i.productId, { ...i, cat: c.name }])));
@@ -238,6 +238,7 @@ function describe(key: string, p: Pending, data: Store): ChangeSummary {
           else {
             if (b.price !== a.price) details.push(`${prodName(pid)}: ${moneyF(b.price)} → ${moneyF(a.price)}`);
             if (b.cat !== a.cat) details.push(`${prodName(pid)}: ${b.cat} → ${a.cat}`);
+            if (!!b.hidden !== !!a.hidden) details.push(`${prodName(pid)}: menüde ${a.hidden ? 'gizlendi' : 'tekrar gösteriliyor'}`);
           }
         }
         for (const pid of bi.keys()) if (!ai.has(pid)) details.push(`Çıkarıldı: ${prodName(pid)}`);

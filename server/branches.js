@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { T, getPool, sql } from './db.js';
 import { httpError } from './repo.js';
 import { MAIN, runInBranch } from './branch.js';
+import { effectiveRole } from './perms.js';
 
 /** Şube tanımları, istek şubesinin çözülmesi ve merkez karşılaştırması */
 const ID = sql.NVarChar(64);
@@ -36,6 +37,8 @@ export function branchMiddleware() {
       if (!list.some((x) => x.id === b)) b = MAIN; // silinmiş/yanlış şube: ana şubeye düş
       if (allowed && !allowed.includes(b)) return next(httpError(403, 'Bu şubeye erişim yetkiniz yok'));
       req.branch = b;
+      // yetki kontrolleri bu şubedeki role göre yapılır (varsayılan rol req.user.baseRole'da kalır)
+      if (req.user) req.user = { ...req.user, baseRole: req.user.role, role: effectiveRole(req.user, b) };
       runInBranch(b, () => next());
     } catch (e) { next(e); }
   };

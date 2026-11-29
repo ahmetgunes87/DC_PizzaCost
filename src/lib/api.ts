@@ -1,7 +1,7 @@
 import type { InvoiceMapping, ParsedInvoice } from './invoice';
 import type { PdfTemplate } from './pdfInvoice';
 import type { AppData, InvoiceRecord, PosMapping, PosTemplate, PurchaseOrder, SalesOrder, StockMovement, StockRow, UsageRow, VarianceRow } from '../types';
-import type { Role, User } from './perms';
+import type { Role, RoleDef, User } from './perms';
 
 export interface NutritionSuggestion {
   id: string; allergens: string[]; kcal: number | null; protein: number | null; fat: number | null; carbs: number | null;
@@ -99,6 +99,8 @@ export const api = {
   backup: () => request<AppData & { salesOrders: SalesOrder[]; stockMovements: StockMovement[] }>('GET', '/api/backup'),
 
   stock: () => request<StockRow[]>('GET', '/api/stock'),
+  minStocks: () => request<Record<string, number>>('GET', '/api/stock/min'),
+  setMinStock: (ingredientId: string, minStock: number | null) => request<Record<string, number>>('PUT', '/api/stock/min', { ingredientId, minStock }),
   movements: (q: { ingredientId?: string; from?: string; to?: string; type?: string; limit?: number } = {}) =>
     request<StockMovement[]>('GET', `/api/stock/movements?${qs(q)}`),
   addMovements: (list: Omit<StockMovement, 'id' | 'orderId'>[]) => request<{ added: number }>('POST', '/api/stock/movements', list),
@@ -175,6 +177,8 @@ export const api = {
   readNotifications: (b: { ids?: number[]; all?: boolean }) => request<{ ok: boolean }>('POST', '/api/notifications/read', b),
   prefs: () => request<NotifyPrefs>('GET', '/api/me/prefs'),
   savePrefs: (b: Pick<NotifyPrefs, 'email' | 'kinds' | 'emailMode'>) => request<NotifyPrefs>('PUT', '/api/me/prefs', b),
+  uiPrefs: () => request<Record<string, unknown>>('GET', '/api/me/ui'),
+  saveUiPrefs: (b: Record<string, unknown>) => request<Record<string, unknown>>('PUT', '/api/me/ui', b),
   testEmail: () => request<{ ok: boolean }>('POST', '/api/me/test-email'),
   runAlerts: () => request<{ created: number; smtp: boolean }>('POST', '/api/alerts/run'),
 
@@ -189,15 +193,19 @@ export const api = {
     request<{ created: { id: string; movements: number }[]; removed: number }>('POST', '/api/pos/import', b),
 
   // ---- oturum ve kullanıcılar
-  authStatus: () => request<{ setupRequired: boolean; user: User | null; roles: Record<Role, string> }>('GET', '/api/auth/status'),
-  login: (username: string, password: string) => request<{ user: User }>('POST', '/api/auth/login', { username, password }),
+  authStatus: () => request<{ setupRequired: boolean; user: User | null; roles: RoleDef[] }>('GET', '/api/auth/status'),
+  login: (username: string, password: string) => request<{ user: User; roles: RoleDef[] }>('POST', '/api/auth/login', { username, password }),
   logout: () => request<{ ok: boolean }>('POST', '/api/auth/logout'),
-  setup: (b: { code: string; username: string; displayName: string; password: string }) => request<{ user: User }>('POST', '/api/auth/setup', b),
+  setup: (b: { code: string; username: string; displayName: string; password: string }) => request<{ user: User; roles: RoleDef[] }>('POST', '/api/auth/setup', b),
   changePassword: (current: string, password: string) => request<{ ok: boolean }>('POST', '/api/auth/change-password', { current, password }),
   users: () => request<User[]>('GET', '/api/users'),
   createUser: (b: { username: string; displayName: string; role: Role; password: string }) => request<User>('POST', '/api/users', b),
-  updateUser: (id: string, b: Partial<Pick<User, 'displayName' | 'role' | 'active' | 'branches'>>) => request<User>('PUT', `/api/users/${encodeURIComponent(id)}`, b),
+  updateUser: (id: string, b: Partial<Pick<User, 'displayName' | 'role' | 'active' | 'branches' | 'branchRoles'>>) => request<User>('PUT', `/api/users/${encodeURIComponent(id)}`, b),
   resetPassword: (id: string, password: string) => request<{ ok: boolean }>('POST', `/api/users/${encodeURIComponent(id)}/password`, { password }),
+  roles: () => request<RoleDef[]>('GET', '/api/roles'),
+  createRole: (b: Pick<RoleDef, 'label' | 'description' | 'perms'>) => request<RoleDef[]>('POST', '/api/roles', b),
+  updateRole: (id: string, b: Partial<Pick<RoleDef, 'label' | 'description' | 'perms'>>) => request<RoleDef[]>('PUT', `/api/roles/${encodeURIComponent(id)}`, b),
+  deleteRole: (id: string) => request<RoleDef[]>('DELETE', `/api/roles/${encodeURIComponent(id)}`),
   audit: (q: { entity?: string; entityId?: string; user?: string; from?: string; to?: string; q?: string; limit?: number } = {}) =>
     request<AuditEntry[]>('GET', `/api/audit?${qs(q)}`),
 };

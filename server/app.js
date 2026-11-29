@@ -12,7 +12,7 @@ import {
 } from './stock.js';
 import {
   authenticate, checkRateLimit, checkSetupCode, clearFailures, createSession, createUser, destroySession, finishSetup, listUsers,
-  loadSession, recordFailure, requirePerm, revokeSessions, setPassword, setupRequired, updateUser, verifyUserPassword,
+  loadSession, recordFailure, requirePerm, revokeSessions, setPassword, setupRequired, updateUser, verifyUserPassword, getUiPrefs, setUiPrefs,
 } from './auth.js';
 import { audit, entityLabel, getHistoryVersion, listAudit, listHistory, rebuildVersions, versionMap, versionedDelete, versionedPut } from './audit.js';
 import { getImage, saveImage, sendImage } from './images.js';
@@ -22,7 +22,9 @@ import { budgetProgress, listBudgets, saveBudget } from './budget.js';
 import { deleteTemplate, listTemplates, saveTemplate } from './countTemplates.js';
 import { TOOL_NAMES, ask, listReports, privacyOf, weeklyInsights } from './assistant.js';
 import { deleteSubMove, forecast, listSubMoves, recordProduction, subCount, subStock, subWaste } from './prep.js';
-import { COLLECTION_PERM, ROLES, can } from './perms.js';
+import { ADMIN, COLLECTION_PERM, PERMS, PERM_LABEL, can, canIn, isRole, listRoles, roleLabel } from './perms.js';
+import { minStocks, setMinStock } from './branchStock.js';
+import { deleteRole, ensureRoles, saveRole } from './roles.js';
 import {
   STATUS_LABEL, createPurchaseOrder, deletePurchaseOrder, listPurchaseOrders, receivePurchaseOrder, updatePurchaseOrder, usage,
 } from './purchase.js';
@@ -80,10 +82,10 @@ export function createApp() {
   }));
 
   // ------------------------------------------------------------------ kimlik doğrulama
-  app.use('/api', wrap(async (req, res, next) => { req.user = await loadSession(req, res); next(); }));
+  app.use('/api', wrap(async (req, res, next) => { await ensureRoles(); req.user = await loadSession(req, res); next(); }));
 
   app.get('/api/auth/status', (req, res) => res.json({
-    setupRequired: setupRequired(), user: req.user ?? null, roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, v.label])),
+    setupRequired: setupRequired(), user: req.user ?? null, roles: req.user ? listRoles() : [],
   }));
 
   app.post('/api/auth/setup', wrap(async (req, res) => {
@@ -92,7 +94,7 @@ export function createApp() {
     finishSetup();
     await createSession(req, res, user.id);
     await audit(null, { user, action: 'create', entity: 'users', entityId: user.id, entityName: user.username, changes: [{ f: 'İlk yönetici hesabı oluşturuldu' }] });
-    res.json({ user });
+    res.json({ user, roles: listRoles() });
   }));
 
   app.post('/api/auth/login', wrap(async (req, res) => {
@@ -103,7 +105,7 @@ export function createApp() {
     clearFailures(key);
     await createSession(req, res, user.id);
     await audit(null, { user, action: 'login', entity: 'users', entityId: user.id, entityName: user.username });
-    res.json({ user });
+    res.json({ user, roles: listRoles() });
   }));
 
   app.post('/api/auth/logout', wrap(async (req, res) => {
@@ -155,7 +157,7 @@ export function createApp() {
     res.json({ ok: true });
   }));
   app.get('/api/branches/compare', wrap(async (req, res) => {
-    if (req.user.role === 'cashier') throw httpError(403, 'Bu rapor için yetkiniz yok');
+    if (!can(req.user, 'reports')) throw httpError(403, 'Bu rapor için yetkiniz yok');
     const allowed = req.user.branches;
     res.json((await compareBranches(req.query)).filter((b) => !allowed || allowed.includes(b.branchId)));
   }));
@@ -169,27 +171,74 @@ export function createApp() {
 
   // ------------------------------------------------------------------ kullanıcı yönetimi
   app.get('/api/users', requirePerm('users'), wrap(async (_req, res) => res.json(await listUsers())));
+  // yönetici olmayan (rolüne kullanıcı yetkisi verilmiş) biri yönetici oluşturamaz, yöneticiye dokunamaz
+  const guardAdmin = async (req, targetId) => {
+    if (req.user.role === ADMIN) return;
+    if (req.body?.role === ADMIN) throw httpError(403, 'Yönetici rolünü yalnızca yöneticiler verebilir');
+    if (targetId && (await listUsers()).find((u) => u.id === targetId)?.role === ADMIN) throw httpError(403, 'Yönetici hesaplarını yalnızca yöneticiler değiştirebilir');
+  };
   app.post('/api/users', requirePerm('users'), wrap(async (req, res) => {
+    await guardAdmin(req);
     const u = await createUser({ ...req.body, mustChangePassword: true });
-    await audit(null, { user: req.user, action: 'user', entity: 'users', entityId: u.id, entityName: u.username, changes: [{ f: 'Kullanıcı oluşturuldu', to: `${u.displayName} · ${ROLES[u.role].label}` }] });
+    await audit(null, { user: req.user, action: 'user', entity: 'users', entityId: u.id, entityName: u.username, changes: [{ f: 'Kullanıcı oluşturuldu', to: `${u.displayName} · ${roleLabel(u.role)}` }] });
     res.json(u);
   }));
   app.put('/api/users/:id', requirePerm('users'), wrap(async (req, res) => {
-    if (req.params.id === req.user.id && (req.body?.active === false || (req.body?.role && req.body.role !== req.user.role))) throw httpError(400, 'Kendi rolünüzü değiştiremez veya kendinizi pasif yapamazsınız');
+    await guardAdmin(req, req.params.id);
+    if (req.params.id === req.user.id && (req.body?.active === false || (req.body?.role && req.body.role !== (req.user.baseRole ?? req.user.role)) || req.body?.branchRoles !== undefined)) throw httpError(400, 'Kendi rolünüzü değiştiremez veya kendinizi pasif yapamazsınız');
     const { before, after } = await updateUser(req.params.id, req.body ?? {});
     const changes = [];
     if (before.displayName !== after.displayName) changes.push({ f: 'Ad', from: before.displayName, to: after.displayName });
-    if (before.role !== after.role) changes.push({ f: 'Rol', from: ROLES[before.role].label, to: ROLES[after.role].label });
+    if (before.role !== after.role) changes.push({ f: 'Rol', from: roleLabel(before.role), to: roleLabel(after.role) });
     if (before.active !== after.active) changes.push({ f: 'Durum', from: before.active ? 'Aktif' : 'Pasif', to: after.active ? 'Aktif' : 'Pasif' });
+    const brName = async (ids) => { const l = await listBranches(); return (id) => l.find((b) => b.id === id)?.name ?? id; };
+    if (JSON.stringify(before.branchRoles) !== JSON.stringify(after.branchRoles)) {
+      const nm = await brName();
+      const fmt = (m) => Object.entries(m ?? {}).map(([b, r]) => `${nm(b)}: ${roleLabel(r)}`).join(', ') || 'Yok';
+      changes.push({ f: 'Şube rolleri', from: fmt(before.branchRoles), to: fmt(after.branchRoles) });
+    }
     if (JSON.stringify(before.branches) !== JSON.stringify(after.branches)) changes.push({ f: 'Şubeler', from: before.branches?.join(', ') ?? 'Tümü', to: after.branches?.join(', ') ?? 'Tümü' });
     if (changes.length) await audit(null, { user: req.user, action: 'user', entity: 'users', entityId: after.id, entityName: after.username, changes });
     res.json(after);
   }));
   app.post('/api/users/:id/password', requirePerm('users'), wrap(async (req, res) => {
+    await guardAdmin(req, req.params.id);
     await setPassword(req.params.id, req.body?.password, { mustChange: true });
     await revokeSessions(req.params.id);
     await audit(null, { user: req.user, action: 'password', entity: 'users', entityId: req.params.id, changes: [{ f: 'Şifre sıfırlandı (geçici şifre)' }] });
     res.json({ ok: true });
+  }));
+
+  // ------------------------------------------------------------------ rol tanımları (yalnızca yönetici)
+  const requireAdmin = (req, _res, next) => next(req.user.role === ADMIN ? undefined : httpError(403, 'Rolleri yalnızca yöneticiler düzenleyebilir'));
+  const permDiff = (before, after) => {
+    const b = new Set(before ?? []), a = new Set(after ?? []);
+    return [
+      ...PERMS.filter((p) => a.has(p) && !b.has(p)).map((p) => ({ f: `Yetki: ${PERM_LABEL[p]}`, from: 'Yok', to: 'Var' })),
+      ...PERMS.filter((p) => b.has(p) && !a.has(p)).map((p) => ({ f: `Yetki: ${PERM_LABEL[p]}`, from: 'Var', to: 'Yok' })),
+    ];
+  };
+  app.get('/api/roles', wrap(async (_req, res) => res.json(listRoles())));
+  app.post('/api/roles', requireAdmin, wrap(async (req, res) => {
+    const { after } = await saveRole(null, req.body ?? {});
+    await audit(null, { user: req.user, action: 'create', entity: 'roles', entityId: after.id, entityName: after.label, changes: [{ f: 'Rol oluşturuldu' }, ...permDiff([], after.perms)] });
+    res.json(listRoles());
+  }));
+  app.put('/api/roles/:id', requireAdmin, wrap(async (req, res) => {
+    const { before, after } = await saveRole(req.params.id, req.body ?? {});
+    const changes = permDiff(before.perms, after.perms);
+    if (before.label !== after.label) changes.unshift({ f: 'Ad', from: before.label, to: after.label });
+    if (before.description !== after.description) changes.push({ f: 'Açıklama', from: before.description, to: after.description });
+    if (changes.length) await audit(null, { user: req.user, action: 'update', entity: 'roles', entityId: after.id, entityName: after.label, changes });
+    res.json(listRoles());
+  }));
+  app.delete('/api/roles/:id', requireAdmin, wrap(async (req, res) => {
+    if (!isRole(req.params.id)) throw httpError(404, 'Rol bulunamadı');
+    const { before, after, reset } = await deleteRole(req.params.id);
+    await audit(null, reset
+      ? { user: req.user, action: 'reset', entity: 'roles', entityId: before.id, entityName: before.label, changes: [{ f: 'Varsayılan yetkilere döndürüldü' }, ...permDiff(before.perms, after.perms)] }
+      : { user: req.user, action: 'delete', entity: 'roles', entityId: before.id, entityName: before.label });
+    res.json(listRoles());
   }));
 
   // değişiklik geçmişi: tamamı yöneticiye; tek kaydın geçmişi herkese açık
@@ -229,6 +278,13 @@ export function createApp() {
 
   // ---- stok
   app.get('/api/stock', wrap(async (_req, res) => res.json(await stockSummary())));
+  // şubeye özel minimum stok
+  app.get('/api/stock/min', wrap(async (_req, res) => res.json(await minStocks())));
+  app.put('/api/stock/min', requirePerm('stock'), wrap(async (req, res) => {
+    const out = await setMinStock(req.body?.ingredientId, req.body?.minStock);
+    await audit(null, { user: req.user, action: 'update', entity: 'stock', entityId: req.body?.ingredientId, entityName: 'Minimum stok', changes: [{ f: req.body?.ingredientId, to: req.body?.minStock ?? null }] });
+    res.json(out);
+  }));
   app.get('/api/stock/movements', wrap(async (req, res) => res.json(await listMovements(req.query))));
   const MOVE = { purchase: 'Mal girişi', waste: 'Fire', adjust: 'Düzeltme', count: 'Sayım' };
   app.post('/api/stock/movements', requirePerm('stock'), wrap(async (req, res) => {
@@ -277,7 +333,7 @@ export function createApp() {
   }));
 
   // ---- varyans (okuma; kasa dışındaki herkes)
-  const notCashier = (req, _res, next) => next(req.user.role === 'cashier' ? httpError(403, 'Bu rapor için yetkiniz yok') : undefined);
+  const notCashier = (req, _res, next) => next(can(req.user, 'reports') ? undefined : httpError(403, 'Bu rapor için yetkiniz yok'));
   app.get('/api/stock/count-dates', notCashier, wrap(async (_req, res) => res.json(await countDates())));
   app.get('/api/stock/variance', notCashier, wrap(async (req, res) => res.json(await variance(req.query))));
 
@@ -320,6 +376,8 @@ export function createApp() {
   app.post('/api/notifications/read', wrap(async (req, res) => { await markRead(req.user, req.body ?? {}); res.json({ ok: true }); }));
   app.get('/api/me/prefs', wrap(async (req, res) => res.json(await getPrefs(req.user))));
   app.put('/api/me/prefs', wrap(async (req, res) => res.json(await setPrefs(req.user, req.body ?? {}))));
+  app.get('/api/me/ui', wrap(async (req, res) => res.json(await getUiPrefs(req.user.id))));
+  app.put('/api/me/ui', wrap(async (req, res) => res.json(await setUiPrefs(req.user.id, req.body))));
   app.post('/api/me/test-email', wrap(async (req, res) => { await sendTestMail(req.user); res.json({ ok: true }); }));
   app.post('/api/alerts/run', requirePerm('users'), wrap(async (_req, res) => res.json({ created: (await evaluateAlerts()).length, smtp: mailEnabled() })));
 
@@ -446,9 +504,21 @@ export function createApp() {
     if (!COLLECTIONS.includes(collection)) throw httpError(404, `Bilinmeyen koleksiyon: ${collection}`);
     return COLLECTION_PERM[collection];
   };
+  /**
+   * Bir şubeye bağlı menüyü değiştirme yetkisi o şubedeki role göre verilir (seçili şubeden bağımsız):
+   * Beykoz'da menü yetkisi olan, Merkez'de izleyici olan biri yalnızca Beykoz menüsünü değiştirebilir.
+   */
+  const allowedFor = async (req, collection, id) => {
+    const perm = collPerm(collection);
+    if (collection !== 'menus') return can(req.user, perm);
+    const owners = (await listBranches()).filter((b) => b.menuId === id).map((b) => b.id);
+    if (!owners.length) return can(req.user, perm);
+    const base = { ...req.user, role: req.user.baseRole ?? req.user.role };
+    return owners.some((b) => canIn(base, perm, b));
+  };
   app.put('/api/:collection/:id', wrap(async (req, res) => {
     const { collection, id } = req.params;
-    if (!can(req.user, collPerm(collection))) throw httpError(403, `${entityLabel(collection)} kayıtlarını değiştirme yetkiniz yok`);
+    if (!(await allowedFor(req, collection, id))) throw httpError(403, `${entityLabel(collection)} kayıtlarını değiştirme yetkiniz yok`);
     if (!req.body || req.body.id !== id) throw httpError(400, 'Gövdedeki id ile adres uyuşmuyor');
     const sort = Number(req.query.sort);
     const version = await versionedPut({ user: req.user, collection, id, value: req.body, sort: Number.isFinite(sort) ? sort : 0, expected: expectedVersion(req), force: isForce(req) });
@@ -456,7 +526,7 @@ export function createApp() {
   }));
   app.delete('/api/:collection/:id', wrap(async (req, res) => {
     const { collection, id } = req.params;
-    if (!can(req.user, collPerm(collection))) throw httpError(403, `${entityLabel(collection)} kayıtlarını silme yetkiniz yok`);
+    if (!(await allowedFor(req, collection, id))) throw httpError(403, `${entityLabel(collection)} kayıtlarını silme yetkiniz yok`);
     await versionedDelete({ user: req.user, collection, id, expected: expectedVersion(req), force: isForce(req) });
     res.json({ ok: true });
   }));

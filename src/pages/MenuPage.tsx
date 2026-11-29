@@ -145,8 +145,8 @@ export default function MenuPage() {
                           {r.product && r.product.lines.length > 0 && (() => { const al = productNutrition(engine, r.product.id).allergens; return al.length ? <p className="text-[11px] text-amber-700 dark:text-amber-400">{al.map((a) => ALLERGEN_LABEL[a]).join(' · ')}</p> : null; })()}
                           {r.hidden && (
                             <span className="ml-2 inline-flex items-center gap-1">
-                              <Badge tone="amber">{r.hidden === 'inactive' ? 'Pasif' : 'Menüde gizli'}</Badge>
-                              <button className="inline-flex items-center gap-0.5 text-xs text-brand-700 hover:underline" onClick={() => st.setProductFlags([r.item.productId], { archived: false, hideInMenu: false })}>
+                              <Badge tone="amber">{r.hidden === 'inactive' ? 'Pasif' : 'Bu menüde gizli'}</Badge>
+                              <button className="inline-flex items-center gap-0.5 text-xs text-brand-700 hover:underline" onClick={() => { if (r.hidden === 'inactive') st.setProductFlags([r.item.productId], { archived: false }); st.setMenuItemsHidden(menu.id, [r.item.productId], false); }}>
                                 <Eye className="h-3 w-3" />{r.hidden === 'inactive' ? 'Aktif yap ve göster' : 'Göster'}
                               </button>
                             </span>
@@ -211,6 +211,12 @@ function RowMenu({ menuId, row }: { menuId: string; row: MenuRow }) {
               st.updateMenuItem(menuId, row.categoryId, row.item.productId, { price: roundUp(row.a.recommended, useStore.getState().settings.roundTo), oldPrice: row.item.price ?? row.item.oldPrice });
               setOpen(false);
             }}>Tavsiye fiyatı uygula</button>
+            {row.hidden !== 'inactive' && (
+              <button className="block w-full px-3 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-slate-700" title="Ürün yalnızca bu menüde gizlenir; diğer şubelerin menüleri etkilenmez"
+                onClick={() => { st.setMenuItemsHidden(menuId, [row.item.productId], !row.item.hidden); setOpen(false); }}>
+                {row.item.hidden ? 'Bu menüde göster' : 'Bu menüde gizle'}
+              </button>
+            )}
             <button className="block w-full px-3 py-1.5 text-left text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950" onClick={() => { st.removeMenuItem(menuId, row.categoryId, row.item.productId); setOpen(false); }}>Menüden çıkar</button>
           </div>
         </>
@@ -226,7 +232,9 @@ function AddItemModal({ menuId, catId, onClose }: { menuId: string; catId: strin
   const st = useStore.getState();
   const nav = useNavigate();
   const [q, setQ] = useState('');
-  const inMenu = new Set(menu?.categories.find((c) => c.id === catId)?.items.map((i) => i.productId));
+  const catItems = menu?.categories.find((c) => c.id === catId)?.items ?? [];
+  const inMenu = new Set(catItems.map((i) => i.productId));
+  const hiddenHere = new Set(catItems.filter((i) => i.hidden).map((i) => i.productId));
   const list = products.filter((p) => !p.archived && trIncludes(p.name, q));
   return (
     <Modal open={!!catId} onClose={onClose} title="Menüye ürün ekle" size="lg">
@@ -244,7 +252,7 @@ function AddItemModal({ menuId, catId, onClose }: { menuId: string; catId: strin
           <button key={p.id} disabled={inMenu.has(p.id)} onClick={() => catId && st.addMenuItem(menuId, catId, p.id, roundUp(engine.productCost(p.id) * st.settings.recommendedMultiplier, st.settings.roundTo))}
             className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-40 dark:hover:bg-slate-800">
             <span className="font-medium">{p.name}</span>
-            <span className="tabular-nums text-slate-500">{inMenu.has(p.id) ? (p.hideInMenu ? 'Eklendi (gizli)' : 'Eklendi') : money(engine.productCost(p.id))}</span>
+            <span className="tabular-nums text-slate-500">{inMenu.has(p.id) ? (hiddenHere.has(p.id) ? 'Eklendi (gizli)' : 'Eklendi') : money(engine.productCost(p.id))}</span>
           </button>
         ))}
       </div>

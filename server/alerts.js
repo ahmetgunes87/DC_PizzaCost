@@ -8,6 +8,8 @@ import { aiEnabled } from './ai.js';
 import { hasReportThisWeek, privacyOf, weeklyInsights } from './assistant.js';
 import { affectedProducts, productFoodCosts } from './costing.js';
 import { httpError } from './repo.js';
+import { can } from './perms.js';
+import { withBranchMins } from './branchStock.js';
 
 /**
  * Fiyat ve maliyet alarmları.
@@ -21,9 +23,12 @@ import { httpError } from './repo.js';
 
 export const KINDS = ['price', 'foodcost', 'stock', 'variance', 'budget', 'insight'];
 export const KIND_LABEL = { price: 'Hammadde zammı', foodcost: 'Food cost eşiği', stock: 'Düşük stok', variance: 'Sayım kaybı', budget: 'Bütçe sapması', insight: 'Haftalık içgörü' };
+/** Varsayılan rollerin ilk açılıştaki bildirim türleri; diğer roller tümünü alır */
 const ROLE_KINDS = {
   admin: KINDS, chef: ['price', 'foodcost'], purchasing: ['price', 'stock', 'variance', 'budget'], viewer: ['price', 'foodcost', 'stock', 'variance', 'budget', 'insight'], cashier: [],
 };
+/** Raporları göremeyen rol bildirim almaz; görebilen her türü seçebilir */
+const allowedKinds = (user) => (can(user, 'reports') ? KINDS : []);
 export const EMAIL_MODES = ['off', 'instant', 'daily', 'weekly'];
 const p1 = (v) => `%${(Math.round(v * 10) / 10).toLocaleString('tr-TR')}`;
 const money = (v) => `${(Math.round(v * 100) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
@@ -32,8 +37,8 @@ const money = (v) => `${(Math.round(v * 100) / 100).toLocaleString('tr-TR', { mi
 export function prefsOf(user, raw) {
   let p = {};
   try { p = raw ? JSON.parse(raw) : {}; } catch { /* bozuk tercih → varsayılan */ }
-  const allowed = ROLE_KINDS[user.role] ?? [];
-  const kinds = Array.isArray(p.kinds) ? p.kinds.filter((k) => allowed.includes(k)) : allowed;
+  const allowed = allowedKinds(user);
+  const kinds = (Array.isArray(p.kinds) ? p.kinds : ROLE_KINDS[user.role] ?? KINDS).filter((k) => allowed.includes(k));
   return { kinds, allowed, emailMode: EMAIL_MODES.includes(p.emailMode) ? p.emailMode : 'off' };
 }
 
@@ -48,7 +53,7 @@ export async function setPrefs(user, { email, kinds, emailMode }) {
   if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw httpError(400, 'Geçersiz e-posta adresi');
   if (emailMode && !EMAIL_MODES.includes(emailMode)) throw httpError(400, 'Geçersiz e-posta sıklığı');
   if (emailMode && emailMode !== 'off' && !e) throw httpError(400, 'E-posta bildirimi için adres girin');
-  const allowed = ROLE_KINDS[user.role] ?? [];
+  const allowed = allowedKinds(user);
   const prefs = { kinds: (Array.isArray(kinds) ? kinds : allowed).filter((k) => allowed.includes(k)), emailMode: emailMode ?? 'off' };
   const pool = await getPool();
   await pool.request().input('id', sql.NVarChar(64), user.id).input('e', sql.NVarChar(200), e || null).input('p', sql.NVarChar(sql.MAX), JSON.stringify(prefs))
@@ -276,7 +281,7 @@ export async function evaluateAlerts() {
       if (s.alertLowStock !== false) {
         const stock = new Map((await stockSummary()).map((r) => [r.ingredientId, r.qty]));
         const low = [];
-        for (const i of data.ingredients) {
+        for (const i of await withBranchMins(data.ingredients, branch.Id)) {
           if (!(i.minStock > 0)) continue;
           const k = bk(`stock:${i.id}`);
           const q = stock.get(i.id) ?? 0;
