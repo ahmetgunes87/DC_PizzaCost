@@ -124,7 +124,8 @@ function config() {
   const missing = [!host && 'DB_SERVER', !database && 'DB_DATABASE'].filter(Boolean);
   if (missing.length) throw new Error(`.env dosyasında eksik ayar: ${missing.join(', ')} (bkz. .env.example)`);
   // "SUNUCU,PORT" veya "SUNUCU:PORT" biçimi de desteklenir; MYSQL_PORT önceliklidir
-  const [h, portInHost] = host.split(/[,:]/).map((x) => x.trim());
+  // panelden kopyalanan "http://sunucu/" biçimi de kabul edilir
+  const [h, portInHost] = host.trim().replace(/^[a-z]+:\/\//i, '').replace(/\/+$/, '').split(/[,:]/).map((x) => x.trim());
   const portStr = process.env.MYSQL_PORT || portInHost || process.env.DB_PORT;
   return {
     host: h,
