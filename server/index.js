@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrate } from './schema.js';
 import { dbTarget } from './db.js';
+import { logNetworkCheck } from './netcheck.js';
 import { isEmpty, readSeed, replaceAll } from './repo.js';
 import { rebuildVersions, versionsEmpty } from './audit.js';
 import { SETUP_CODE_FILE, prepareSetup } from './auth.js';
@@ -44,6 +45,11 @@ async function start() {
     if (process.env.BASIC_AUTH_USER && process.env.BASIC_AUTH_PASSWORD) console.log('Basic Auth koruması açık.');
   } catch (e) {
     console.error('\nVeritabanına bağlanılamadı veya şema oluşturulamadı:\n ', e.message, '\n.env ayarlarını kontrol edin.\n');
+    if (/ETIMEDOUT|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|Failed to connect/i.test(`${e.code} ${e.message}`)) {
+      const t = dbTarget().split('/')[0];
+      const i = t.lastIndexOf(':');
+      await logNetworkCheck(t.slice(0, i), Number(t.slice(i + 1))).catch(() => {});
+    }
   }
   if (process.env.ALERTS !== 'off') startAlertLoop();
   createApp().listen(PORT, () => console.log(`API hazır: http://localhost:${PORT}${existsSync(DIST) ? '  (arayüz de buradan sunuluyor)' : ''}`));
