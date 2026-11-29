@@ -50,6 +50,7 @@ public interface IAppDbContext
     DbSet<Notification> Notifications { get; }
     DbSet<NotificationRead> NotificationReads { get; }
     DbSet<AlertState> AlertState { get; }
+    DbSet<CostApp.Domain.Assistant.AssistantReport> AssistantReports { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 

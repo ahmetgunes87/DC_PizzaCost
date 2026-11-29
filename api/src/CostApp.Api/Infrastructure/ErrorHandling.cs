@@ -16,6 +16,8 @@ internal sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<Erro
         {
             var (status, message, details) = e switch
             {
+                CostApp.Application.Abstractions.AiException ai => (ai.Status, ai.Message, null),
+                CostApp.Application.Notifications.BadGatewayException bg => (502, bg.Message, null),
                 NotFoundException nf => (404, nf.Message, null),
                 CostApp.Application.Identity.UnauthorizedLoginException l => (401, l.Message, null),
                 CostApp.Application.Identity.TooManyRequestsException t => (429, t.Message, null),

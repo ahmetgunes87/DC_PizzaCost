@@ -15,5 +15,6 @@
     <PackageReference Include="ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" />
     <PackageReference Include="MailKit" />
+    <PackageReference Include="Anthropic" />
   </ItemGroup>
 </Project>

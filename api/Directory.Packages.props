@@ -20,6 +20,8 @@
     <PackageVersion Include="ZiggyCreatures.FusionCache.Serialization.SystemTextJson" Version="2.10.0" />
     <PackageVersion Include="ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis" Version="2.10.0" />
     <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="$(AspNetVersion)" />
+    <!-- yapay zeka (resmî Anthropic SDK) -->
+    <PackageVersion Include="Anthropic" Version="13.14.0" />
     <!-- e-posta -->
     <PackageVersion Include="MailKit" Version="4.18.2" />
     <!-- test -->

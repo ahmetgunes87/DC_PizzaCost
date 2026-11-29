@@ -50,6 +50,7 @@ public sealed class CostAppDbContext : DbContext, IUnitOfWork, IAppDbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationRead> NotificationReads => Set<NotificationRead>();
     public DbSet<AlertState> AlertState => Set<AlertState>();
+    public DbSet<CostApp.Domain.Assistant.AssistantReport> AssistantReports => Set<CostApp.Domain.Assistant.AssistantReport>();
 
     public async Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct = default)
     {

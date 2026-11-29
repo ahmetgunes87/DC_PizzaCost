@@ -50,6 +50,7 @@ api.MapSystemInfo();
 api.MapAdminEndpoints();
 api.MapOperationsEndpoints();
 api.MapNotificationEndpoints(app.Environment);
+api.MapAiEndpoints(app.Environment);
 api.MapDataEndpoints();
 app.MapFallback("/api/{**rest}", () => Results.Json(new { error = "Bulunamadı" }, statusCode: 404));
 app.MapFallbackToFile("index.html");

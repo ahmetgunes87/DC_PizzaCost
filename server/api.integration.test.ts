@@ -563,8 +563,17 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
       expect((await call('POST', '/api/assistant/reports', undefined, { cookie: viewer })).status).toBe(403);
       expect((await call('GET', '/api/assistant/reports', undefined, { cookie: viewer })).status).toBe(200);
     } finally { process.env.ANTHROPIC_API_KEY = saved; }
-    const { runTool } = await import('./assistant.js');
-    const { runInBranch } = await import('./branch.js');
+    // dış sunucuda araç test ucu üzerinden (yalnızca Testing ortamında açık)
+    const { runTool, runInBranch } = external
+      ? {
+        runTool: async (name: string, input: any) => {
+          const r = await call('POST', '/api/testing/assistant-tool', { name, input }, { cookie: admin });
+          if (r.status !== 200) throw new Error(r.body?.error ?? String(r.status));
+          return r.body;
+        },
+        runInBranch: (_b: string, fn: () => any) => fn(),
+      }
+      : { runTool: (await import('./assistant.js')).runTool, runInBranch: (await import('./branch.js')).runInBranch };
     const m = await runInBranch('main', () => runTool('menu_items', { category: '' }));
     expect(m.items[0]).toMatchObject({ name: expect.any(String), link: expect.stringMatching(/^#\/urunler\//) });
     // gizlilik: fiyat kapatılınca fiyat gerektiren araçlar yok
