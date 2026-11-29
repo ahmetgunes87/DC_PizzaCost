@@ -15,12 +15,15 @@ function config() {
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length) throw new Error(`.env dosyasında eksik ayar: ${missing.join(', ')} (bkz. .env.example)`);
 
-  // "SUNUCU\INSTANCE" biçimini destekle
-  const [server, instanceName] = process.env.DB_SERVER.split('\\');
+  // "SUNUCU\INSTANCE" ve "SUNUCU,PORT" biçimlerini destekle
+  const [hostPart, portInServer] = process.env.DB_SERVER.split(',').map((x) => x.trim());
+  const [server, instanceName] = hostPart.split('\\');
+  // Bazı barındırmalar DB_PORT'u kendi (ör. MySQL 3306) değeriyle ezer: MSSQL_PORT veya "SUNUCU,PORT" önceliklidir
+  const portStr = process.env.MSSQL_PORT || portInServer || process.env.DB_PORT;
   const cfg = {
     server,
     database: process.env.DB_DATABASE,
-    port: process.env.DB_PORT ? Number(process.env.DB_PORT) : instanceName ? undefined : 1433,
+    port: portStr ? Number(portStr) : instanceName ? undefined : 1433,
     pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
     connectionTimeout: 15000,
     requestTimeout: 60000,
@@ -42,6 +45,11 @@ function config() {
     cfg.password = process.env.DB_PASSWORD;
   }
   return cfg;
+}
+
+/** Günlük için bağlantı hedefi (şifresiz): sunucu:port/veritabanı */
+export function dbTarget() {
+  try { const c = config(); return `${c.server}${c.options.instanceName ? '\\' + c.options.instanceName : ''}:${c.port ?? 'instance'}/${c.database}`; } catch (e) { return e.message; }
 }
 
 let poolPromise = null;

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrate } from './schema.js';
+import { dbTarget } from './db.js';
 import { isEmpty, readSeed, replaceAll } from './repo.js';
 import { rebuildVersions, versionsEmpty } from './audit.js';
 import { SETUP_CODE_FILE, prepareSetup } from './auth.js';
@@ -19,7 +20,7 @@ const off = (v) => /^(0|false|no|hayir|hayır)$/i.test(v ?? '');
 async function start() {
   try {
     if (!off(process.env.DB_AUTO_MIGRATE)) {
-      console.log('Veritabanı şeması kontrol ediliyor…');
+      console.log(`Veritabanı şeması kontrol ediliyor… (${dbTarget()})`);
       await migrate();
     }
     // Excel başlangıç verisi yalnızca açıkça istenirse yüklenir (canlı ortamda ayar unutulursa veri basılmasın)
