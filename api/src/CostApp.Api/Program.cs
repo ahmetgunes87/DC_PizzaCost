@@ -23,6 +23,8 @@ builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddSingleton(new CostApp.Application.Identity.SetupCode(Path.Combine(builder.Environment.ContentRootPath, "logs", "ilk-kurulum-kodu.txt")));
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddSingleton<AlertScheduler>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AlertScheduler>());
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 30 * 1024 * 1024);
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 30 * 1024 * 1024);
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -36,15 +38,18 @@ app.UseForwardedHeaders();
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.UseCostAppSecurity();
 app.UseSessions();
+app.UseAlertTrigger();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapSystemEndpoints();
 app.MapAuthEndpoints();
+app.MapQrMenu();
 var api = app.MapGroup("/api").RequireSession();
 api.MapSystemInfo();
 api.MapAdminEndpoints();
 api.MapOperationsEndpoints();
+api.MapNotificationEndpoints(app.Environment);
 api.MapDataEndpoints();
 app.MapFallback("/api/{**rest}", () => Results.Json(new { error = "Bulunamadı" }, statusCode: 404));
 app.MapFallbackToFile("index.html");

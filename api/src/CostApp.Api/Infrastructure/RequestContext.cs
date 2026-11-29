@@ -26,9 +26,9 @@ internal static class ContextKeys
 }
 
 /// <summary>İsteğin şubesi (kimlik katmanı çözer; çözülmemişse ana şube).</summary>
-internal sealed class HttpCurrentBranch(IHttpContextAccessor http) : ICurrentBranch
+internal sealed class HttpCurrentBranch(IHttpContextAccessor http, BranchOverride over) : ICurrentBranch
 {
-    public string Id => http.HttpContext?.Items[ContextKeys.Branch] as string ?? Branch.MainId;
+    public string Id => over.Id ?? http.HttpContext?.Items[ContextKeys.Branch] as string ?? Branch.MainId;
 }
 
 internal sealed class HttpCurrentUser(IHttpContextAccessor http) : ICurrentUser

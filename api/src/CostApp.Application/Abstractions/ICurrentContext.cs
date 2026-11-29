@@ -20,3 +20,17 @@ public interface ICurrentBranch
 {
     string Id { get; }
 }
+
+/// <summary>İstekten bağımsız işlerde (alarm değerlendirmesi, haftalık rapor) şube seçimi; HTTP şubesinden önceliklidir.</summary>
+public sealed class BranchOverride
+{
+    public string? Id { get; set; }
+
+    public async Task<T> RunAsync<T>(string branchId, Func<Task<T>> work)
+    {
+        var prev = Id;
+        Id = branchId;
+        try { return await work(); }
+        finally { Id = prev; }
+    }
+}

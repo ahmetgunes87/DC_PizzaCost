@@ -3,6 +3,7 @@ using CostApp.Domain.Catalog;
 using CostApp.Domain.Documents;
 using CostApp.Domain.Identity;
 using CostApp.Domain.Media;
+using CostApp.Domain.Notifications;
 using CostApp.Domain.Inventory;
 using CostApp.Domain.Planning;
 using CostApp.Domain.Purchasing;
@@ -46,6 +47,9 @@ public interface IAppDbContext
     DbSet<InvoiceMapping> InvoiceMappings { get; }
     DbSet<InvoicePdfTemplate> InvoicePdfTemplates { get; }
     DbSet<Budget> Budgets { get; }
+    DbSet<Notification> Notifications { get; }
+    DbSet<NotificationRead> NotificationReads { get; }
+    DbSet<AlertState> AlertState { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 

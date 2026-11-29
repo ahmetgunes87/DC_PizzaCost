@@ -31,6 +31,10 @@ public static class DependencyInjection
         services.AddScoped<Purchasing.InvoiceService>();
         services.AddScoped<Planning.BudgetService>();
         services.AddScoped<ReportService>();
+        services.AddScoped<Abstractions.BranchOverride>();
+        services.AddScoped<Notifications.NotificationService>();
+        services.AddScoped<Notifications.AlertService>();
+        services.AddScoped<QrMenuService>();
         services.AddScoped<IDataSection, Inventory.InventoryDataSection>();
         services.AddScoped<IBranchUsage, Inventory.InventoryBranchUsage>();
         foreach (var t in typeof(ICollectionStore).Assembly.GetTypes().Where(t => t is { IsAbstract: false, IsClass: true } && typeof(ICollectionStore).IsAssignableFrom(t)))

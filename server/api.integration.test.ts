@@ -715,7 +715,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
   });
 
   it('alarmlar: zam (etkilenen ürünlerle), düşük stok; kullanıcı bazında okundu; e-posta; tekrar yok', async () => {
-    const { outbox } = await import('./alerts.js');
+    const { outbox: localOutbox } = external ? { outbox: [] } : await import('./alerts.js');
     const run = async () => (await call('POST', '/api/alerts/run', undefined, { cookie: admin })).body;
     expect((await call('POST', '/api/alerts/run', undefined, { cookie: chef })).status).toBe(403);
     await run(); // ilk çalışma yalnızca durumu kaydeder
@@ -743,6 +743,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     expect(n.body).toMatch(/maliyet [\d.,]+ ₺ → [\d.,]+ ₺/);
     expect(n.read).toBe(false);
     expect(chefList.unread).toBeGreaterThanOrEqual(1);
+    const outbox = external ? (await call('GET', '/api/testing/outbox', undefined, { cookie: admin })).body : localOutbox;
     expect(outbox.some((m: any) => m.to === 'yonetici@example.com' && m.subject.includes(ing.name))).toBe(true);
     expect((await call('GET', '/api/notifications', undefined, { cookie: cashier })).body).toEqual({ items: [], unread: 0 });
 

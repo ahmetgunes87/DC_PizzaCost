@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<CostAppDbContext>());
         services.AddSingleton<IPasswordHasher, Security.PasswordHasher>();
         services.AddHttpClient<IAiClient, Ai.ClaudeClient>(c => c.Timeout = TimeSpan.FromMinutes(3));
+        services.AddSingleton<IMailSender, Mail.SmtpMailSender>();
         services.AddSingleton<Application.Data.ISeedSource>(new Data.FileSeedSource(Path.Combine(AppContext.BaseDirectory, "seed.json")));
         services.AddSingleton<DatabaseInitializer>();
 

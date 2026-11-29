@@ -6,6 +6,7 @@ using CostApp.Domain.Catalog;
 using CostApp.Domain.Documents;
 using CostApp.Domain.Identity;
 using CostApp.Domain.Media;
+using CostApp.Domain.Notifications;
 using CostApp.Domain.Inventory;
 using CostApp.Domain.Planning;
 using CostApp.Domain.Purchasing;
@@ -46,6 +47,9 @@ public sealed class CostAppDbContext : DbContext, IUnitOfWork, IAppDbContext
     public DbSet<InvoiceMapping> InvoiceMappings => Set<InvoiceMapping>();
     public DbSet<InvoicePdfTemplate> InvoicePdfTemplates => Set<InvoicePdfTemplate>();
     public DbSet<Budget> Budgets => Set<Budget>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<NotificationRead> NotificationReads => Set<NotificationRead>();
+    public DbSet<AlertState> AlertState => Set<AlertState>();
 
     public async Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct = default)
     {

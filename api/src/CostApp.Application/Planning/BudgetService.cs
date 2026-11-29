@@ -32,6 +32,20 @@ public sealed class BudgetService(IAppDbContext db, ICurrentBranch branch, ICloc
         return b;
     }
 
+    public sealed record Target(decimal? Revenue, decimal? FoodCostPct, decimal? Purchases);
+    public sealed record Progress(string Month, int DaysInMonth, int Elapsed, Target? Target, decimal Revenue, decimal Cost, decimal? FoodCostPct, decimal Purchases, decimal? ForecastPurchases);
+
+    /// <summary>Alarm değerlendirmesi için ilerleme özeti.</summary>
+    public async Task<Progress> ProgressDataAsync(string? month, CancellationToken ct)
+    {
+        var o = System.Text.Json.JsonSerializer.SerializeToNode(await ProgressAsync(month, ct), Common.Json.Options)!;
+        decimal? D(System.Text.Json.Nodes.JsonNode? n) => n is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<decimal>(out var d) ? d : null;
+        var t = o["target"];
+        return new Progress(o["month"]!.ToString(), (int)D(o["daysInMonth"])!, (int)D(o["elapsed"])!,
+            t is null ? null : new Target(D(t["revenue"]), D(t["foodCostPct"]), D(t["purchases"])),
+            D(o["actual"]!["revenue"]) ?? 0, D(o["actual"]!["cost"]) ?? 0, D(o["actual"]!["foodCostPct"]), D(o["actual"]!["purchases"]) ?? 0, D(o["forecast"]?["purchases"]));
+    }
+
     /// <summary>Ayın ilerlemesi. Alış tutarı = mal girişi miktarı / paket miktarı × paket fiyatı (KDV hariç).</summary>
     public async Task<object> ProgressAsync(string? month, CancellationToken ct)
     {

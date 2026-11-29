@@ -173,17 +173,22 @@ public sealed class StockService(IAppDbContext db, ICurrentBranch branch, IClock
 
     // ---------------------------------------------------------------- varyans
     /// <summary>Sayım yapılan günler (son 60) ve o gün sayılan hammadde sayısı.</summary>
-    public async Task<List<object>> CountDatesAsync(CancellationToken ct)
+    public sealed record CountDate(string Date, int Items);
+
+    public async Task<List<CountDate>> CountDatesAsync(CancellationToken ct)
     {
         var rows = await db.StockMovements.AsNoTracking().Where(m => m.MoveType == MoveTypes.Count).Select(m => new { m.MoveDate, m.IngredientId }).ToListAsync(ct);
         return [.. rows.GroupBy(r => r.MoveDate).OrderByDescending(g => g.Key).Take(60)
-            .Select(g => (object)new { date = Input.Iso(g.Key), items = g.Select(x => x.IngredientId).Distinct().Count() })];
+            .Select(g => new CountDate(Input.Iso(g.Key), g.Select(x => x.IngredientId).Distinct().Count()))];
     }
+
+    public sealed record VarianceRow(string IngredientId, decimal Opening, decimal Closing, decimal Purchased, decimal Adjusted, decimal Sold, decimal Wasted,
+        decimal Unexplained, bool Counted, bool CountedBefore, string? LastCount);
 
     /// <summary>
     /// Dönem varyansı: açılış = from günü sonundaki stok, kapanış = to günü sonundaki stok; açıklanamayan kayıp = dönemdeki sayım farklarının eksisi.
     /// </summary>
-    public async Task<List<object>> VarianceAsync(string? from, string? to, CancellationToken ct)
+    public async Task<List<VarianceRow>> VarianceAsync(string? from, string? to, CancellationToken ct)
     {
         var f = Input.Date(from);
         var t = Input.Date(to);
@@ -193,17 +198,13 @@ public sealed class StockService(IAppDbContext db, ICurrentBranch branch, IClock
         {
             var period = g.Where(x => x.MoveDate > f).ToList();
             var counts = period.Where(x => x.MoveType == MoveTypes.Count).ToList();
-            return (object)new
-            {
-                ingredientId = g.Key, opening = g.Where(x => x.MoveDate <= f).Sum(x => x.Qty), closing = g.Sum(x => x.Qty),
-                purchased = period.Where(x => x.MoveType == MoveTypes.Purchase).Sum(x => x.Qty),
-                adjusted = period.Where(x => x.MoveType is MoveTypes.Adjust or MoveTypes.Transfer).Sum(x => x.Qty),
-                sold = -period.Where(x => x.MoveType is MoveTypes.Sale or MoveTypes.Prep).Sum(x => x.Qty),
-                wasted = -period.Where(x => x.MoveType == MoveTypes.Waste).Sum(x => x.Qty),
-                unexplained = -counts.Sum(x => x.Qty), counted = counts.Count > 0,
-                countedBefore = g.Any(x => x.MoveDate <= f && x.MoveType == MoveTypes.Count),
-                lastCount = counts.Count > 0 ? Input.Iso(counts.Max(x => x.MoveDate)) : null,
-            };
+            return new VarianceRow(g.Key, g.Where(x => x.MoveDate <= f).Sum(x => x.Qty), g.Sum(x => x.Qty),
+                period.Where(x => x.MoveType == MoveTypes.Purchase).Sum(x => x.Qty),
+                period.Where(x => x.MoveType is MoveTypes.Adjust or MoveTypes.Transfer).Sum(x => x.Qty),
+                -period.Where(x => x.MoveType is MoveTypes.Sale or MoveTypes.Prep).Sum(x => x.Qty),
+                -period.Where(x => x.MoveType == MoveTypes.Waste).Sum(x => x.Qty),
+                -counts.Sum(x => x.Qty), counts.Count > 0, g.Any(x => x.MoveDate <= f && x.MoveType == MoveTypes.Count),
+                counts.Count > 0 ? Input.Iso(counts.Max(x => x.MoveDate)) : null);
         })];
     }
 

@@ -18,7 +18,7 @@ if [ "${DB:-sqlite}" = "mysql" ]; then
 else
   export Database__Provider=Sqlite Database__ConnectionString="Data Source=$WORK/contract.db"
 fi
-export DB_AUTO_SEED=true ALERTS=off SMTP_HOST=json ASPNETCORE_ENVIRONMENT=Testing
+export DB_AUTO_SEED=true ALERTS=on SMTP_HOST=json ASPNETCORE_ENVIRONMENT=Testing
 (cd src/CostApp.Api && dotnet run --no-build --no-launch-profile --urls "http://127.0.0.1:$PORT" --contentRoot "$WORK" > "$WORK/server.log" 2>&1) &
 PID=$!
 for _ in $(seq 1 90); do curl -s "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break; sleep 1; done
