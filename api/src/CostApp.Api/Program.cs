@@ -88,6 +88,9 @@ static async Task InitializeDatabase(WebApplication app)
     {
         // uygulama yine de açılır (ön yüz ve hata mesajları görünür); ağ engelini ayırt etmek için teşhis yazılır
         log.LogError("Veritabanına bağlanılamadı veya şema oluşturulamadı: {Message}", e.GetBaseException().Message);
+        if (e.GetBaseException().Message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+            log.LogError("Bu önekle ({Prefix}) başka bir uygulamanın tabloları var (ör. eski Node.js sürümü). appsettings.Production.json içinde Database:TablePrefix için farklı bir önek verin (ör. \"pc_\").",
+                app.Configuration["Database:TablePrefix"] ?? "cost_");
         var target = LegacyEnvironment.Describe(db).Split(' ').ElementAtOrDefault(1)?.Split('/')[0];
         if (target is not null && target.LastIndexOf(':') is var i and > 0 && int.TryParse(target[(i + 1)..], out var dbPort))
             await NetworkCheck.LogAsync(target[..i], dbPort, log);
