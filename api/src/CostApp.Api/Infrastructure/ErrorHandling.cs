@@ -17,12 +17,16 @@ internal sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<Erro
             var (status, message, details) = e switch
             {
                 NotFoundException nf => (404, nf.Message, null),
+                CostApp.Application.Identity.UnauthorizedLoginException l => (401, l.Message, null),
+                CostApp.Application.Identity.TooManyRequestsException t => (429, t.Message, null),
+                PayloadTooLargeException p => (413, p.Message, null),
                 ConflictException c => (409, c.Message, c.Details),
                 ForbiddenException f => (403, f.Message, null),
                 UnauthorizedAccessException => (401, "Oturum açmanız gerekiyor", null),
                 DomainException d => (400, d.Message, null),
                 DbUpdateConcurrencyException => (409, "Bu kayıt siz düzenlerken başka bir kullanıcı tarafından değiştirildi", (object?)null),
                 BadHttpRequestException b => (b.StatusCode, "Geçersiz istek", null),
+                System.Text.Json.JsonException => (400, "Geçersiz JSON", null),
                 _ => (500, "Beklenmeyen bir hata oluştu", null),
             };
             if (status >= 500) log.LogError(e, "[api] {Method} {Path}", ctx.Request.Method, ctx.Request.Path);

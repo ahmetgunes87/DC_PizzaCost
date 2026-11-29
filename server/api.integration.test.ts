@@ -12,7 +12,9 @@ import seed from '../src/data/seed.json';
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 180000 });
 
-const run = process.env.DB_INTEGRATION === '1' && /e2e|test/i.test(process.env.DB_DATABASE ?? '');
+// API_BASE verilirse test dışarıda çalışan bir sunucuya (ör. .NET API) yöneltilir: sözleşme testi
+const external = process.env.API_BASE ?? '';
+const run = !!external || (process.env.DB_INTEGRATION === '1' && /e2e|test/i.test(process.env.DB_DATABASE ?? ''));
 
 type Res = { status: number; body: any; cookie?: string };
 const PERMS_ALL = ['reports', 'ingredients', 'recipes', 'menus', 'suppliers', 'stock', 'orders', 'ordersDelete', 'settings', 'data', 'users'];
@@ -49,6 +51,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
   const ids: Record<string, string> = {};
 
   beforeAll(async () => {
+    if (external) { base = external.replace(/\/$/, ''); return; }
     // test sunucusunda isteğe bağlı site şifresi (Basic Auth) kapalı olmalı
     process.env.BASIC_AUTH_USER = '';
     process.env.BASIC_AUTH_PASSWORD = '';
@@ -73,6 +76,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
 
   afterAll(async () => {
     server?.close();
+    if (external) return;
     const { closePool } = await import('./db.js');
     await closePool();
   });
@@ -83,7 +87,7 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     expect(st.body.user).toBeNull();
     expect((await call('GET', '/api/data')).status).toBe(401);
     expect((await call('POST', '/api/auth/setup', { code: 'YANLIS00', username: 'admin', password: 'Admin12345' })).status).toBe(403);
-    const code = readFileSync(new URL('../logs/ilk-kurulum-kodu.txt', import.meta.url), 'utf-8').match(/\n([A-Z0-9x]{8})\n/i)![1];
+    const code = readFileSync(process.env.SETUP_CODE_FILE ?? new URL('../logs/ilk-kurulum-kodu.txt', import.meta.url), 'utf-8').match(/\n([A-Z0-9x]{8})\n/i)![1];
     const r = await call('POST', '/api/auth/setup', { code, username: 'admin', displayName: 'Yönetici', password: 'Admin12345' });
     expect(r.status).toBe(200);
     expect(r.body.user.role).toBe('admin');

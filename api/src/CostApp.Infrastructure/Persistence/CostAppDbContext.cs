@@ -1,13 +1,45 @@
 using System.Linq.Expressions;
 using CostApp.Application.Abstractions;
 using CostApp.Domain.Abstractions;
+using CostApp.Domain.Audit;
+using CostApp.Domain.Catalog;
+using CostApp.Domain.Documents;
+using CostApp.Domain.Identity;
+using CostApp.Domain.Media;
+using CostApp.Domain.Organization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace CostApp.Infrastructure.Persistence;
 
-public sealed class CostAppDbContext : DbContext, IUnitOfWork
+public sealed class CostAppDbContext : DbContext, IUnitOfWork, IAppDbContext
 {
+    public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<Session> Sessions => Set<Session>();
+    public DbSet<Ingredient> Ingredients => Set<Ingredient>();
+    public DbSet<SubRecipe> SubRecipes => Set<SubRecipe>();
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<Topping> Toppings => Set<Topping>();
+    public DbSet<Menu> Menus => Set<Menu>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<SupplierItem> SupplierItems => Set<SupplierItem>();
+    public DbSet<Scenario> Scenarios => Set<Scenario>();
+    public DbSet<AppDocument> Documents => Set<AppDocument>();
+    public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
+    public DbSet<HistorySnapshot> History => Set<HistorySnapshot>();
+    public DbSet<Image> Images => Set<Image>();
+
+    public async Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct = default)
+    {
+        if (Database.CurrentTransaction is not null) return await work(ct);
+        await using var tx = await Database.BeginTransactionAsync(ct);
+        var result = await work(ct);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
     private readonly string _prefix;
     private readonly ICurrentBranch? _branch;
 
@@ -21,13 +53,13 @@ public sealed class CostAppDbContext : DbContext, IUnitOfWork
     internal string TablePrefix => _prefix;
 
     /// <summary>Global sorgu filtresinin okuduğu şube (istek yoksa ana şube).</summary>
-    internal string CurrentBranchId => _branch?.Id ?? Domain.Organization.Branch.MainId;
+    internal string CurrentBranchId => _branch?.Id ?? Branch.MainId;
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+        configurationBuilder.Properties<DateOnly>().HaveConversion<DateOnlyConverter>().HaveColumnType("date");
         configurationBuilder.Properties<decimal>().HavePrecision(19, 6);
-        configurationBuilder.Properties<string>().HaveMaxLength(200);
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

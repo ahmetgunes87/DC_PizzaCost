@@ -26,6 +26,9 @@ public static class DependencyInjection
 
         services.AddDbContext<CostAppDbContext>((sp, o) => Configure(o, sp.GetRequiredService<IOptions<DatabaseOptions>>().Value));
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CostAppDbContext>());
+        services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<CostAppDbContext>());
+        services.AddSingleton<IPasswordHasher, Security.PasswordHasher>();
+        services.AddSingleton<Application.Data.ISeedSource>(new Data.FileSeedSource(Path.Combine(AppContext.BaseDirectory, "seed.json")));
         services.AddSingleton<DatabaseInitializer>();
 
         // önbellek: Redis bağlantısı verilirse L2 + backplane, yoksa yalnızca bellek

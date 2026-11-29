@@ -1,34 +1,42 @@
 using CostApp.Application.Abstractions;
+using CostApp.Domain.Identity;
 using CostApp.Domain.Organization;
 
 namespace CostApp.Api.Infrastructure;
 
-/// <summary>İsteğin şubesi: X-Branch başlığı (yetki kontrolü kimlik katmanında yapılır).</summary>
+/// <summary>Oturumdaki kullanıcı; şube çözülünce Role o şubedeki geçerli role güncellenir.</summary>
+internal sealed class SessionUser(User user, string token)
+{
+    public User Entity { get; } = user;
+    public string Token { get; } = token;
+    public string Id => Entity.Id;
+    public string Username => Entity.Username;
+    public string DisplayName => Entity.DisplayName;
+    public string BaseRole => Entity.Role;
+    public string Role { get; set; } = user.Role;
+}
+
+internal static class ContextKeys
+{
+    public const string User = "costapp.user";
+    public const string Branch = "costapp.branch";
+
+    public static SessionUser? SessionUser(this HttpContext ctx) => ctx.Items[User] as SessionUser;
+    public static SessionUser RequiredUser(this HttpContext ctx) => ctx.SessionUser() ?? throw new UnauthorizedAccessException();
+}
+
+/// <summary>İsteğin şubesi (kimlik katmanı çözer; çözülmemişse ana şube).</summary>
 internal sealed class HttpCurrentBranch(IHttpContextAccessor http) : ICurrentBranch
 {
-    public string Id
-    {
-        get
-        {
-            var ctx = http.HttpContext;
-            if (ctx?.Items[Key] is string resolved) return resolved;
-            var h = ctx?.Request.Headers["X-Branch"].ToString();
-            return string.IsNullOrWhiteSpace(h) ? Branch.MainId : h.Trim()[..Math.Min(64, h.Trim().Length)];
-        }
-    }
-
-    /// <summary>Kimlik katmanı erişilemeyen şubeyi düzeltince buraya yazar.</summary>
-    public const string Key = "costapp.branch";
+    public string Id => http.HttpContext?.Items[ContextKeys.Branch] as string ?? Branch.MainId;
 }
 
 internal sealed class HttpCurrentUser(IHttpContextAccessor http) : ICurrentUser
 {
-    public const string Key = "costapp.user";
-    private SessionUser? User => http.HttpContext?.Items[Key] as SessionUser;
-    public string? Id => User?.Id;
-    public string? DisplayName => User?.DisplayName;
-    public string? Role => User?.Role;
+    private SessionUser? U => http.HttpContext?.SessionUser();
+    public string? Id => U?.Id;
+    public string? Username => U?.Username;
+    public string? DisplayName => U?.DisplayName;
+    public string? Role => U?.Role;
+    public string? BaseRole => U?.BaseRole;
 }
-
-/// <summary>Oturumdaki kullanıcı (kimlik katmanı doldurur).</summary>
-internal sealed record SessionUser(string Id, string Username, string DisplayName, string Role, string BaseRole);

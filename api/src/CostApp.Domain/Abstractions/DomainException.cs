@@ -14,3 +14,6 @@ public sealed class ConflictException(string message, object? details = null) : 
 
 /// <summary>Yetki yok (API'de 403).</summary>
 public sealed class ForbiddenException(string message = "Bu işlem için yetkiniz yok") : DomainException(message);
+
+/// <summary>Gövde çok büyük (API'de 413).</summary>
+public sealed class PayloadTooLargeException(string message) : DomainException(message);

@@ -11,7 +11,7 @@ Katmanlı (clean architecture) + DDD taktik tasarım:
 ```
 src/
   CostApp.Domain           Aggregate'ler, entity'ler, value object'ler, domain olayları, depo arayüzleri. Dış bağımlılık yok.
-  CostApp.Application      Kullanım senaryoları (komut/sorgu işleyicileri), DTO'lar, uygulama arayüzleri
+  CostApp.Application      Kullanım senaryoları (uygulama servisleri), JSON biçimleri, uygulama arayüzleri
                            (önbellek, saat, oturumdaki kullanıcı/şube, e-posta, yapay zeka).
   CostApp.Infrastructure   EF Core DbContext ve eşlemeler, depolar, FusionCache, e-posta, yapay zeka istemcisi.
   CostApp.Migrations.MySql EF Core migration'ları (veritabanı sağlayıcısı başına ayrı proje).
@@ -21,8 +21,8 @@ tests/
   CostApp.Api.Tests        Uçtan uca API testleri (WebApplicationFactory + SQLite).
 ```
 
-Ek olarak `server/api.integration.test.ts` sözleşme testi olarak kullanılır: `API_BASE` ile çalışan .NET
-sunucusuna yöneltildiğinde Node ile aynı davranışı doğrular.
+Ek olarak `server/api.integration.test.ts` sözleşme testi olarak kullanılır: `./contract-test.sh` .NET sunucusunu
+boş bir veritabanıyla başlatır ve Node için yazılmış 32 API testini ona karşı çalıştırır (`DB=mysql` ile MySQL'de).
 
 ### Kararlar
 
@@ -32,7 +32,8 @@ sunucusuna yöneltildiğinde Node ile aynı davranışı doğrular.
 | Veritabanı | `Database:Provider` = `MySql` (varsayılan), `SqlServer`, `PostgreSql`, `Sqlite` | Sağlayıcı ayardan seçilir; her sağlayıcının migration'ları ayrı projede |
 | Tablo adları | `Database:TablePrefix` (varsayılan `cost_`) | Paylaşımlı veritabanında diğer tablolarla çakışmaz |
 | Önbellek | FusionCache (bellek içi L1); `Cache:Redis` verilirse Redis L2 + backplane | Tek sunucuda ek altyapı gerekmez, çok sunucuya Redis ile ölçeklenir |
-| CQRS | Komut/sorgu işleyicileri, hafif kendi dağıtıcımız | MediatR lisansı ve ek bağımlılık gerekmez |
+| Kullanım senaryoları | Alan başına uygulama servisi (AuthService, VersionedWriter …) | Ek dağıtıcı katmanı gerekmez (MediatR artık ücretli) |
+| Değer nesneleri | Reçete satırları, fiyat geçmişi, menü kategorileri aggregate satırında JSON sütun | Sıra korunur, aggregate tek seferde okunur/yazılır, tüm sağlayıcılarda aynı |
 | Şube | `ICurrentBranch` + EF global sorgu filtresi (`IBranchScoped`) | Şubeye ait veriler yanlışlıkla başka şubeye sızmaz |
 | Eşzamanlılık | Aggregate kökünde `Version` (EF concurrency token) | Mevcut "siz düzenlerken başkası değiştirdi" (409) davranışı |
 | Değişiklik geçmişi | Domain olayları → AuditLog; ürün/ara reçetede sürüm görüntüsü | Node'daki Değişiklik Geçmişi ve sürüm geri alma |

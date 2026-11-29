@@ -13,7 +13,11 @@ internal static class SystemEndpoints
             return Results.Ok(new { ok = true });
         });
 
-        app.MapGet("/api/system", async (CostAppDbContext db, CancellationToken ct) =>
+    }
+
+    public static void MapSystemInfo(this RouteGroupBuilder api)
+    {
+        api.MapGet("/system", async (CostAppDbContext db, CancellationToken ct) =>
         {
             var conn = db.Database.GetDbConnection();
             await db.Database.OpenConnectionAsync(ct);

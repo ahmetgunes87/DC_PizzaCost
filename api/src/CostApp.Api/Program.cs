@@ -1,5 +1,3 @@
-using System.Text.Encodings.Web;
-using System.Text.Json.Serialization;
 using CostApp.Api.Endpoints;
 using CostApp.Api.Infrastructure;
 using CostApp.Application;
@@ -17,15 +15,12 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = ar
 if (builder.Configuration["PORT"] is { Length: > 0 } port && int.TryParse(port, out var p) && builder.Configuration["ASPNETCORE_URLS"] is null)
     builder.WebHost.UseUrls($"http://0.0.0.0:{p}");
 
-builder.Services.ConfigureHttpJsonOptions(o =>
-{
-    o.SerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping; // Türkçe karakterler kaçışsız
-    o.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
-    o.SerializerOptions.NumberHandling = JsonNumberHandling.AllowReadingFromString;
-});
+// Node sürümüyle aynı JSON: camelCase, Türkçe karakterler kaçışsız, ondalıklar gereksiz sıfırsız
+builder.Services.ConfigureHttpJsonOptions(o => CostApp.Application.Common.Json.Configure(o.SerializerOptions));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentBranch, HttpCurrentBranch>();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddSingleton(new CostApp.Application.Identity.SetupCode(Path.Combine(builder.Environment.ContentRootPath, "logs", "ilk-kurulum-kodu.txt")));
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 30 * 1024 * 1024);
@@ -40,10 +35,16 @@ var app = builder.Build();
 app.UseForwardedHeaders();
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.UseCostAppSecurity();
+app.UseSessions();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapSystemEndpoints();
+app.MapAuthEndpoints();
+var api = app.MapGroup("/api").RequireSession();
+api.MapSystemInfo();
+api.MapAdminEndpoints();
+api.MapDataEndpoints();
 app.MapFallback("/api/{**rest}", () => Results.Json(new { error = "Bulunamadı" }, statusCode: 404));
 app.MapFallbackToFile("index.html");
 
@@ -59,6 +60,21 @@ static async Task InitializeDatabase(WebApplication app)
         log.LogInformation("Veritabanı şeması kontrol ediliyor… ({Target})", LegacyEnvironment.Describe(db));
         await app.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync();
         log.LogInformation("Veritabanı hazır.");
+        await using var scope = app.Services.CreateAsyncScope();
+        // Excel başlangıç verisi yalnızca açıkça istenirse ve veritabanı boşsa yüklenir (deneme ortamı)
+        var seedOnEmpty = app.Configuration["DB_AUTO_SEED"] ?? app.Configuration["Database:SeedOnEmpty"];
+        var data = scope.ServiceProvider.GetRequiredService<CostApp.Application.Data.AppDataService>();
+        if (seedOnEmpty is not null && new[] { "1", "true", "yes", "evet" }.Contains(seedOnEmpty.ToLowerInvariant()) && await data.IsEmptyAsync(CancellationToken.None))
+        {
+            log.LogInformation("Veritabanı boş; Excel başlangıç verisi yükleniyor…");
+            using var seed = scope.ServiceProvider.GetRequiredService<CostApp.Application.Data.ISeedSource>().Read();
+            await data.ReplaceAllAsync(seed.RootElement, CancellationToken.None);
+        }
+        var auth = scope.ServiceProvider.GetRequiredService<CostApp.Application.Identity.AuthService>();
+        await auth.PrepareSetupAsync(CancellationToken.None);
+        if (auth.SetupRequired)
+            log.LogWarning("Henüz kullanıcı yok. İlk yönetici hesabı için uygulamayı açın ve kurulum kodunu girin. Kod şu dosyada: {File}",
+                scope.ServiceProvider.GetRequiredService<CostApp.Application.Identity.SetupCode>().FilePath);
     }
     catch (Exception e)
     {

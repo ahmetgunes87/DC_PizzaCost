@@ -16,4 +16,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="CostApp.Api.Tests" />
   </ItemGroup>
+  <!-- Excel'den aktarılmış başlangıç verisi ("başlangıç verisine sıfırla") -->
+  <ItemGroup>
+    <None Include="..\..\..\src\data\seed.json" Link="seed.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
