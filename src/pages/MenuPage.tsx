@@ -38,7 +38,15 @@ export default function MenuPage() {
   const allRows = useMemo(() => menuRows(data, engine, menuId, { includeHidden: true }), [data, engine, menuId]);
   const rows = useMemo(() => allRows.filter((r) => !r.hidden), [allRows]);
   const hiddenCount = allRows.length - rows.length;
-  if (!menu) return <EmptyState title="Menü bulunamadı" />;
+  if (!menu) return (
+    <div>
+      <EmptyState title={data.menus.length ? 'Menü bulunamadı' : 'Henüz menü yok'}>
+        <p className="mb-3">Menü; reçetelerinizi kategorilere ayırıp satış fiyatlarını belirlediğiniz listedir (ör. Ana Menü, Paket Servis, şube menüsü).</p>
+        <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setNewMenuOpen(true)}>Menü oluştur</Button>
+      </EmptyState>
+      <NewMenuModal open={newMenuOpen} onClose={() => setNewMenuOpen(false)} />
+    </div>
+  );
 
   const visible = (r: MenuRow) =>
     (!q || trIncludes(r.product?.name ?? '', q)) &&
@@ -410,19 +418,19 @@ function BulkPriceModal({ open, onClose, menuId, rows, selected, onDone }: {
   );
 }
 
-function NewMenuModal({ open, onClose, copyFrom, copyName }: { open: boolean; onClose: () => void; copyFrom: string; copyName: string }) {
+function NewMenuModal({ open, onClose, copyFrom, copyName }: { open: boolean; onClose: () => void; copyFrom?: string; copyName?: string }) {
   const [name, setName] = useState('');
   const [copy, setCopy] = useState(true);
   const nav = useNavigate();
   return (
     <Modal open={open} onClose={onClose} title="Yeni menü / şube" size="sm"
       footer={<><Button onClick={onClose}>Vazgeç</Button><Button variant="primary" disabled={!name.trim()} onClick={() => {
-        const id = useStore.getState().addMenu(name.trim(), copy ? copyFrom : undefined);
+        const id = useStore.getState().addMenu(name.trim(), copy && copyFrom ? copyFrom : undefined);
         onClose(); setName(''); nav(`/menuler/${id}`);
       }}>Oluştur</Button></>}>
       <div className="space-y-3">
         <Field label="Menü adı" hint="Ör. Yaz Menüsü, Kadıköy Şube, Paket Servis"><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
-        <Toggle checked={copy} onChange={setCopy} label={`"${copyName}" menüsündeki ürün ve fiyatları kopyala`} />
+        {copyFrom && <Toggle checked={copy} onChange={setCopy} label={`"${copyName}" menüsündeki ürün ve fiyatları kopyala`} />}
         <p className="text-xs text-slate-500"><Tags className="mr-1 inline h-3.5 w-3.5" />Aynı reçeteler her menüde farklı fiyatla satılabilir. Reçete değişikliği tüm menülere yansır.</p>
       </div>
     </Modal>

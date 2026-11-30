@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
   AlertTriangle, ArrowDown, ArrowUp, Beaker, BookOpen, Box, Building2, ChefHat, ChevronDown, ClipboardList, Eye, EyeOff, FileUp, FlaskConical, History,
-  LayoutDashboard, Pencil, PiggyBank, Pizza, QrCode, ReceiptText, RotateCcw, Scale, ShoppingBasket, ShoppingCart, Smartphone, Sparkles, Star, Target, Truck,
+  LayoutDashboard, Pencil, PiggyBank, Plus, Pizza, QrCode, ReceiptText, RotateCcw, Scale, ShoppingBasket, ShoppingCart, Smartphone, Sparkles, Star, Target, Truck,
   UserCog, Warehouse, Wheat,
 } from 'lucide-react';
 import { useStore } from '../store';
@@ -35,6 +35,8 @@ export function useNavGroups(): NavGroup[] {
       g('menus', 'Menüler', [
         // seçili şubenin menüsü en üstte
         ...[...menus].sort((a, b) => Number(b.id === branchMenu) - Number(a.id === branchMenu)).map((m) => ({ id: `menu:${m.id}`, to: `/menuler/${m.id}`, label: m.name, icon: BookOpen })),
+        // hiç menü yoksa ilk menünün oluşturulabileceği sayfa
+        ...(menus.length ? [] : [{ id: 'menu:new', to: '/menuler/yeni', label: 'Menü oluştur', icon: Plus }]),
         { id: 'qr', to: '/qr-menu', label: 'Dijital Menü (QR)', icon: QrCode },
       ]),
       g('recipes', 'Reçeteler', [
