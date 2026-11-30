@@ -9,11 +9,13 @@ import { fmtDate, money, pct, qty, today, trIncludes } from '../lib/format';
 import { downloadPriceTemplate, readPriceList, type PriceImportRow } from '../lib/excel';
 import {
   Badge, Button, Card, Field, IconButton, Input, Modal, NumInput, PageHeader, SearchInput, Select, Th, Textarea,
-  compare, tableCls, useConfirm, useReadOnly, useSort, useToast,
+  Toggle, compare, tableCls, useConfirm, useReadOnly, useSort, useToast,
 } from '../components/ui';
 import { C, TooltipBox, axisProps } from '../components/charts';
 import { RecordHistory } from '../components/AuditList';
 import type { Ingredient, Unit } from '../types';
+import { downloadIngredientTemplate, readIngredientSheet, type IngredientImportRow } from '../lib/ingredientImport';
+
 import { AllergenEditor, NutritionEditor } from '../components/Allergens';
 import { BarcodeScanner } from '../components/BarcodeScanner';
 
@@ -44,6 +46,7 @@ export default function IngredientsPage() {
   const [group, setGroup] = useState('');
   const [unusedOnly, setUnusedOnly] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
   const { sort, toggle } = useSort<K>('name');
   const usage = useMemo(() => usageIndex(data), [data]);
   const groups = useMemo(() => [...new Set(data.ingredients.map((i) => i.group))].sort((a, b) => a.localeCompare(b, 'tr')), [data.ingredients]);
@@ -64,6 +67,7 @@ export default function IngredientsPage() {
       <PageHeader title="Hammaddeler" subtitle={`${data.ingredients.length} kalem · fiyat değiştirdiğinizde tüm reçeteler anında güncellenir ve fiyat geçmişi saklanır`}
         actions={<>
           <Link to="/alerjenler"><Button keepEnabled icon={<Wheat className="h-4 w-4" />}>Alerjen ve besin</Button></Link>
+          <Button icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => setExcelOpen(true)}>Excel'den yükle</Button>
           <Button icon={<Upload className="h-4 w-4" />} onClick={() => setImportOpen(true)}>Fiyat listesi içe aktar</Button>
           <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => open(st.addIngredient({ group: group || 'Diğer' }))}>Yeni hammadde</Button>
         </>} />
@@ -112,6 +116,7 @@ export default function IngredientsPage() {
       </Card>
       {openId && <IngredientModal id={openId} onClose={() => open(null)} groups={groups} />}
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <ExcelAddModal open={excelOpen} onClose={() => setExcelOpen(false)} />
     </div>
   );
 }
@@ -330,6 +335,106 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+const sizeLabel = (r: { unit: string; packageSize: number }) =>
+  r.unit === 'g' && r.packageSize >= 1000 ? `${qty(r.packageSize / 1000)} kg` : r.unit === 'ml' && r.packageSize >= 1000 ? `${qty(r.packageSize / 1000)} lt` : `${qty(r.packageSize)} ${r.unit}`;
+
+/** Excel'den toplu hammadde ekleme; aynı adlı mevcut hammaddeler isteğe bağlı güncellenir */
+function ExcelAddModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const data = useStore();
+  const st = useStore.getState();
+  const toast = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [rows, setRows] = useState<IngredientImportRow[]>([]);
+  const [update, setUpdate] = useState(true);
+  const close = () => { setRows([]); onClose(); };
+
+  const valid = rows.filter((r) => !r.error);
+  const added = valid.filter((r) => !r.existingId);
+  const updated = update ? valid.filter((r) => r.existingId) : [];
+
+  const apply = () => {
+    const def = st.settings.defaultVatPct;
+    for (const r of added) {
+      st.addIngredient({
+        name: r.name, group: r.group ?? 'Diğer', unit: r.unit, packageSize: r.packageSize, packagePrice: r.packagePrice ?? 0,
+        vatPct: r.vatPct ?? def, wastePct: r.wastePct ?? 0, supplier: r.supplier ?? '', notes: r.notes ?? '', barcodes: r.barcodes,
+      });
+    }
+    for (const r of updated) {
+      const cur = data.ingredients.find((i) => i.id === r.existingId);
+      if (!cur) continue;
+      st.updateIngredient(r.existingId!, {
+        unit: r.unit, packageSize: r.packageSize,
+        ...(r.group !== null && { group: r.group }),
+        ...(r.packagePrice !== null && { packagePrice: r.packagePrice }),
+        ...(r.vatPct !== null && { vatPct: r.vatPct }),
+        ...(r.wastePct !== null && { wastePct: r.wastePct }),
+        ...(r.supplier !== null && { supplier: r.supplier }),
+        ...(r.notes !== null && { notes: r.notes }),
+        ...(r.barcodes.length && { barcodes: [...new Set([...(cur.barcodes ?? []), ...r.barcodes])] }),
+      });
+    }
+    toast(`${added.length} hammadde eklendi${updated.length ? `, ${updated.length} güncellendi` : ''} — kalıcı olması için Kaydet ile onaylayın`);
+    close();
+  };
+
+  return (
+    <Modal open={open} onClose={close} title="Excel'den hammadde yükle" size="xl" footer={<>
+      <Button onClick={close}>Vazgeç</Button>
+      <Button variant="primary" disabled={!added.length && !updated.length} onClick={apply}>
+        {added.length} ekle{updated.length ? ` · ${updated.length} güncelle` : ''}
+      </Button>
+    </>}>
+      <div className="flex flex-wrap items-center gap-3">
+        <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" aria-label="Hammadde Excel dosyası" onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            const list = await readIngredientSheet(f, data.ingredients);
+            setRows(list);
+            if (!list.length) toast('Dosyada hammadde satırı bulunamadı', 'err');
+          } catch { toast('Dosya okunamadı', 'err'); }
+          e.target.value = '';
+        }} />
+        <Button variant="primary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>Excel / CSV seç</Button>
+        <Button keepEnabled icon={<Download className="h-4 w-4" />} onClick={() => downloadIngredientTemplate(data.ingredients, data.settings.defaultVatPct)}>Şablon indir</Button>
+        <Toggle checked={update} onChange={setUpdate} label="Aynı adlı mevcut hammaddeleri güncelle" />
+      </div>
+      <p className="mt-2 text-xs text-slate-500">
+        Sütunlar: <b>Hammadde</b> (zorunlu), Grup, Birim (g, kg, ml, lt, adet, bağ, porsiyon), Paket miktarı (ör. 25 veya "25 kg"),
+        Paket fiyatı (KDV hariç), KDV %, Fire %, Tedarikçi, Barkod, Not. Boş bırakılan alanlar varsayılanla doldurulur
+        (birim yoksa adet, KDV yoksa ayarlardaki oran). kg ve lt otomatik olarak g ve ml'ye çevrilir.
+      </p>
+      {rows.length > 0 && (
+        <div className="mt-3 max-h-[50vh] overflow-y-auto rounded-lg ring-1 ring-slate-200 dark:ring-slate-800">
+          <table className={tableCls}>
+            <thead><tr className="text-left text-xs uppercase text-slate-500">
+              <th className="px-3 py-2">Durum</th><th className="px-3 py-2">Hammadde</th><th className="px-3 py-2">Grup</th>
+              <th className="px-3 py-2 text-right">Paket</th><th className="px-3 py-2 text-right">Paket fiyatı</th>
+              <th className="px-3 py-2 text-right">KDV</th><th className="px-3 py-2 text-right">Fire</th><th className="px-3 py-2">Tedarikçi</th><th></th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r, k) => (
+                <tr key={k} className={clsx(r.error && 'bg-rose-50/60 dark:bg-rose-950/20', !r.error && r.existingId && !update && 'opacity-50')}>
+                  <td>{r.error ? <Badge tone="red">Hatalı</Badge> : r.existingId ? <Badge tone={update ? 'amber' : 'slate'}>{update ? 'Güncellenecek' : 'Atlanacak'}</Badge> : <Badge tone="green">Yeni</Badge>}</td>
+                  <td>{r.name}{r.error && <div className="text-xs text-rose-600">Satır {r.line}: {r.error}</div>}</td>
+                  <td>{r.group ?? <span className="text-slate-400">Diğer</span>}</td>
+                  <td className="text-right tabular-nums">{sizeLabel(r)}</td>
+                  <td className="text-right tabular-nums">{r.packagePrice === null ? <span className="text-slate-400">—</span> : money(r.packagePrice)}</td>
+                  <td className="text-right tabular-nums">{r.vatPct === null ? <span className="text-slate-400">—</span> : pct(r.vatPct)}</td>
+                  <td className="text-right tabular-nums">{r.wastePct === null ? <span className="text-slate-400">—</span> : pct(r.wastePct)}</td>
+                  <td>{r.supplier}</td>
+                  <td><IconButton title="Kaldır" onClick={() => setRows(rows.filter((_, j) => j !== k))}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
