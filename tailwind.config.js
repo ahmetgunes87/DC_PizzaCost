@@ -2,6 +2,8 @@
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   darkMode: 'class',
+  // dokunmatik ekranlarda hover: sınıfları uygulanmaz (iOS'ta hover ile görünen öğe ilk dokunuşu yutuyordu)
+  future: { hoverOnlyWhenSupported: true },
   theme: {
     extend: {
       fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },

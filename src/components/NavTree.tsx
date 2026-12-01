@@ -125,7 +125,7 @@ function Item({ it, fav, hidden, editing, sortable, onFav, onHide, onUp, onDown,
       </NavLink>
       <button onClick={stop(onFav)} title={fav ? 'Favorilerden çıkar' : 'Favorilere ekle'} aria-label={fav ? `${it.label}: favorilerden çıkar` : `${it.label}: favorilere ekle`}
         className={clsx('absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 transition focus:opacity-100',
-          fav ? 'text-amber-500' : 'text-slate-400 opacity-0 hover:text-amber-500 group-hover/item:opacity-100')}>
+          fav ? 'text-amber-500' : 'text-slate-400 opacity-0 hover:text-amber-500 group-hover/item:opacity-100 [@media(hover:none)]:hidden')}>
         <Star className={clsx('h-3.5 w-3.5', fav && 'fill-current')} />
       </button>
     </div>

@@ -187,6 +187,12 @@ export default function Layout() {
         <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-slate-200 bg-white/90 px-4 py-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90 lg:hidden print:hidden">
           <button onClick={() => setMobile(true)} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">{mobile ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}</button>
           <span className="font-semibold">Maliyet Yönetimi</span>
+          {activeBranches.length > 1 && (
+            <button onClick={() => setMobile(true)} title="Şube değiştir"
+              className="flex min-w-0 items-center gap-1 rounded-md bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-800 ring-1 ring-brand-200 dark:bg-brand-950/40 dark:text-brand-200 dark:ring-brand-900">
+              <Store className="h-3 w-3 shrink-0" /><span className="truncate">{activeBranches.find((b) => b.id === branch)?.name}</span>
+            </button>
+          )}
           <button onClick={() => setPalette(true)} className="ml-auto rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"><Search className="h-5 w-5" /></button>
         </header>
         <main className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 sm:px-6 lg:px-8"><Outlet key={branch} /></main>
