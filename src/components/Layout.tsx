@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useBranch } from '../lib/branch';
+import { useEffect, useMemo, useState } from 'react';
+import { branchMenusOf, useBranch } from '../lib/branch';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Box, ChefHat, Menu as MenuIcon, Moon, Store, Search, Settings, Sun, X } from 'lucide-react';
@@ -97,16 +97,18 @@ export default function Layout() {
   useEffect(() => { if (user) void loadBranches(); }, [user, loadBranches]);
   const loadNav = useNav((s) => s.load);
   const navEditing = useNav((s) => s.editing);
-  // şube değişince: menü sayfasındaysa o şubenin menüsüne geç (diğer sayfalar şubeye göre yeniden açılır)
+  // menü sayfası yalnızca seçili şubenin menüsünü açar: şube değişince veya başka şubenin menüsü adresle
+  // açılmaya çalışılırsa bu şubenin menüsüne geçilir
   const routeNav = useNavigate();
-  const prevBranch = useRef(branch);
+  const menus = useStore((s) => s.menus);
   useEffect(() => {
-    if (prevBranch.current === branch) return;
-    prevBranch.current = branch;
-    const menuId = branches.find((b) => b.id === branch)?.menuId;
     const m = /^\/menuler\/([^/]+)/.exec(location.pathname);
-    if (m && menuId && m[1] !== menuId) routeNav(`/menuler/${menuId}`, { replace: true });
-  }, [branch, branches, location.pathname, routeNav]);
+    if (!m || !branches.length) return;
+    const visible = branchMenusOf(menus, branches, branch);
+    if (visible.some((x) => x.id === m[1])) return;
+    if (m[1] === 'yeni' && !visible.length) return;
+    routeNav(visible.length ? `/menuler/${visible[0].id}` : '/menuler/yeni', { replace: true });
+  }, [branch, branches, menus, location.pathname, routeNav]);
   useEffect(() => { if (user?.id) loadNav(user.id); }, [user?.id, loadNav]);
 
   useEffect(() => {

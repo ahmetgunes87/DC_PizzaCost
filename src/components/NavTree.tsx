@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store';
 import { useAuth } from '../lib/auth';
-import { useBranch } from '../lib/branch';
+import { branchMenusOf, useBranch } from '../lib/branch';
 import { pageAllowed } from '../lib/perms';
 import { applyOrder, matchItem, move, setLabel, toggleIn, useNav } from '../lib/navPrefs';
 
@@ -23,7 +23,6 @@ export function useNavGroups(): NavGroup[] {
   const current = useBranch((x) => x.current); // şube değişince yetkiler ve şube menüsü yeniden hesaplanır
   const user = useAuth((s) => s.user);
   useAuth((s) => s.roles); // rol yetkileri değişince yeniden hesapla
-  const branchMenu = branches.find((b) => b.id === current)?.menuId ?? null;
   const labels = useNav((s) => s.prefs.labels); // kullanıcının verdiği adlar
   return useMemo(() => {
     const g = (id: string, label: string, items: Omit<NavEntry, 'group' | 'defaultLabel'>[]): NavGroup => ({
@@ -33,10 +32,10 @@ export function useNavGroups(): NavGroup[] {
     return [
       g('general', 'Genel', [{ id: 'dashboard', to: '/', label: 'Genel Bakış', icon: LayoutDashboard, end: true }]),
       g('menus', 'Menüler', [
-        // seçili şubenin menüsü en üstte
-        ...[...menus].sort((a, b) => Number(b.id === branchMenu) - Number(a.id === branchMenu)).map((m) => ({ id: `menu:${m.id}`, to: `/menuler/${m.id}`, label: m.name, icon: BookOpen })),
-        // hiç menü yoksa ilk menünün oluşturulabileceği sayfa
-        ...(menus.length ? [] : [{ id: 'menu:new', to: '/menuler/yeni', label: 'Menü oluştur', icon: Plus }]),
+        // yalnızca seçili şubenin menüsü (başka şubeye atanmış menüler gösterilmez)
+        ...branchMenusOf(menus, branches, current).map((m) => ({ id: `menu:${m.id}`, to: `/menuler/${m.id}`, label: m.name, icon: BookOpen })),
+        // bu şubede görülebilen menü yoksa yeni menünün oluşturulabileceği sayfa
+        ...(branchMenusOf(menus, branches, current).length ? [] : [{ id: 'menu:new', to: '/menuler/yeni', label: 'Menü oluştur', icon: Plus }]),
         { id: 'qr', to: '/qr-menu', label: 'Dijital Menü (QR)', icon: QrCode },
       ]),
       g('recipes', 'Reçeteler', [
@@ -72,7 +71,7 @@ export function useNavGroups(): NavGroup[] {
         { id: 'audit', to: '/degisiklik-gecmisi', label: 'Değişiklik Geçmişi', icon: History },
       ]),
     ].filter((x) => x.items.length);
-  }, [menus, issues, branches.length, user, branchMenu, current, labels]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [menus, issues, branches, user, current, labels]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 const stop = (fn: () => void) => (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); fn(); };

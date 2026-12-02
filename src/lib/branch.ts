@@ -44,6 +44,22 @@ export function branchMenuOf(menus: { id: string }[], branches: Branch[], curren
   return (m && menus.some((x) => x.id === m) ? m : menus[0]?.id) ?? '';
 }
 
+/**
+ * Seçili şubede görülebilen menüler: şubeye menü atanmışsa yalnızca o menü; atanmamışsa başka bir şubeye
+ * atanmamış menüler. Başka şubenin menüsü bu şubeden açılamaz.
+ */
+export function branchMenusOf<T extends { id: string }>(menus: T[], branches: Branch[], current: string): T[] {
+  const own = branches.find((b) => b.id === current)?.menuId;
+  if (own && menus.some((m) => m.id === own)) return menus.filter((m) => m.id === own);
+  const others = new Set(branches.filter((b) => b.id !== current && b.menuId).map((b) => b.menuId!));
+  return menus.filter((m) => !others.has(m.id));
+}
+
+export function useBranchMenus<T extends { id: string }>(menus: T[]) {
+  const { current, branches } = useBranch();
+  return branchMenusOf(menus, branches, current);
+}
+
 /** Seçili şubenin menü kimliği (sayfa açılışında varsayılan menü) */
 export function useBranchMenuId(menus: { id: string }[]) {
   const { current, branches } = useBranch();
