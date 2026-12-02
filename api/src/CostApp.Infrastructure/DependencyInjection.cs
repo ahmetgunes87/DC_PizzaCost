@@ -40,6 +40,8 @@ public static class DependencyInjection
         // önbellek: Redis bağlantısı verilirse L2 + backplane, yoksa yalnızca bellek
         var redis = config["Cache:Redis"];
         var fusion = services.AddFusionCache()
+            // önbellekte değer demeti (tuple) tutulmuyor; her açılıştaki serileştirici uyarısı gereksiz
+            .WithOptions(o => o.SerializationConfigIssuesLogLevel = Microsoft.Extensions.Logging.LogLevel.None)
             .WithDefaultEntryOptions(o => { o.Duration = TimeSpan.FromMinutes(10); o.IsFailSafeEnabled = true; o.FailSafeMaxDuration = TimeSpan.FromHours(1); })
             .WithSerializer(new FusionCacheSystemTextJsonSerializer());
         if (!string.IsNullOrWhiteSpace(redis))

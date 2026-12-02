@@ -57,7 +57,24 @@ app.MapFallback("/api/{**rest}", () => Results.Json(new { error = "Bulunamadı" 
 app.MapFallbackToFile("index.html");
 
 await InitializeDatabase(app);
+CleanOldLogs(app);
+var started = DateTime.UtcNow;
+app.Lifetime.ApplicationStopping.Register(() =>
+    app.Logger.LogInformation("Uygulama kapanıyor (çalışma süresi {Uptime:g}).", DateTime.UtcNow - started));
 app.Run();
+
+// IIS her açılışta yeni bir logs/stdout_*.log dosyası açar; 14 günden eski olanlar silinir
+static void CleanOldLogs(WebApplication app)
+{
+    try
+    {
+        var dir = Path.Combine(app.Environment.ContentRootPath, "logs");
+        if (!Directory.Exists(dir)) return;
+        foreach (var f in new DirectoryInfo(dir).GetFiles("stdout_*.log").Where(f => f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-14)))
+            try { f.Delete(); } catch (IOException) { /* kullanımda */ }
+    }
+    catch (Exception e) { app.Logger.LogWarning("Eski günlük dosyaları silinemedi: {Message}", e.Message); }
+}
 
 static async Task InitializeDatabase(WebApplication app)
 {
