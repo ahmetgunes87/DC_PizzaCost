@@ -33,23 +33,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 });
 
 var app = builder.Build();
-// geçici teşhis: uygulamayı kimin uyandırdığı ve kapanışı neyin tetiklediği (Diagnostics:Lifecycle=false ile kapatılır)
-var lifecycleDiag = app.Configuration.GetValue("Diagnostics:Lifecycle", false);
 
 app.UseForwardedHeaders();
-if (lifecycleDiag)
-{
-    var firstRequest = 0;
-    app.Use(async (ctx, next) =>
-    {
-        if (Interlocked.Exchange(ref firstRequest, 1) == 0)
-            app.Logger.LogWarning("İlk istek: {Method} {Path} UA={UA} IP={IP} CF-IP={CfIp} XFF={Xff}",
-                ctx.Request.Method, ctx.Request.Path, ctx.Request.Headers.UserAgent.ToString(),
-                ctx.Connection.RemoteIpAddress, ctx.Request.Headers["CF-Connecting-IP"].ToString(),
-                ctx.Request.Headers["X-Forwarded-For"].ToString());
-        await next();
-    });
-}
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.UseCostAppSecurity();
 app.UseSessions();
@@ -79,9 +64,7 @@ var started = DateTime.UtcNow;
 app.Lifetime.ApplicationStopping.Register(() =>
 {
     var up = DateTime.UtcNow - started;
-    if (lifecycleDiag)
-        app.Logger.LogWarning("Kapanma tetiklendi ({Uptime:mm\\:ss} sonra). Çağrı yığını:\n{StackTrace}", up, Environment.StackTrace);
-    else if (up < TimeSpan.FromMinutes(10))
+    if (up < TimeSpan.FromMinutes(10))
         app.Logger.LogWarning("Uygulama {Uptime:mm\\:ss} sonra kapandı. Sık oluyorsa Plesk'te uygulama havuzunun boşta kalma süresini (idle timeout) artırın.", up);
     else
         app.Logger.LogDebug("Uygulama kapanıyor (çalışma süresi {Uptime:g}).", up);
