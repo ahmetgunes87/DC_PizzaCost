@@ -59,8 +59,16 @@ app.MapFallbackToFile("index.html");
 await InitializeDatabase(app);
 CleanOldLogs(app);
 var started = DateTime.UtcNow;
+// IIS uygulamayı boşta kalınca kapatır, ilk istekte yeniden açar; olağan kapanış yazılmaz.
+// Uygulama 10 dakikadan kısa sürede kapanıyorsa (sık yeniden başlama) bir kez uyarı yazılır.
 app.Lifetime.ApplicationStopping.Register(() =>
-    app.Logger.LogInformation("Uygulama kapanıyor (çalışma süresi {Uptime:g}).", DateTime.UtcNow - started));
+{
+    var up = DateTime.UtcNow - started;
+    if (up < TimeSpan.FromMinutes(10))
+        app.Logger.LogWarning("Uygulama {Uptime:mm\\:ss} sonra kapandı. Sık oluyorsa Plesk'te uygulama havuzunun boşta kalma süresini (idle timeout) artırın.", up);
+    else
+        app.Logger.LogDebug("Uygulama kapanıyor (çalışma süresi {Uptime:g}).", up);
+});
 app.Run();
 
 // IIS her açılışta yeni bir logs/stdout_*.log dosyası açar; 14 günden eski olanlar silinir
@@ -70,7 +78,9 @@ static void CleanOldLogs(WebApplication app)
     {
         var dir = Path.Combine(app.Environment.ContentRootPath, "logs");
         if (!Directory.Exists(dir)) return;
-        foreach (var f in new DirectoryInfo(dir).GetFiles("stdout_*.log").Where(f => f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-14)))
+        // 14 günden eskiler ve 1 saatten eski boş dosyalar (IIS her açılışta dosya açar; çoğu boş kalır)
+        foreach (var f in new DirectoryInfo(dir).GetFiles("stdout_*.log").Where(f => f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-14)
+                     || (f.Length == 0 && f.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1))))
             try { f.Delete(); } catch (IOException) { /* kullanımda */ }
     }
     catch (Exception e) { app.Logger.LogWarning("Eski günlük dosyaları silinemedi: {Message}", e.Message); }
@@ -82,9 +92,9 @@ static async Task InitializeDatabase(WebApplication app)
     var db = app.Services.GetRequiredService<IOptions<DatabaseOptions>>().Value;
     try
     {
-        log.LogInformation("Veritabanı şeması kontrol ediliyor… ({Target})", LegacyEnvironment.Describe(db));
+        log.LogDebug("Veritabanı şeması kontrol ediliyor… ({Target})", LegacyEnvironment.Describe(db));
         await app.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync();
-        log.LogInformation("Veritabanı hazır.");
+        log.LogDebug("Veritabanı hazır.");
         await using var scope = app.Services.CreateAsyncScope();
         // Excel başlangıç verisi yalnızca açıkça istenirse ve veritabanı boşsa yüklenir (deneme ortamı)
         var seedOnEmpty = app.Configuration["DB_AUTO_SEED"] ?? app.Configuration["Database:SeedOnEmpty"];
