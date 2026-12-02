@@ -65,9 +65,10 @@ geçerse Windows paketini derleyip **`deploy`** dalına koyar. Bu dalda kaynak k
    Deploy keys'e salt okunur ekleyin), dal **deploy**, dağıtım modu **Automatic**, hedef klasör **httpdocs**.
 4. Plesk'in gösterdiği **webhook adresini** GitHub → Settings → Webhooks'a ekleyin (push olayı); yeni paket gelince Plesk kendisi çeker.
 5. `httpdocs` içinde bir kez `appsettings.Production.json` oluşturun (bkz. 2. bölüm) ve `logs` klasörüne yazma izni verin.
-6. Uygulama dosyaları kilitlenmeden güncellensin diye `web.config`'te gölge kopya açıktır: uygulama site klasörünün bir üstündeki
-   `costapp-shadow` klasöründen çalışır. Bu klasör oluşturulamazsa (`logs/stdout_*.log` hatası), Dosya Yöneticisi'nde site kökünde
-   `costapp-shadow` klasörünü açıp uygulama kullanıcısına yazma izni verin.
+6. `web.config`'te gölge kopya (`handlerSettings`) bu sunucuda yayın sırasında hata verdiği için yorum satırı olarak kapalıdır.
+   Uygulama çalışırken `CostApp.Api.exe`/`.dll` dosyaları kilitli olduğundan Git çekme işlemi bu dosyaları yazamazsa: Plesk'te
+   uygulama havuzunu durdurun (veya `httpdocs` içine `app_offline.htm` koyun), **Pull** yapın, sonra havuzu başlatın
+   (`app_offline.htm`'i silin).
 
 Sonraki güncellemeler: kodu `main`'e push etmek yeterli; testler geçmezse yayın yapılmaz (Actions sekmesinde görünür).
 
