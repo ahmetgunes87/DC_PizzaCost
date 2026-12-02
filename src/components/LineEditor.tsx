@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Beaker, Box, ChefHat, Coins, Plus, Repeat, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -38,6 +38,9 @@ export function RefPicker({ open, onClose, onPick, engine, excludeId, allowProdu
   const products = useStore((s) => s.products);
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'all' | LineType>('all');
+  // her açılışta arama boş başlar
+  useEffect(() => { if (open) setQ(''); }, [open]);
+  const pick = (r: PickResult) => { setQ(''); onPick(r); };
 
   const results = useMemo(() => {
     const out: (PickResult & { sub: string; cost: string })[] = [];
@@ -69,7 +72,7 @@ export function RefPicker({ open, onClose, onPick, engine, excludeId, allowProdu
       </div>
       <div className="divide-y divide-slate-100 rounded-lg ring-1 ring-slate-200 dark:divide-slate-800 dark:ring-slate-800">
         {allowFixed && tab === 'all' && !q && (
-          <button className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800" onClick={() => onPick({ type: 'fixed', name: 'Sabit maliyet' })}>
+          <button className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800" onClick={() => pick({ type: 'fixed', name: 'Sabit maliyet' })}>
             <Coins className="h-4 w-4 text-amber-500" />
             <div className="flex-1"><p className="text-sm font-medium">Sabit maliyet</p><p className="text-xs text-slate-500">Ambalaj, enerji, servis gibi tutar bazlı kalem</p></div>
           </button>
@@ -77,7 +80,7 @@ export function RefPicker({ open, onClose, onPick, engine, excludeId, allowProdu
         {results.map((r) => {
           const M = typeMeta[r.type];
           return (
-            <button key={r.type + r.refId} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800" onClick={() => onPick(r)}>
+            <button key={r.type + r.refId} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800" onClick={() => pick(r)}>
               <M.icon className="h-4 w-4 text-slate-400" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{r.name}</p>
@@ -175,12 +178,12 @@ export function LineEditor({ lines, onChange, engine, excludeId, total, allowPro
                   </td>
                   <td className="whitespace-nowrap text-right font-semibold tabular-nums">{money(cost)}</td>
                   <td className="text-right tabular-nums text-slate-500">{total ? pct((cost / total) * 100, 0) : '—'}</td>
-                  <td>
+                  <td className="sticky right-0 bg-white shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.25)] dark:bg-slate-900">
                     <div className="flex justify-end">
                       <IconButton title="Yukarı" onClick={() => move(i, -1)} disabled={i === 0}><ArrowUp className="h-3.5 w-3.5" /></IconButton>
                       <IconButton title="Aşağı" onClick={() => move(i, 1)} disabled={i === lines.length - 1}><ArrowDown className="h-3.5 w-3.5" /></IconButton>
                       <IconButton title="Kalemi değiştir" onClick={() => setPicker({ mode: 'replace', id: l.id })}><Repeat className="h-3.5 w-3.5" /></IconButton>
-                      <IconButton title="Sil" onClick={() => onChange(lines.filter((x) => x.id !== l.id))} className="hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></IconButton>
+                      <IconButton title="Kalemi listeden sil" onClick={() => onChange(lines.filter((x) => x.id !== l.id))} className="!text-rose-500 hover:bg-rose-50 hover:!text-rose-700 dark:hover:bg-rose-950"><Trash2 className="h-3.5 w-3.5" /></IconButton>
                     </div>
                   </td>
                 </tr>

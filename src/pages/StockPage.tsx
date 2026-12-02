@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowLeftRight, ClipboardCheck, Download, FileSpreadshee
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
+import { saveAll } from '../lib/sync';
 import { consumptionOf, fmtStock, inputUnits } from '../lib/stock';
 import { fmtDate, money, today, trIncludes, uid } from '../lib/format';
 import {
@@ -41,8 +42,10 @@ export default function StockPage() {
   const otherBranches = useBranch((s) => s.branches.filter((b) => b.active && b.id !== s.current));
   const { sort, toggle } = useSort<K>('name');
 
+  const [subStock, setSubStock] = useState<Map<string, { qty: number; lastMove: string }>>(new Map());
   const load = useCallback(async () => {
     try { setStock(new Map((await api.stock()).map((r) => [r.ingredientId, r]))); } catch (e) { toast((e as Error).message, 'err'); setStock(new Map()); }
+    try { setSubStock(new Map((await api.prepStock()).map((r) => [r.subRecipeId, r]))); } catch { setSubStock(new Map()); }
   }, [toast]);
   useEffect(() => { void load(); }, [load]);
 
@@ -64,7 +67,13 @@ export default function StockPage() {
       return sort.dir === 'asc' ? c : -c;
     });
 
-  const total = rows.reduce((a, r) => a + r.value, 0);
+  // ara reçete (hazırlık) stoğu: stokta takip edilen veya stoğu olanlar
+  const subRows = data.subRecipes
+    .filter((x) => x.stockTracked || subStock.has(x.id))
+    .map((x) => { const r = subStock.get(x.id); const qty = r?.qty ?? 0; return { x, qty, last: r?.lastMove ?? '', value: Math.max(0, qty) * engine.subUnitCost(x.id) }; })
+    .filter((r) => trIncludes(r.x.name, q))
+    .sort((a, b) => a.x.name.localeCompare(b.x.name, 'tr'));
+  const total = rows.reduce((a, r) => a + r.value, 0) + subRows.reduce((a, r) => a + r.value, 0);
   const lowCount = rows.filter((r) => r.low).length;
   const negCount = rows.filter((r) => r.negative).length;
   const tracked = rows.filter((r) => r.s).length;
@@ -91,12 +100,12 @@ export default function StockPage() {
         <Tabs value={tab} onChange={setTab} items={[{ value: 'status', label: 'Stok durumu' }, { value: 'moves', label: 'Hareketler' }]} />
         {tab === 'status' && <>
           <SearchInput value={q} onChange={setQ} className="w-60" />
-          <Select keepEnabled value={group} onChange={(e) => setGroup(e.target.value)} className="w-52"><option value="">Tüm gruplar</option>{groups.map((g) => <option key={g}>{g}</option>)}</Select>
+          <Select keepEnabled value={group} onChange={(e) => setGroup(e.target.value)} className="w-52"><option value="">Tüm gruplar</option>{groups.map((g) => <option key={g}>{g}</option>)}{subRows.length > 0 && <option value={SUB_GROUP}>Ara reçeteler</option>}</Select>
           <Tabs value={filter} onChange={setFilter} items={[{ value: 'tracked', label: 'Hareketi olanlar' }, { value: 'low', label: `Uyarılar (${lowCount + negCount})` }, { value: 'all', label: 'Tümü' }]} />
         </>}
       </div>
 
-      {tab === 'moves' ? <MovementsTab onChanged={load} /> : (
+      {tab === 'moves' ? <MovementsTab onChanged={load} /> : group === SUB_GROUP ? null : (
         <Card padded={false}>
           {stock === null ? <p className="p-8 text-center text-sm text-slate-500">Yükleniyor…</p> : shown.length ? (
             <div className="max-h-[calc(100vh-330px)] overflow-auto">
@@ -140,6 +149,28 @@ export default function StockPage() {
               {filter === 'tracked' ? <>Başlamak için <b>Sayım gir</b> ile elinizdeki mevcut stokları girin. Sonrasında <Link to="/satis-girisi" className="text-brand-700 underline">satış girişleri</Link> stoktan otomatik düşer.</> : null}
             </EmptyState>
           )}
+        </Card>
+      )}
+
+      {tab === 'status' && (group === '' || group === SUB_GROUP) && subRows.length > 0 && (
+        <Card padded={false} className="mt-4" title={<span className="flex items-center gap-2">Ara reçete (hazırlık) stoğu <Link to="/hazirlik" className="text-xs font-normal text-brand-700 hover:underline">Hazırlık Planı →</Link></span>}>
+          <div className="overflow-auto">
+            <table className={tableCls}>
+              <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <th className="px-3 py-2">Ara reçete</th><th className="px-3 py-2 text-right">Mevcut stok</th><th className="px-3 py-2 text-right">Değer</th><th className="px-3 py-2 text-right">Son hareket</th>
+              </tr></thead>
+              <tbody>
+                {subRows.map(({ x, qty, value, last }) => (
+                  <tr key={x.id} className={clsx(qty < -1e-9 && 'bg-rose-50/60 dark:bg-rose-950/20')}>
+                    <td><Link to={`/ara-receteler/${x.id}`} className="font-medium hover:underline">{x.name}</Link></td>
+                    <td className={clsx('text-right font-semibold tabular-nums', qty < -1e-9 && 'text-rose-600')}>{fmtStock(qty, x.yieldUnit)}</td>
+                    <td className="text-right tabular-nums">{money(value, '₺', 0)}</td>
+                    <td className="text-right text-xs tabular-nums text-slate-500">{last ? fmtDate(last) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Card>
       )}
 
@@ -521,17 +552,36 @@ function TransferModal({ stock, onClose, onSaved }: { stock: Map<string, StockRo
 }
 
 // ----------------------------------------------------------------- sayım
+const SUB_GROUP = '__sub';
+/** Ara reçete sayım birimi: g → kg, ml → lt */
+const subUnit = (u: string) => (u === 'g' ? { label: 'kg', factor: 1000 } : u === 'ml' ? { label: 'lt', factor: 1000 } : { label: u, factor: 1 });
+
+/** Sayım satırı: hammadde (i:id) veya ara reçete (s:id) */
+interface CountItem { key: string; kind: 'ing' | 'sub'; id: string; name: string; group: string; unit: string; cur: number; input: { label: string; factor: number }; tracked: boolean }
+
 function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, StockRow>; groups: string[]; onClose: () => void; onSaved: () => void }) {
   const ingredients = useStore((s) => s.ingredients);
+  const subs = useStore((s) => s.subRecipes);
   const toast = useToast();
   const [group, setGroup] = useState(groups[0] ?? '');
   const [q, setQ] = useState('');
   const [date, setDate] = useState(today());
   const [counts, setCounts] = useState<Record<string, number | null>>({});
   const [saving, setSaving] = useState(false);
-  const list = ingredients.filter((i) => (!group || i.group === group) && trIncludes(i.name, q)).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  const entered = Object.entries(counts).filter(([, v]) => v !== null && v !== undefined) as [string, number][];
+  const [subStock, setSubStock] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    api.prepStock().then((r) => setSubStock(new Map(r.map((x) => [x.subRecipeId, x.qty])))).catch(() => setSubStock(new Map()));
+  }, []);
   const unitOf = (i: Ingredient) => inputUnits(i).filter((u) => !u.label.startsWith('paket'))[0];
+
+  const items = useMemo<CountItem[]>(() => [
+    ...ingredients.map((i) => ({ key: `i:${i.id}`, kind: 'ing' as const, id: i.id, name: i.name, group: i.group, unit: i.unit, cur: stock.get(i.id)?.qty ?? 0, input: unitOf(i), tracked: true })),
+    ...subs.map((x) => ({ key: `s:${x.id}`, kind: 'sub' as const, id: x.id, name: x.name, group: SUB_GROUP, unit: x.yieldUnit, cur: subStock.get(x.id) ?? 0, input: subUnit(x.yieldUnit), tracked: !!x.stockTracked })),
+  ], [ingredients, subs, stock, subStock]); // eslint-disable-line react-hooks/exhaustive-deps
+  const byKey = new Map(items.map((x) => [x.key, x]));
+  const list = items.filter((x) => (!group || x.group === group) && trIncludes(x.name, q))
+    .sort((a, b) => Number(a.kind === 'sub') - Number(b.kind === 'sub') || a.name.localeCompare(b.name, 'tr'));
+  const entered = Object.entries(counts).filter(([k, v]) => v !== null && v !== undefined && byKey.has(k)) as [string, number][];
   const { confirm, dialog } = useConfirm();
 
   return (
@@ -539,51 +589,68 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
       <span className="mr-auto text-sm text-slate-500">{entered.length} kalem sayıldı. Boş bırakılanlar değişmez.</span>
       <Button onClick={onClose}>Vazgeç</Button>
       <Button variant="primary" disabled={!entered.length || saving} onClick={async () => {
-        const diffs = entered.map(([id, v]) => {
-          const i = ingredients.find((x) => x.id === id)!;
-          const d = v * unitOf(i).factor - (stock.get(id)?.qty ?? 0);
-          return { i, d };
-        }).filter((x) => Math.abs(x.d) > 1e-9);
+        const diffs = entered.map(([k, v]) => { const x = byKey.get(k)!; return { x, d: v * x.input.factor - x.cur }; }).filter((y) => Math.abs(y.d) > 1e-9);
         if (!diffs.length) { toast('Sayılan miktarlar sistemdekiyle aynı; kaydedilecek fark yok'); return; }
+        const newlyTracked = diffs.filter((y) => y.x.kind === 'sub' && !y.x.tracked).map((y) => y.x);
         const ok = await confirm(<div className="space-y-2">
           <p><b>{fmtDate(date)}</b> tarihli sayım kaydedilsin mi? {diffs.length} kalemde fark stoğa işlenecek:</p>
-          <ul className="max-h-60 list-disc overflow-auto pl-5">{diffs.map(({ i, d }) => <li key={i.id}>{i.name}: {d > 0 ? '+' : ''}{fmtStock(d, i.unit)}</li>)}</ul>
+          <ul className="max-h-60 list-disc overflow-auto pl-5">{diffs.map(({ x, d }) => <li key={x.key}>{x.kind === 'sub' ? 'Ara reçete: ' : ''}{x.name}: {d > 0 ? '+' : ''}{fmtStock(d, x.unit)}</li>)}</ul>
+          {newlyTracked.length > 0 && <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            {newlyTracked.map((x) => x.name).join(', ')} stokta takip edilmiyordu; sayımla birlikte <b>stokta takip</b> açılacak. Bundan sonra satışta bu ara reçetenin hammaddeleri yerine hazırlık stoğu düşer, stoğa giriş Hazırlık Planı'ndaki üretim kaydıyla yapılır.
+          </p>}
         </div>, { title: 'Sayımı kaydet', okLabel: 'Kaydet', tone: 'primary' });
         if (!ok) return;
         setSaving(true);
         try {
-          const r = await api.stockCount({ date, note: 'Sayım', counts: entered.map(([id, v]) => ({ ingredientId: id, counted: v * unitOf(ingredients.find((i) => i.id === id)!).factor })) });
-          toast(`Sayım kaydedildi; ${r.added} kalemde fark işlendi`);
+          const ingCounts = entered.filter(([k]) => byKey.get(k)!.kind === 'ing').map(([k, v]) => { const x = byKey.get(k)!; return { ingredientId: x.id, counted: v * x.input.factor }; });
+          const subCounts = entered.filter(([k]) => byKey.get(k)!.kind === 'sub').map(([k, v]) => { const x = byKey.get(k)!; return { subRecipeId: x.id, counted: v * x.input.factor }; });
+          if (newlyTracked.length) {
+            // sunucu yalnızca stokta takip edilen ara reçetelerin sayımını kabul eder: önce bu ayar kaydedilir
+            const st = useStore.getState();
+            newlyTracked.forEach((x) => st.updateSubRecipe(x.id, { stockTracked: true }));
+            if (!(await saveAll())) throw new Error('Ara reçete ayarı kaydedilemedi; sayım kaydedilmedi. Kaydet çubuğundaki hatayı kontrol edin.');
+          }
+          let added = 0;
+          if (ingCounts.length) added += (await api.stockCount({ date, note: 'Sayım', counts: ingCounts })).added;
+          if (subCounts.length) added += (await api.prepCount({ date, counts: subCounts })).added;
+          toast(`Sayım kaydedildi; ${added} kalemde fark işlendi`);
           onSaved(); onClose();
         } catch (e) { toast((e as Error).message, 'err'); } finally { setSaving(false); }
       }}>Sayımı kaydet</Button>
     </>}>
-      <p className="mb-3 text-sm text-slate-500">Raftaki gerçek miktarı girin. Sistemdeki stokla arasındaki fark "sayım farkı" olarak kaydedilir. İlk kullanımda tüm stoklarınızı bu şekilde girin.</p>
+      <p className="mb-3 text-sm text-slate-500">Raftaki gerçek miktarı girin. Sistemdeki stokla arasındaki fark "sayım farkı" olarak kaydedilir. İlk kullanımda tüm stoklarınızı bu şekilde girin. Hazır ara reçeteler (sos, hamur…) <b>Ara reçeteler</b> grubundadır.</p>
       <div className="mb-3 flex flex-wrap items-end gap-2">
         <Field label="Sayım tarihi"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" /></Field>
-        <Field label="Grup"><Select value={group} onChange={(e) => setGroup(e.target.value)} className="w-56"><option value="">Tüm gruplar</option>{groups.map((g) => <option key={g}>{g}</option>)}</Select></Field>
+        <Field label="Grup"><Select value={group} onChange={(e) => setGroup(e.target.value)} className="w-56">
+          <option value="">Tüm gruplar</option>
+          {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+          {subs.length > 0 && <option value={SUB_GROUP}>Ara reçeteler ({subs.length})</option>}
+        </Select></Field>
         <SearchInput value={q} onChange={setQ} className="w-56" />
       </div>
       <div className="max-h-[50vh] overflow-auto rounded-lg ring-1 ring-slate-200 dark:ring-slate-800">
         <table className={tableCls}>
           <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <th className="px-3 py-2">Hammadde</th><th className="px-3 py-2 text-right">Sistemde</th><th className="w-44 px-3 py-2 text-right">Sayılan</th><th className="px-3 py-2 text-right">Fark</th>
+            <th className="px-3 py-2">Kalem</th><th className="px-3 py-2 text-right">Sistemde</th><th className="w-44 px-3 py-2 text-right">Sayılan</th><th className="px-3 py-2 text-right">Fark</th>
           </tr></thead>
           <tbody>
-            {list.map((i) => {
-              const cur = stock.get(i.id)?.qty ?? 0;
-              const u = unitOf(i);
-              const c = counts[i.id];
-              const diff = c !== null && c !== undefined ? c * u.factor - cur : null;
+            {list.map((x) => {
+              const c = counts[x.key];
+              const diff = c !== null && c !== undefined ? c * x.input.factor - x.cur : null;
               return (
-                <tr key={i.id}>
-                  <td className="font-medium">{i.name}</td>
-                  <td className="text-right tabular-nums text-slate-500">{fmtStock(cur, i.unit)}</td>
-                  <td><NumInput compact allowEmpty value={c ?? null} digits={3} suffix={u.label} onChange={(v) => setCounts({ ...counts, [i.id]: v })} /></td>
-                  <td className={clsx('text-right tabular-nums', diff !== null && diff < 0 && 'text-rose-600', diff !== null && diff > 0 && 'text-emerald-600')}>{diff === null ? '' : (diff > 0 ? '+' : '') + fmtStock(diff, i.unit)}</td>
+                <tr key={x.key}>
+                  <td className="font-medium">
+                    {x.name}
+                    {x.kind === 'sub' && <span className="ml-2"><Badge tone="blue">Ara reçete</Badge></span>}
+                    {x.kind === 'sub' && !x.tracked && <p className="text-xs font-normal text-slate-400">Stokta takip edilmiyor; sayılırsa takip açılır</p>}
+                  </td>
+                  <td className="text-right tabular-nums text-slate-500">{fmtStock(x.cur, x.unit)}</td>
+                  <td><NumInput compact allowEmpty value={c ?? null} digits={3} suffix={x.input.label} onChange={(v) => setCounts({ ...counts, [x.key]: v })} /></td>
+                  <td className={clsx('text-right tabular-nums', diff !== null && diff < 0 && 'text-rose-600', diff !== null && diff > 0 && 'text-emerald-600')}>{diff === null ? '' : (diff > 0 ? '+' : '') + fmtStock(diff, x.unit)}</td>
                 </tr>
               );
             })}
+            {!list.length && <tr><td colSpan={4} className="py-6 text-center text-slate-500">Kayıt yok</td></tr>}
           </tbody>
         </table>
       </div>

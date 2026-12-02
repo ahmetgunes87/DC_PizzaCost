@@ -219,7 +219,9 @@ export function SearchInput({ value, onChange, placeholder = 'Ara…', className
   return (
     <div className={clsx('relative', className)}>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-      <input value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && onEnter) { e.preventDefault(); onEnter(); } }} placeholder={placeholder} className={clsx(inputCls, 'w-full pl-8')} />
+      {/* type=search + autoComplete=off: tarayıcı/şifre yöneticisi kayıtlı kullanıcı adını arama kutusuna doldurmasın */}
+      <input type="search" name="q-search" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false}
+        value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && onEnter) { e.preventDefault(); onEnter(); } }} placeholder={placeholder} className={clsx(inputCls, 'w-full pl-8')} />
     </div>
   );
 }
