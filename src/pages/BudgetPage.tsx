@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Target } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useStore } from '../store';
@@ -54,11 +55,6 @@ export default function BudgetPage() {
     }
     return acc;
   }, [progress, catOf]);
-  const setCat = (name: string, v: number | null) => {
-    const ct = { ...(settings.categoryTargets ?? {}) };
-    if (v === null) delete ct[name]; else ct[name] = v;
-    useStore.getState().updateSettings({ categoryTargets: ct });
-  };
   const years = [Number(today().slice(0, 4)) - 1, Number(today().slice(0, 4)), Number(today().slice(0, 4)) + 1].map(String);
 
   return (
@@ -109,14 +105,14 @@ export default function BudgetPage() {
                     <td className="text-left font-medium">{c}</td>
                     <td className="text-slate-500">{a ? money(a.revenue, '₺', 0) : '—'}</td>
                     <td className={clsx(fc !== null && (fc > goal ? 'text-rose-600' : 'text-emerald-600'))}>{fc === null ? '—' : pct(fc)}</td>
-                    <td><NumInput compact allowEmpty digits={1} value={t} suffix="%" disabled={!canEdit} placeholder={`genel ${settings.targetFoodCostPct}`} onChange={(v) => setCat(c, v)} /></td>
+                    <td className={clsx(t === null && 'text-slate-400')} title={t === null ? 'Genel hedef' : 'Kategori hedefi'}>{pct(goal)}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
           <p className="border-t border-slate-100 p-3 text-xs text-slate-500 dark:border-slate-800">
-            Boş bırakılan kategori genel hedefi (%{settings.targetFoodCostPct}) kullanır. Kategori hedefi menü sayfasındaki renklendirmeyi, tavsiye fiyatı ve food cost alarmını da etkiler. Değişiklik alttaki <b>Kaydet</b> ile onaylanır.
+            Gri hedefler genel hedeftir (%{settings.targetFoodCostPct}). Kategori hedefleri <Link to="/ayarlar" className="font-medium text-brand-700 hover:underline dark:text-brand-400">Ayarlar → Fiyatlandırma kuralları</Link> bölümünden değiştirilir.
           </p>
         </Card>
       </div>

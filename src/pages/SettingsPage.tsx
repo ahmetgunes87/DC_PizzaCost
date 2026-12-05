@@ -157,7 +157,7 @@ function CategoryMultipliers() {
       <p className="mb-2 text-xs text-slate-500">
         Boş bırakılan kategori genel değerleri (×{s.recommendedMultiplier}, hedef %{s.targetFoodCostPct}) kullanır. Aynı adlı kategoriler tüm menülerde aynı değerleri kullanır.
         Çarpan; menüdeki tavsiye fiyatı, menüye eklerken önerilen fiyatı ve toplu fiyatlandırmadaki "Tavsiye fiyat" yöntemini etkiler.
-        Hedef food cost; menüdeki renklendirmeyi, hedef fiyatı ve food cost alarmını etkiler; uyarı eşiği hedefin {gap >= 0 ? `${gap} puan üstüdür` : 'genel farkıyla kayar'}. Hedefler Bütçe ve Hedefler sayfasındakiyle aynıdır.
+        Hedef food cost; menüdeki renklendirmeyi, hedef fiyatı ve food cost alarmını etkiler; uyarı eşiği hedefin {gap >= 0 ? `${gap} puan üstüdür` : 'genel farkıyla kayar'}. Bütçe ve Hedefler sayfası kategori bazında gerçekleşen food cost'u bu hedeflerle karşılaştırır.
       </p>
       {names.length ? (
         <div className="overflow-x-auto rounded-lg ring-1 ring-slate-200 dark:ring-slate-800">
