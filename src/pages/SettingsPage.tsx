@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BranchesCard } from '../components/BranchesCard';
 import { MailSettingsCard } from '../components/MailSettingsCard';
 import { useAuth } from '../lib/auth';
@@ -49,6 +49,7 @@ export default function SettingsPage() {
             <Field label="Satış KDV %"><NumInput value={s.salesVatPct} onChange={(v) => up({ salesVatPct: v ?? 0 })} /></Field>
             <Field label="Para birimi"><Input value={s.currency} onChange={(e) => up({ currency: e.target.value })} /></Field>
           </div>
+          <CategoryMultipliers />
           <div className="mt-4 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
             <Toggle checked={s.priceIncludesVat} onChange={(v) => up({ priceIncludesVat: v })} label="Menü satış fiyatları KDV dahil" />
             <p className="mt-1 text-xs text-slate-500">Açıkken food cost ve kâr, satış fiyatından %{s.salesVatPct} KDV düşülerek hesaplanır (daha gerçekçi). Excel'deki hesap KDV'yi düşmüyordu; aynı sonuçlar için kapalı bırakın.</p>
@@ -126,6 +127,45 @@ function DbStatus() {
     <div className="mb-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
       <p>{info}</p>
       <p className="mt-1">Kayıt durumu: {sync.status === 'error' ? `Hata — ${sync.error}` : sync.status === 'saving' ? 'Kaydediliyor…' : sync.pending ? `${sync.pending} kaydedilmemiş değişiklik (alttaki Kaydet düğmesiyle kaydedin)` : sync.lastSaved ? `Kaydedildi ${sync.lastSaved.toLocaleTimeString('tr-TR')}` : 'Tüm değişiklikler kayıtlı'}</p>
+    </div>
+  );
+}
+
+/** Menü kategorisi adına göre tavsiye fiyat çarpanı; boş bırakılan kategori genel çarpanı kullanır */
+function CategoryMultipliers() {
+  const s = useStore((x) => x.settings);
+  const menus = useStore((x) => x.menus);
+  const names = useMemo(() => {
+    const fromMenus = menus.flatMap((m) => m.categories.map((c) => c.name.trim())).filter(Boolean);
+    // menüden kaldırılmış ama çarpanı duran kategoriler de silinebilsin diye listelenir
+    return [...new Set([...fromMenus, ...Object.keys(s.categoryMultipliers ?? {})])].sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [menus, s.categoryMultipliers]);
+  const inMenus = useMemo(() => new Set(menus.flatMap((m) => m.categories.map((c) => c.name.trim()))), [menus]);
+  const set = (name: string, v: number | null) => {
+    const cm = { ...(s.categoryMultipliers ?? {}) };
+    if (v === null || v <= 0) delete cm[name]; else cm[name] = v;
+    useStore.getState().updateSettings({ categoryMultipliers: cm });
+  };
+  const fcOf = (m: number) => (s.priceIncludesVat ? (100 * (1 + s.salesVatPct / 100)) / m : 100 / m);
+  return (
+    <div className="mt-4">
+      <h3 className="text-sm font-semibold">Kategori bazında tavsiye fiyat çarpanı</h3>
+      <p className="mb-2 text-xs text-slate-500">Boş bırakılan kategori genel çarpanı (×{s.recommendedMultiplier}) kullanır. Kategori çarpanı menü sayfasındaki tavsiye fiyatı, menüye ürün eklerken önerilen fiyatı ve toplu fiyatlandırmadaki "Tavsiye fiyat" yöntemini etkiler. Aynı adlı kategoriler tüm menülerde aynı çarpanı kullanır.</p>
+      {names.length ? (
+        <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+          {names.map((n) => {
+            const v = s.categoryMultipliers?.[n] ?? null;
+            const eff = v ?? s.recommendedMultiplier;
+            return (
+              <div key={n} className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 truncate text-sm" title={n}>{n}{!inMenus.has(n) && <span className="ml-1 text-xs text-slate-400">(menülerde yok)</span>}</span>
+                <span className="w-20 text-right text-xs tabular-nums text-slate-500" title="Bu çarpanla tavsiye fiyatta food cost">≈ FC %{fcOf(eff).toFixed(0)}</span>
+                <NumInput compact allowEmpty digits={2} value={v} placeholder={`genel ×${s.recommendedMultiplier}`} className="w-28" onChange={(x) => set(n, x)} />
+              </div>
+            );
+          })}
+        </div>
+      ) : <p className="text-sm text-slate-500">Henüz menü kategorisi yok.</p>}
     </div>
   );
 }

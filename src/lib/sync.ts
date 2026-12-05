@@ -257,6 +257,7 @@ function describe(key: string, p: Pending, data: Store): ChangeSummary {
         details = fieldDiffs(base, cur, [['recommendedMultiplier', 'Tavsiye çarpanı'], ['toppingMultiplier', 'Topping çarpanı'], ['targetFoodCostPct', 'Hedef FC %'],
           ['warningFoodCostPct', 'Uyarı eşiği %'], ['roundTo', 'Yuvarlama'], ['defaultVatPct', 'Alış KDV %'], ['salesVatPct', 'Satış KDV %'],
           ['priceIncludesVat', 'Fiyatlar KDV dahil', (v) => (v ? 'Evet' : 'Hayır')], ['currency', 'Para birimi'], ['businessName', 'İşletme adı']]);
+        if (!same(base.categoryMultipliers ?? {}, cur.categoryMultipliers ?? {})) details.push('Kategori çarpanları değişti');
         break;
       default:
         break;

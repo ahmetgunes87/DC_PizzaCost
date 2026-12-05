@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Plus, Power, PowerOff } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
-import { analyze, productListings, roundUp } from '../lib/calc';
+import { analyze, multiplierFor, productListings, roundUp } from '../lib/calc';
 import { money, trIncludes } from '../lib/format';
 import {
   Badge, Button, Card, Field, FoodCostBadge, Modal, NumInput, PageHeader, SearchInput, Select, Tabs, Th, Toggle, compare, tableCls, useSort, useToast,
@@ -181,7 +181,14 @@ export function AddToMenuModal({ product, menuId: initialMenu, onClose }: { prod
   const menu = menus.find((m) => m.id === menuId);
   const [catId, setCatId] = useState(menu?.categories[0]?.id ?? '');
   const cost = engine.productCost(product.id);
-  const [price, setPrice] = useState<number | null>(roundUp(cost * settings.recommendedMultiplier, settings.roundTo));
+  const multOf = (mId: string, cId: string) => multiplierFor(settings, menus.find((m) => m.id === mId)?.categories.find((c) => c.id === cId)?.name);
+  const [price, setPrice] = useState<number | null>(roundUp(cost * multOf(menuId, catId), settings.roundTo));
+  /** Kategori değişince fiyat, elle değiştirilmediyse yeni kategorinin tavsiye fiyatına geçer */
+  const pickCat = (mId: string, cId: string) => {
+    if (price === roundUp(cost * multOf(menuId, catId), settings.roundTo)) setPrice(roundUp(cost * multOf(mId, cId), settings.roundTo));
+    setCatId(cId);
+  };
+  const mult = multOf(menuId, catId);
   return (
     <Modal open onClose={onClose} title={`"${product.name}" menüye ekle`} size="sm" footer={<>
       <Button onClick={onClose}>Vazgeç</Button>
@@ -194,9 +201,9 @@ export function AddToMenuModal({ product, menuId: initialMenu, onClose }: { prod
       }}>Menüye ekle</Button>
     </>}>
       <div className="space-y-3">
-        {menus.length > 1 && <Field label="Menü"><Select value={menuId} onChange={(e) => { setMenuId(e.target.value); setCatId(menus.find((m) => m.id === e.target.value)?.categories[0]?.id ?? ''); }}>{menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>}
-        <Field label="Kategori"><Select value={catId} onChange={(e) => setCatId(e.target.value)}>{menu?.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-        <Field label="Satış fiyatı" hint={`Maliyet ${money(cost)} · tavsiye ${money(cost * settings.recommendedMultiplier, settings.currency, 0)}`}><NumInput value={price} onChange={setPrice} allowEmpty suffix="₺" /></Field>
+        {menus.length > 1 && <Field label="Menü"><Select value={menuId} onChange={(e) => { setMenuId(e.target.value); pickCat(e.target.value, menus.find((m) => m.id === e.target.value)?.categories[0]?.id ?? ''); }}>{menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>}
+        <Field label="Kategori"><Select value={catId} onChange={(e) => pickCat(menuId, e.target.value)}>{menu?.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+        <Field label="Satış fiyatı" hint={`Maliyet ${money(cost)} · tavsiye ${money(cost * mult, settings.currency, 0)} (×${mult})`}><NumInput value={price} onChange={setPrice} allowEmpty suffix="₺" /></Field>
       </div>
     </Modal>
   );

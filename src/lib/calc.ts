@@ -272,10 +272,22 @@ export function hiddenReason(p: Product | undefined, item?: MenuItem): MenuRow['
  * Menüdeki ürün satırları ve fiyat analizleri.
  * Varsayılan olarak pasif ve menüde gizli ürünler dahil edilmez (ortalamalar, analizler, simülasyon).
  */
-/** Kategori hedefi varsa: hedef ve uyarı eşiği aynı farkla kayar */
+/** Kategoriye özel tavsiye fiyat çarpanı; tanımlı değilse genel çarpan */
+export function multiplierFor(s: Settings, categoryName: string | null | undefined): number {
+  const m = categoryName ? s.categoryMultipliers?.[categoryName] : undefined;
+  return typeof m === 'number' && m > 0 ? m : s.recommendedMultiplier;
+}
+
+/** Kategori hedefi varsa: hedef ve uyarı eşiği aynı farkla kayar; kategori çarpanı varsa tavsiye fiyatı onunla hesaplanır */
 export function categorySettings(s: Settings, categoryName: string): Settings {
   const ct = s.categoryTargets?.[categoryName];
-  return typeof ct === 'number' ? { ...s, targetFoodCostPct: ct, warningFoodCostPct: ct + (s.warningFoodCostPct - s.targetFoodCostPct) } : s;
+  const mult = multiplierFor(s, categoryName);
+  if (typeof ct !== 'number' && mult === s.recommendedMultiplier) return s;
+  return {
+    ...s,
+    recommendedMultiplier: mult,
+    ...(typeof ct === 'number' ? { targetFoodCostPct: ct, warningFoodCostPct: ct + (s.warningFoodCostPct - s.targetFoodCostPct) } : {}),
+  };
 }
 
 export function menuRows(data: AppData, engine: CostEngine, menuId: string, opts: { includeHidden?: boolean } = {}): MenuRow[] {

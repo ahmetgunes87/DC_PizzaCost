@@ -110,3 +110,24 @@ describe('aktif/pasif ve menüde göster', () => {
     expect(new CostEngine(d).productCost('p5')).toBeCloseTo(new CostEngine(data).productCost('p5'), 10);
   });
 });
+
+import { categorySettings, multiplierFor } from './calc';
+describe('kategori bazında tavsiye çarpanı', () => {
+  const s = { ...data.settings, recommendedMultiplier: 3.3, categoryMultipliers: { İçecekler: 4 }, categoryTargets: { İçecekler: 25 } };
+  it('tanımlı kategoride kendi çarpanı, diğerlerinde genel çarpan', () => {
+    expect(multiplierFor(s, 'İçecekler')).toBe(4);
+    expect(multiplierFor(s, 'Pizzalar')).toBe(3.3);
+    expect(multiplierFor(s, null)).toBe(3.3);
+  });
+  it('menü satırlarının tavsiye fiyatı kategori çarpanıyla hesaplanır, hedef korunur', () => {
+    const cs = categorySettings(s, 'İçecekler');
+    expect(analyze(10, null, cs).recommended).toBeCloseTo(40, 6);
+    expect(cs.targetFoodCostPct).toBe(25);
+    expect(analyze(10, null, categorySettings(s, 'Pizzalar')).recommended).toBeCloseTo(33, 6);
+  });
+  it('yalnızca çarpanı olan kategoride hedef değişmez', () => {
+    const cs = categorySettings({ ...s, categoryTargets: {} }, 'İçecekler');
+    expect(cs.recommendedMultiplier).toBe(4);
+    expect(cs.targetFoodCostPct).toBe(data.settings.targetFoodCostPct);
+  });
+});

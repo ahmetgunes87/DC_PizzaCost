@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Copy, Plus, Printer, Trash2 } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useEngine, useStore } from '../store';
-import { analyze, roundUp, usageIndex, productListings } from '../lib/calc';
+import { analyze, multiplierFor, roundUp, usageIndex, productListings } from '../lib/calc';
 import { money, pct } from '../lib/format';
 import { LineEditor } from '../components/LineEditor';
 import {
@@ -131,7 +131,9 @@ export default function ProductDetail() {
               <Row label="Reçete toplamı" value={money(total)} />
               {p.portions !== 1 && <Row label="Porsiyon" value={`÷ ${p.portions}`} />}
               <Row label="Porsiyon maliyeti" value={<span className="text-lg font-bold">{money(cost)}</span>} />
-              <Row label={`Tavsiye fiyat (×${s.recommendedMultiplier})`} value={money(cost * s.recommendedMultiplier)} />
+              {[...new Map((listings.length ? listings.map((l) => l.categoryName) : [null]).map((n) => [multiplierFor(s, n), n])).entries()].map(([m, n]) => (
+                <Row key={m} label={`Tavsiye fiyat (×${m}${n && m !== s.recommendedMultiplier ? `, ${n}` : ''})`} value={money(cost * m)} />
+              ))}
               <Row label={`Hedef fiyat (FC %${s.targetFoodCostPct})`} value={money(roundUp(analyze(cost, null, s).targetPrice, s.roundTo), s.currency, 0)} />
             </div>
           </Card>
@@ -171,7 +173,7 @@ export default function ProductDetail() {
               <Select value={addMenu.catId} onChange={(e) => setAddMenu({ ...addMenu, catId: e.target.value })} className="h-8 min-w-0 text-xs">
                 <option value="">Kategori seç…</option>{selMenu?.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>
-              <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} disabled={!addMenu.catId} onClick={() => st.addMenuItem(addMenu.menuId, addMenu.catId, p.id, roundUp(cost * s.recommendedMultiplier, s.roundTo))}>Ekle</Button>
+              <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} disabled={!addMenu.catId} onClick={() => st.addMenuItem(addMenu.menuId, addMenu.catId, p.id, roundUp(cost * multiplierFor(s, selMenu?.categories.find((c) => c.id === addMenu.catId)?.name), s.roundTo))}>Ekle</Button>
             </div>
             </ReadOnly>
           </Card>

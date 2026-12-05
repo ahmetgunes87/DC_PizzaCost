@@ -14,7 +14,7 @@ public static class Diff
         ["portions"] = "Porsiyon", ["archived"] = "Pasif", ["hideInMenu"] = "Menüde gizli", ["yieldQty"] = "Çıkan miktar", ["yieldUnit"] = "Birim",
         ["costFactor"] = "Ek katsayı", ["price"] = "Satış fiyatı", ["phone"] = "Telefon", ["ingredientId"] = "Bağlı hammadde", ["date"] = "Tarih",
         ["imageUrl"] = "Görsel", ["allergens"] = "Alerjenler", ["nutrition"] = "Besin değeri", ["card"] = "Reçete kartı", ["stockTracked"] = "Stokta takip",
-        ["barcodes"] = "Barkodlar", ["recommendedMultiplier"] = "Tavsiye çarpanı", ["toppingMultiplier"] = "Topping çarpanı",
+        ["barcodes"] = "Barkodlar", ["recommendedMultiplier"] = "Tavsiye çarpanı", ["toppingMultiplier"] = "Topping çarpanı", ["categoryMultipliers"] = "Kategori çarpanları",
         ["targetFoodCostPct"] = "Hedef FC %", ["warningFoodCostPct"] = "Uyarı eşiği %", ["currency"] = "Para birimi", ["defaultVatPct"] = "Alış KDV %",
         ["salesVatPct"] = "Satış KDV %", ["priceIncludesVat"] = "Fiyatlar KDV dahil", ["roundTo"] = "Yuvarlama", ["businessName"] = "İşletme adı",
     };

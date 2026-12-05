@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
-import { avg, menuRows, roundUp, type MenuRow } from '../lib/calc';
+import { avg, menuRows, multiplierFor, roundUp, type MenuRow } from '../lib/calc';
 import { money, pct, trIncludes } from '../lib/format';
 import {
   Badge, Button, Card, EmptyState, FcBar, Field, FoodCostBadge, IconButton, Input, Modal, NumInput, PageHeader,
@@ -132,7 +132,7 @@ export default function MenuPage() {
                       <th className="w-8 px-3 py-2 print:hidden"><input type="checkbox" checked={allSel} onChange={() => setSelected((p) => { const n = new Set(p); selectable.forEach((r) => allSel ? n.delete(key(r)) : n.add(key(r))); return n; })} /></th>
                       <th className="px-3 py-2">Ürün</th>
                       <th className="px-3 py-2 text-right">Maliyet</th>
-                      <th className="px-3 py-2 text-right" title={`Maliyet × ${s.recommendedMultiplier}`}>Tavsiye</th>
+                      <th className="px-3 py-2 text-right" title={`Maliyet × ${multiplierFor(s, c.name)}`}>Tavsiye</th>
                       <th className="px-3 py-2 text-right" title={`Food cost %${s.targetFoodCostPct} için gereken fiyat`}>Hedef fiyat</th>
                       <th className="px-3 py-2 text-right">Eski fiyat</th>
                       <th className="w-32 px-3 py-2 text-right">Satış fiyatı</th>
@@ -244,6 +244,7 @@ function AddItemModal({ menuId, catId, onClose }: { menuId: string; catId: strin
   const inMenu = new Set(catItems.map((i) => i.productId));
   const hiddenHere = new Set(catItems.filter((i) => i.hidden).map((i) => i.productId));
   const list = products.filter((p) => !p.archived && trIncludes(p.name, q));
+  const mult = multiplierFor(st.settings, menu?.categories.find((c) => c.id === catId)?.name);
   return (
     <Modal open={!!catId} onClose={onClose} title="Menüye ürün ekle" size="lg">
       <div className="mb-3 flex gap-2">
@@ -257,14 +258,14 @@ function AddItemModal({ menuId, catId, onClose }: { menuId: string; catId: strin
       </div>
       <div className="max-h-[50vh] divide-y divide-slate-100 overflow-y-auto rounded-lg ring-1 ring-slate-200 dark:divide-slate-800 dark:ring-slate-800">
         {list.map((p) => (
-          <button key={p.id} disabled={inMenu.has(p.id)} onClick={() => catId && st.addMenuItem(menuId, catId, p.id, roundUp(engine.productCost(p.id) * st.settings.recommendedMultiplier, st.settings.roundTo))}
+          <button key={p.id} disabled={inMenu.has(p.id)} onClick={() => catId && st.addMenuItem(menuId, catId, p.id, roundUp(engine.productCost(p.id) * mult, st.settings.roundTo))}
             className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-40 dark:hover:bg-slate-800">
             <span className="font-medium">{p.name}</span>
             <span className="tabular-nums text-slate-500">{inMenu.has(p.id) ? (hiddenHere.has(p.id) ? 'Eklendi (gizli)' : 'Eklendi') : money(engine.productCost(p.id))}</span>
           </button>
         ))}
       </div>
-      <p className="mt-2 text-xs text-slate-500">Eklenen ürünün fiyatı tavsiye fiyat (maliyet × {st.settings.recommendedMultiplier}) olarak başlar; tabloda değiştirebilirsiniz.</p>
+      <p className="mt-2 text-xs text-slate-500">Eklenen ürünün fiyatı tavsiye fiyat (maliyet × {mult}) olarak başlar; tabloda değiştirebilirsiniz.</p>
     </Modal>
   );
 }
@@ -352,7 +353,7 @@ function BulkPriceModal({ open, onClose, menuId, rows, selected, onDone }: {
           <Select value={method} onChange={(e) => setMethod(e.target.value as Method)}>
             <option value="pct">Yüzde artış / indirim</option>
             <option value="fixed">Sabit tutar ekle</option>
-            <option value="recommended">Tavsiye fiyat (maliyet × {s.recommendedMultiplier})</option>
+            <option value="recommended">Tavsiye fiyat (maliyet × {Object.keys(s.categoryMultipliers ?? {}).length ? 'kategori çarpanı' : s.recommendedMultiplier})</option>
             <option value="target">Hedef food cost'a göre</option>
             <option value="round">Sadece yuvarla</option>
             <option value="manual">Manuel giriş (fiyatları elle yaz)</option>
