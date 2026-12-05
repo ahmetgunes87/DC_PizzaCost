@@ -49,3 +49,18 @@ describe('store işlemleri', () => {
     expect(cost('p1') - before).toBeGreaterThan(0);
   });
 });
+
+describe('kategori kuralları yeniden adlandırmada taşınır', () => {
+  beforeEach(() => S().hydrate(seed as unknown as AppData));
+  it('çarpan ve hedef yeni ada geçer, eski ad kullanılmıyorsa silinir', () => {
+    const m = S().menus[0];
+    const c = m.categories[0];
+    S().updateSettings({ categoryMultipliers: { [c.name]: 4 }, categoryTargets: { [c.name]: 22 } });
+    const old = c.name;
+    S().renameCategory(m.id, c.id, 'Yeni Ad');
+    const still = S().menus.some((x) => x.categories.some((y) => y.name === old));
+    expect(S().settings.categoryMultipliers?.['Yeni Ad']).toBe(4);
+    expect(S().settings.categoryTargets?.['Yeni Ad']).toBe(22);
+    expect(old in (S().settings.categoryTargets ?? {})).toBe(still);
+  });
+});

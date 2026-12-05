@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
-import { avg, menuRows, multiplierFor, roundUp, type MenuRow } from '../lib/calc';
+import { avg, categorySettings, menuRows, multiplierFor, roundUp, type MenuRow } from '../lib/calc';
 import { money, pct, trIncludes } from '../lib/format';
 import {
   Badge, Button, Card, EmptyState, FcBar, Field, FoodCostBadge, IconButton, Input, Modal, NumInput, PageHeader,
@@ -104,6 +104,7 @@ export default function MenuPage() {
           const catRows = (showHidden ? allRows : rows).filter((r) => r.categoryId === c.id && visible(r) && !(r.hidden && filter !== 'all'));
           const all = rows.filter((r) => r.categoryId === c.id);
           const fc = avg(all.map((r) => r.a.foodCostPct));
+          const cs = categorySettings(s, c.name);
           if (!catRows.length && (q || filter !== 'all')) return null;
           const selectable = catRows.filter((r) => !r.hidden);
           const allSel = selectable.length > 0 && selectable.every((r) => selected.has(key(r)));
@@ -114,7 +115,7 @@ export default function MenuPage() {
                 <TextInlineEdit value={c.name} onChange={(v) => st.renameCategory(menu.id, c.id, v)} className="w-auto font-semibold" />
                 <Badge>{all.length} ürün</Badge>
                 {catHidden > 0 && <Badge tone="amber">{catHidden} gizli</Badge>}
-                <Badge tone={fc === null ? 'slate' : fc > s.warningFoodCostPct ? 'red' : fc > s.targetFoodCostPct ? 'amber' : 'green'}>Ort. kâr {pct(fc === null ? null : 100 - fc)}</Badge>
+                <Badge tone={fc === null ? 'slate' : fc > cs.warningFoodCostPct ? 'red' : fc > cs.targetFoodCostPct ? 'amber' : 'green'}>Ort. kâr {pct(fc === null ? null : 100 - fc)}</Badge>
               </span>}
               actions={<div className="flex items-center print:hidden">
                 <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setAddTo(c.id)}>Ürün ekle</Button>
@@ -132,8 +133,8 @@ export default function MenuPage() {
                       <th className="w-8 px-3 py-2 print:hidden"><input type="checkbox" checked={allSel} onChange={() => setSelected((p) => { const n = new Set(p); selectable.forEach((r) => allSel ? n.delete(key(r)) : n.add(key(r))); return n; })} /></th>
                       <th className="px-3 py-2">Ürün</th>
                       <th className="px-3 py-2 text-right">Maliyet</th>
-                      <th className="px-3 py-2 text-right" title={`Maliyet × ${multiplierFor(s, c.name)}`}>Tavsiye</th>
-                      <th className="px-3 py-2 text-right" title={`Food cost %${s.targetFoodCostPct} için gereken fiyat`}>Hedef fiyat</th>
+                      <th className="px-3 py-2 text-right" title={`Maliyet × ${cs.recommendedMultiplier}`}>Tavsiye</th>
+                      <th className="px-3 py-2 text-right" title={`Food cost %${cs.targetFoodCostPct} için gereken fiyat`}>Hedef fiyat</th>
                       <th className="px-3 py-2 text-right">Eski fiyat</th>
                       <th className="w-32 px-3 py-2 text-right">Satış fiyatı</th>
                       <th className="px-3 py-2 text-right">Food cost</th>
@@ -175,7 +176,7 @@ export default function MenuPage() {
                           }} />
                         </td>
                         <td className="text-right"><FoodCostBadge fc={r.a.foodCostPct} status={r.a.status} /></td>
-                        <td><FcBar fc={r.a.foodCostPct} target={s.targetFoodCostPct} warn={s.warningFoodCostPct} /></td>
+                        <td><FcBar fc={r.a.foodCostPct} target={cs.targetFoodCostPct} warn={cs.warningFoodCostPct} /></td>
                         <td className="text-right tabular-nums">{pct(r.a.marginPct)}</td>
                         <td className="text-right tabular-nums">{money(r.a.profit)}</td>
                         <td className="print:hidden"><RowMenu menuId={menu.id} row={r} /></td>
@@ -280,7 +281,8 @@ function BulkPriceModal({ open, onClose, menuId, rows, selected, onDone }: {
   const [scope, setScope] = useState<'selected' | 'all' | 'problem' | string>(selected.size ? 'selected' : 'all');
   const [method, setMethod] = useState<Method>('pct');
   const [value, setValue] = useState<number | null>(10);
-  const [targetFc, setTargetFc] = useState<number | null>(s.targetFoodCostPct);
+  /** Boş: her ürün kendi kategorisinin hedefiyle (kategori hedefi yoksa genel hedef) */
+  const [targetFc, setTargetFc] = useState<number | null>(Object.keys(s.categoryTargets ?? {}).length ? null : s.targetFoodCostPct);
   const [step, setStep] = useState<number | null>(s.roundTo);
   const [onlyUp, setOnlyUp] = useState(true);
   const [keepOld, setKeepOld] = useState(true);
@@ -301,7 +303,10 @@ function BulkPriceModal({ open, onClose, menuId, rows, selected, onDone }: {
     if (method === 'manual') return cur;
     if (method === 'pct') np = cur ? cur * (1 + (value ?? 0) / 100) : null;
     if (method === 'recommended') np = r.a.recommended;
-    if (method === 'target') np = targetFc ? (s.priceIncludesVat ? (r.a.cost / (targetFc / 100)) * (1 + s.salesVatPct / 100) : r.a.cost / (targetFc / 100)) : null;
+    if (method === 'target') {
+      const t = targetFc ?? categorySettings(s, r.categoryName).targetFoodCostPct;
+      np = t > 0 ? (s.priceIncludesVat ? (r.a.cost / (t / 100)) * (1 + s.salesVatPct / 100) : r.a.cost / (t / 100)) : null;
+    }
     if (method === 'fixed') np = cur !== null ? cur + (value ?? 0) : null;
     if (np !== null && step) np = roundUp(np, step);
     if (np !== null && onlyUp && cur && np < cur) np = cur;
@@ -360,7 +365,7 @@ function BulkPriceModal({ open, onClose, menuId, rows, selected, onDone }: {
           </Select>
         </Field>
         {(method === 'pct' || method === 'fixed') && <Field label={method === 'pct' ? 'Değişim (%)' : 'Tutar (₺)'}><NumInput value={value} onChange={setValue} /></Field>}
-        {method === 'target' && <Field label="Hedef food cost (%)"><NumInput value={targetFc} onChange={setTargetFc} /></Field>}
+        {method === 'target' && <Field label="Hedef food cost (%)" hint="Boş: her ürün kendi kategorisinin hedefiyle"><NumInput value={targetFc} onChange={setTargetFc} allowEmpty placeholder="kategori hedefi" /></Field>}
         {method !== 'manual' && <Field label="Yuvarlama adımı (₺)" hint="Yukarı yuvarlar. 0 = kapalı"><NumInput value={step} onChange={setStep} allowEmpty /></Field>}
       </div>
       <div className="mt-3 flex flex-wrap gap-5">

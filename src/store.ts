@@ -223,7 +223,17 @@ export const useStore = create<Store>()(
       renameCategory: (menuId, catId, name) =>
         set((s) => {
           const c = findMenu(s, menuId)?.categories.find((x) => x.id === catId);
-          if (c) c.name = name;
+          if (!c || c.name === name) return;
+          const prev = c.name;
+          c.name = name;
+          // kategori kuralları (çarpan, food cost hedefi) ada bağlı: yeni ada taşınır; eski adı kullanan kategori kalmadıysa eskisi silinir
+          const stillUsed = s.menus.some((m) => m.categories.some((x) => x.name === prev));
+          for (const key of ['categoryMultipliers', 'categoryTargets'] as const) {
+            const map = s.settings[key];
+            if (!map || !(prev in map)) continue;
+            if (!(name in map)) map[name] = map[prev];
+            if (!stillUsed) delete map[prev];
+          }
         }),
       deleteCategory: (menuId, catId) =>
         set((s) => {

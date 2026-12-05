@@ -258,6 +258,7 @@ function describe(key: string, p: Pending, data: Store): ChangeSummary {
           ['warningFoodCostPct', 'Uyarı eşiği %'], ['roundTo', 'Yuvarlama'], ['defaultVatPct', 'Alış KDV %'], ['salesVatPct', 'Satış KDV %'],
           ['priceIncludesVat', 'Fiyatlar KDV dahil', (v) => (v ? 'Evet' : 'Hayır')], ['currency', 'Para birimi'], ['businessName', 'İşletme adı']]);
         if (!same(base.categoryMultipliers ?? {}, cur.categoryMultipliers ?? {})) details.push('Kategori çarpanları değişti');
+        if (!same(base.categoryTargets ?? {}, cur.categoryTargets ?? {})) details.push('Kategori food cost hedefleri değişti');
         break;
       default:
         break;
