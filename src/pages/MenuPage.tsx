@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ALLERGEN_LABEL, productNutrition } from '../lib/nutrition';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowDown, ArrowUp, Copy, Download, Eye, FolderPlus, MoreHorizontal, Pencil, Plus, Printer, Tags, Trash2, Wand2,
 } from 'lucide-react';
@@ -27,7 +27,15 @@ export default function MenuPage() {
   const s = data.settings;
   const menu = data.menus.find((m) => m.id === menuId);
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
+  const [params] = useSearchParams();
+  // Genel Bakış'tan gelen bağlantılar: ?durum=problem|none|good, ?kat=<kategori id>
+  const [filter, setFilter] = useState<Filter>(() => (['problem', 'none', 'good'] as const).find((x) => x === params.get('durum')) ?? 'all');
+  const focusCat = params.get('kat');
+  useEffect(() => {
+    if (!focusCat) return;
+    const t = setTimeout(() => document.getElementById(`cat-${focusCat}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    return () => clearTimeout(t);
+  }, [focusCat]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const [addTo, setAddTo] = useState<string | null>(null);
@@ -80,7 +88,7 @@ export default function MenuPage() {
 
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8 print:hidden">
         {catAverages.map(({ c, fc }) => (
-          <a key={c.id} href={`#cat-${c.id}`} className="rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800">
+          <a key={c.id} href={`#cat-${c.id}`} onClick={(e) => { e.preventDefault(); document.getElementById(`cat-${c.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800">
             <p className="truncate text-xs text-slate-500">{c.name}</p>
             <p className="text-sm font-semibold tabular-nums">{pct(fc === null ? null : 100 - fc)} <span className="text-xs font-normal text-slate-400">kâr</span></p>
           </a>

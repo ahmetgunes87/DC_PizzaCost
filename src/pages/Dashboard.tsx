@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useBranchIngredients } from '../lib/branchStock';
 import { BudgetSummary } from '../components/BudgetProgress';
 import type { BudgetProgress } from '../lib/api';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -38,6 +38,7 @@ export default function Dashboard() {
   const branchMenu = useCurrentBranch()?.menuId ?? null;
   const menuId = (branchMenu && data.menus.some((m) => m.id === branchMenu) ? branchMenu : data.menus[0]?.id) ?? '';
   const [period, setPeriod] = useState<Period>('30');
+  const nav = useNavigate();
   const [orders, setOrders] = useState<SalesOrder[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -98,6 +99,7 @@ export default function Dashboard() {
     return { revenue, cost, qty, profit: revenue - cost, fc: revenue ? (cost / revenue) * 100 : null, byProduct, trend, count: orders?.length ?? 0 };
   }, [orders, period]);
   const hasSales = sales.count > 0;
+  const salesLink = hasSales ? `/satis-girisi?gun=${period}` : '/satis-girisi';
 
   // teorik (reçete) food cost: satış karmasıyla ağırlıklı, satış yoksa menü ortalaması
   const theoretical = useMemo(() => {
@@ -120,12 +122,12 @@ export default function Dashboard() {
   const byCat = useMemo(() => {
     const m = new Map<string, { name: string; rows: MenuRow[] }>();
     rows.forEach((r) => { const x = m.get(r.categoryId) ?? { name: r.categoryName, rows: [] }; x.rows.push(r); m.set(r.categoryId, x); });
-    return [...m.values()].map(({ name, rows: rs }) => {
+    return [...m.entries()].map(([id, { name, rows: rs }]) => {
       const pr = rs.filter((r) => r.a.foodCostPct !== null);
       const sold = rs.reduce((a, r) => a + (sales.byProduct.get(r.item.productId)?.qty ?? 0), 0);
       const rev = rs.reduce((a, r) => a + (sales.byProduct.get(r.item.productId)?.revenue ?? 0), 0);
       return {
-        name, n: rs.length,
+        id, name, n: rs.length,
         good: rs.filter((r) => r.a.status === 'good').length,
         warn: rs.filter((r) => r.a.status === 'warn').length,
         bad: rs.filter((r) => r.a.status === 'bad' || r.a.status === 'loss').length,
@@ -320,23 +322,23 @@ export default function Dashboard() {
 
       {/* ---- KPI'lar */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-        <Kpi icon={<Wallet className="h-4 w-4" />} label={`Ciro (${period} gün)`} value={hasSales ? money(sales.revenue, s.currency, 0) : '—'}
-          hint={hasSales ? `${sales.count} giriş · ${sales.qty.toLocaleString('tr-TR')} porsiyon` : <Link to="/satis-girisi" className="text-brand-700 hover:underline">Satış girişi yapın →</Link>} />
-        <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Brüt kâr" value={hasSales ? money(sales.profit, s.currency, 0) : '—'}
+        <Kpi to={salesLink} icon={<Wallet className="h-4 w-4" />} label={`Ciro (${period} gün)`} value={hasSales ? money(sales.revenue, s.currency, 0) : '—'}
+          hint={hasSales ? `${sales.count} giriş · ${sales.qty.toLocaleString('tr-TR')} porsiyon` : <span className="text-brand-700">Satış girişi yapın →</span>} />
+        <Kpi to={salesLink} icon={<TrendingUp className="h-4 w-4" />} label="Brüt kâr" value={hasSales ? money(sales.profit, s.currency, 0) : '—'}
           hint={hasSales ? `Günlük ort. ${money(sales.profit / Number(period), s.currency, 0)}` : 'Satışlardan hesaplanır'} tone={hasSales ? 'good' : undefined} />
-        <Kpi icon={<Percent className="h-4 w-4" />} label="Gerçekleşen food cost" value={pct(sales.fc)}
+        <Kpi to={salesLink} icon={<Percent className="h-4 w-4" />} label="Gerçekleşen food cost" value={pct(sales.fc)}
           hint={fcGap !== null ? <span className={clsx(fcGap > 1 ? 'text-rose-600' : 'text-emerald-600')}>Teorik %{theoretical!.toFixed(1).replace('.', ',')} · {fcGap > 0 ? '+' : ''}{fcGap.toFixed(1).replace('.', ',')} puan</span> : 'Satış girişlerinden'}
           tone={sales.fc === null ? undefined : sales.fc > s.warningFoodCostPct ? 'bad' : sales.fc > s.targetFoodCostPct ? 'warn' : 'good'} />
-        <Kpi icon={<Gauge className="h-4 w-4" />} label="Menü sağlığı" value={pct(health, 0)}
+        <Kpi to={menuId ? `/menuler/${menuId}?durum=problem` : undefined} icon={<Gauge className="h-4 w-4" />} label="Menü sağlığı" value={pct(health, 0)}
           hint={`${priced.filter((r) => r.a.status === 'good').length}/${priced.length} ürün hedefte`} tone={health === null ? undefined : health >= 80 ? 'good' : health >= 60 ? 'warn' : 'bad'} />
-        <Kpi icon={<ChefHat className="h-4 w-4" />} label="Teorik food cost" value={pct(theoretical)}
+        <Kpi to={menuId ? `/menuler/${menuId}` : undefined} icon={<ChefHat className="h-4 w-4" />} label="Teorik food cost" value={pct(theoretical)}
           hint={`Ort. kâr oranı ${pct(avgFc === null ? null : 100 - avgFc)} · ${rows.length} ürün`} />
-        <Kpi icon={<Box className="h-4 w-4" />} label="Stok değeri" value={stock ? money(stockAlerts.value, s.currency, 0) : '…'}
+        <Kpi to={stockAlerts.list.length ? '/stok?filtre=low' : '/stok'} icon={<Box className="h-4 w-4" />} label="Stok değeri" value={stock ? money(stockAlerts.value, s.currency, 0) : '…'}
           hint={stockAlerts.list.length ? <span className="text-amber-600">{stockAlerts.list.length} kritik kalem</span> : `${stockAlerts.tracked} kalem takipte`} />
-        <Kpi icon={<PackageX className="h-4 w-4" />} label="Açıklanamayan kayıp" value={varLoss ? money(varLoss.s.loss, s.currency, 0) : varLoss === null ? '—' : '…'}
+        <Kpi to={varLoss === null ? '/stok' : '/varyans'} icon={<PackageX className="h-4 w-4" />} label="Açıklanamayan kayıp" value={varLoss ? money(varLoss.s.loss, s.currency, 0) : varLoss === null ? '—' : '…'}
           tone={varLoss ? (varLoss.s.loss > 0 && (varLoss.s.lossPct ?? 0) > 3 ? 'bad' : 'good') : undefined}
-          hint={varLoss ? <Link to="/varyans" className="hover:underline">{shortDate(varLoss.from)}–{shortDate(varLoss.to)} sayımı{varLoss.s.lossPct !== null ? ` · teorik tüketimin ${pct(varLoss.s.lossPct)}'i` : ''} →</Link>
-            : varLoss === null ? <Link to="/stok" className="text-brand-700 hover:underline">İki sayım gerekli →</Link> : undefined} />
+          hint={varLoss ? <>{shortDate(varLoss.from)}–{shortDate(varLoss.to)} sayımı{varLoss.s.lossPct !== null ? ` · teorik tüketimin ${pct(varLoss.s.lossPct)}'i` : ''}</>
+            : varLoss === null ? <span className="text-brand-700">İki sayım gerekli →</span> : undefined} />
       </div>
 
       {budget && (
@@ -406,8 +408,9 @@ export default function Dashboard() {
             </tr></thead>
             <tbody>
               {byCat.map((c) => (
-                <tr key={c.name}>
-                  <td className="font-medium">{c.name}</td>
+                <tr key={c.id} className={clsx(menuId && 'cursor-pointer')} title={menuId ? 'Menüde bu kategoriye git' : undefined}
+                  onClick={() => menuId && nav(`/menuler/${menuId}?kat=${c.id}`)}>
+                  <td className="font-medium">{menuId ? <Link to={`/menuler/${menuId}?kat=${c.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{c.name}</Link> : c.name}</td>
                   <td className="text-right tabular-nums">{c.n}</td>
                   <td><StatusBar c={c} /></td>
                   <td className="text-right tabular-nums">{money(c.avgCost)}</td>
@@ -438,7 +441,8 @@ export default function Dashboard() {
                       { label: hasSales ? `Tutar (${period} gün)` : 'Tutar (menü toplamı)', value: money(payload[0].payload.cost, s.currency, 0) },
                       { label: 'Kullanan ürün', value: payload[0].payload.products },
                     ]} />) : null} />
-                  <Bar isAnimationActive={false} dataKey="share" fill={C.s1} radius={[0, 4, 4, 0]} maxBarSize={16}
+                  <Bar isAnimationActive={false} dataKey="share" fill={C.s1} radius={[0, 4, 4, 0]} maxBarSize={16} className="cursor-pointer"
+                    onClick={(d: { id?: string; payload?: { id?: string } }) => { const id = d.payload?.id ?? d.id; if (id) nav(`/hammaddeler?id=${id}`); }}
                     label={{ position: 'right', fill: C.text, fontSize: 11, formatter: (v: number) => pct(v, 0) }} />
                 </BarChart>
               </ResponsiveContainer>
@@ -559,17 +563,22 @@ export default function Dashboard() {
   );
 }
 
-function Kpi({ label, value, hint, tone, icon }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'good' | 'warn' | 'bad'; icon?: ReactNode }) {
-  return (
-    <div className="rounded-xl bg-white p-4 ring-1 ring-slate-200 shadow-sm dark:bg-slate-900 dark:ring-slate-800">
+/** Değer kartı; `to` verilirse kartın tamamı ilgili ayrıntı sayfasına götürür */
+function Kpi({ label, value, hint, tone, icon, to }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'good' | 'warn' | 'bad'; icon?: ReactNode; to?: string }) {
+  const body = (
+    <>
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
         {icon && <span className="text-slate-400">{icon}</span>}
       </div>
       <p className={clsx('mt-2 text-2xl font-bold tabular-nums', tone === 'good' && 'text-emerald-600', tone === 'warn' && 'text-amber-600', tone === 'bad' && 'text-rose-600')}>{value}</p>
       {hint && <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</div>}
-    </div>
+    </>
   );
+  const cls = 'block rounded-xl bg-white p-4 ring-1 ring-slate-200 shadow-sm dark:bg-slate-900 dark:ring-slate-800';
+  return to
+    ? <Link to={to} className={clsx(cls, 'transition hover:ring-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:ring-brand-700')}>{body}</Link>
+    : <div className={cls}>{body}</div>;
 }
 
 function QuickLink({ to, icon, children }: { to: string; icon: ReactNode; children: ReactNode }) {

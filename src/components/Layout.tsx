@@ -14,6 +14,7 @@ import { NotificationBell } from './Notifications';
 import { KeyRound, LogOut } from 'lucide-react';
 import { Check, CircleDot, CloudOff, Loader2 } from 'lucide-react';
 import SaveBar from './SaveBar';
+import { HistoryNav } from './HistoryNav';
 import NavTree, { useNavGroups } from './NavTree';
 import { useNav } from '../lib/navPrefs';
 
@@ -135,6 +136,8 @@ export default function Layout() {
           <p className="text-sm font-bold">Maliyet Yönetimi</p>
           <p className="text-xs text-slate-500">{business}</p>
         </div>
+        {/* masaüstünde geri/ileri; mobilde üst çubukta */}
+        <HistoryNav className="ml-auto hidden lg:flex" />
       </div>
       {activeBranches.length > 1 && (
         <label className="mb-2 block px-1" onClick={(e) => e.stopPropagation()}>
@@ -188,7 +191,8 @@ export default function Layout() {
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-slate-200 bg-white/90 px-4 py-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90 lg:hidden print:hidden">
           <button onClick={() => setMobile(true)} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800">{mobile ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}</button>
-          <span className="font-semibold">Maliyet Yönetimi</span>
+          <HistoryNav />
+          <span className="truncate font-semibold max-sm:hidden">Maliyet Yönetimi</span>
           {activeBranches.length > 1 && (
             <button onClick={() => setMobile(true)} title="Şube değiştir"
               className="flex min-w-0 items-center gap-1 rounded-md bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-800 ring-1 ring-brand-200 dark:bg-brand-950/40 dark:text-brand-200 dark:ring-brand-900">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeftRight, ClipboardCheck, Download, FileSpreadsheet, History, PackagePlus, Paperclip, Plus, ShoppingBasket, Trash2, TrendingDown, Wallet } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
@@ -35,7 +35,8 @@ export default function StockPage() {
   const [tab, setTab] = useState<'status' | 'moves'>('status');
   const [q, setQ] = useState('');
   const [group, setGroup] = useState('');
-  const [filter, setFilter] = useState<'all' | 'tracked' | 'low'>('tracked');
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState<'all' | 'tracked' | 'low'>(params.get('filtre') === 'low' ? 'low' : 'tracked');
   const [modal, setModal] = useState<null | { kind: 'purchase' | 'waste'; ingredientId?: string } | { kind: 'count' } | { kind: 'transfer' } | { kind: 'history'; ingredientId: string }>(null);
   // minimum stok seçili şubeye özeldir
   const ingredients = useBranchIngredients();

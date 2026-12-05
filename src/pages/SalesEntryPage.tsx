@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentBranch } from '../lib/branch';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Download, FileSpreadsheet, FileUp, Minus, PackageMinus, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
@@ -31,7 +31,15 @@ export default function SalesEntryPage() {
   const [saving, setSaving] = useState(false);
   const [stock, setStock] = useState<Map<string, number>>(new Map());
   const [orders, setOrders] = useState<SalesOrder[] | null>(null);
-  const [range, setRange] = useState({ from: daysAgo(30), to: today() });
+  const [params] = useSearchParams();
+  // Genel Bakış'tan ?gun=7|30|90 ile gelinirse geçmiş satışlar o dönemle açılır ve listeye kaydırılır
+  const linkDays = Number(params.get('gun')) || 0;
+  const [range, setRange] = useState({ from: daysAgo(linkDays > 0 ? linkDays : 30), to: today() });
+  useEffect(() => {
+    if (!linkDays) return;
+    const t = setTimeout(() => document.getElementById('gecmis-satislar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+    return () => clearTimeout(t);
+  }, [linkDays]);
   const [open, setOpen] = useState<string | null>(null);
   const [unmatched, setUnmatched] = useState<{ name: string; qty: number }[]>([]);
   const [multiDate, setMultiDate] = useState<string[] | null>(null);
@@ -303,7 +311,7 @@ export default function SalesEntryPage() {
         </Card>
       </div>
 
-      <Card className="mt-4" padded={false} title="Geçmiş satış girişleri" actions={<>
+      <Card id="gecmis-satislar" className="mt-4 scroll-mt-4" padded={false} title="Geçmiş satış girişleri" actions={<>
         <Input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36" />
         <span className="text-slate-400">–</span>
         <Input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className="h-8 w-36" />
