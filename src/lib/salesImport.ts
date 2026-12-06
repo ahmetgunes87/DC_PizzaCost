@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { saveWorkbook } from './download';
 import { today } from './format';
 
 /** Satış Girişi sayfasında Excel'den toplu yükleme: ürün adı + adet (+ isteğe bağlı tarih) */
@@ -104,5 +105,5 @@ export function downloadSalesTemplate(items: { category: string; name: string }[
   ws['!cols'] = [{ wch: 22 }, { wch: 40 }, { wch: 10 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Satış');
-  XLSX.writeFile(wb, `Satış girişi şablonu ${today()}.xlsx`);
+  void saveWorkbook(wb, `Satış girişi şablonu ${today()}.xlsx`);
 }

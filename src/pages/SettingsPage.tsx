@@ -7,6 +7,7 @@ import { getData, useStore } from '../store';
 import { api } from '../lib/api';
 import { hasPending, hydrate, useSync } from '../lib/sync';
 import { exportAllXlsx } from '../lib/excel';
+import { saveFile } from '../lib/download';
 import { today } from '../lib/format';
 import { Button, Card, Field, Input, NumInput, PageHeader, Toggle, tableCls, useConfirm, useToast } from '../components/ui';
 import { clsx } from 'clsx';
@@ -26,12 +27,7 @@ export default function SettingsPage() {
     let full: unknown;
     if (hasPending() && !(await confirm('Kaydedilmemiş değişiklikler var. Yedek, veritabanındaki son kaydedilmiş hali içerir; kaydedilmemiş değişiklikler yedeğe girmez. Devam edilsin mi?'))) return;
     try { full = await api.backup(); } catch (e) { toast(`Yedek alınamadı: ${(e as Error).message}`, 'err'); return; }
-    const blob = new Blob([JSON.stringify(full, null, 1)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `maliyet-yedek-${today()}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    await saveFile(new Blob([JSON.stringify(full, null, 1)], { type: 'application/json' }), `maliyet-yedek-${today()}.json`);
   };
 
   return (

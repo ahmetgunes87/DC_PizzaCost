@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { saveWorkbook } from './download';
 import { normName, num } from './salesImport';
 import type { Ingredient, Unit } from '../types';
 
@@ -166,5 +167,5 @@ export function downloadIngredientTemplate(ingredients: Ingredient[], defaultVat
   ws['!cols'] = [18, 36, 8, 13, 22, 7, 7, 20, 18, 24].map((wch) => ({ wch }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Hammaddeler');
-  XLSX.writeFile(wb, 'Hammadde şablonu.xlsx');
+  void saveWorkbook(wb, 'Hammadde şablonu.xlsx');
 }

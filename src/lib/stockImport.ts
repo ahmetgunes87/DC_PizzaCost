@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { saveWorkbook } from './download';
 import { today } from './format';
 import { inputUnits } from './stock';
 import { isoDate, normName, num } from './salesImport';
@@ -118,5 +119,5 @@ export function downloadStockTemplate(ingredients: Ingredient[], purchase: boole
   ws['!cols'] = [{ wch: 18 }, { wch: 40 }, { wch: 10 }, { wch: 10 }, { wch: 14 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, purchase ? 'Mal girişi' : 'Fire');
-  XLSX.writeFile(wb, `${purchase ? 'Mal girişi' : 'Fire'} şablonu ${today()}.xlsx`);
+  void saveWorkbook(wb, `${purchase ? 'Mal girişi' : 'Fire'} şablonu ${today()}.xlsx`);
 }

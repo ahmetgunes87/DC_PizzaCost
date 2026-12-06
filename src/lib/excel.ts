@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { saveWorkbook } from './download';
 import type { AppData } from '../types';
 import { CostEngine, analyze, grossPackagePrice, menuRows } from './calc';
 import { today } from './format';
@@ -36,7 +37,7 @@ export function exportMenuXlsx(data: AppData, menuId: string) {
   const menu = data.menus.find((m) => m.id === menuId);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, sheet(menuSheetRows(data, engine, menuId), [16, 30, 10, 12, 10, 12, 12, 12, 10, 30, 12]), (menu?.name ?? 'Menü').slice(0, 31));
-  XLSX.writeFile(wb, `${menu?.name ?? 'menu'} fiyat listesi ${today()}.xlsx`);
+  void saveWorkbook(wb, `${menu?.name ?? 'menu'} fiyat listesi ${today()}.xlsx`);
 }
 
 /** Tüm veriyi Excel'e döker: hammaddeler, ara reçeteler, ürün reçeteleri, menüler, toppingler */
@@ -91,7 +92,7 @@ export function exportAllXlsx(data: AppData) {
     return row;
   })), 'Tedarikçi Karşılaştırma');
 
-  XLSX.writeFile(wb, `Maliyet ${s.businessName} ${today()}.xlsx`);
+  void saveWorkbook(wb, `Maliyet ${s.businessName} ${today()}.xlsx`);
 }
 
 export interface PriceImportRow {
@@ -126,7 +127,7 @@ export async function readPriceList(file: File): Promise<PriceImportRow[]> {
 export function downloadPriceTemplate(data: AppData) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, sheet(data.ingredients.map((i) => ({ 'Hammadde': i.name, 'Fiyat': i.packagePrice, 'Paket': `${i.packageSize} ${i.unit}` })), [32, 12, 14]), 'Fiyat Listesi');
-  XLSX.writeFile(wb, `Hammadde fiyat listesi ${today()}.xlsx`);
+  void saveWorkbook(wb, `Hammadde fiyat listesi ${today()}.xlsx`);
 }
 
 export interface SheetSpec {
@@ -149,5 +150,5 @@ export function exportSheetsXlsx(fileBase: string, sheets: SheetSpec[]) {
     used.add(name);
     XLSX.utils.book_append_sheet(wb, ws, name);
   }
-  XLSX.writeFile(wb, `${fileBase} ${today()}.xlsx`);
+  void saveWorkbook(wb, `${fileBase} ${today()}.xlsx`);
 }
