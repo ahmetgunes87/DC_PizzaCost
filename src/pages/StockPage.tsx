@@ -153,7 +153,7 @@ export default function StockPage() {
       )}
 
       {tab === 'status' && (group === '' || group === SUB_GROUP) && subRows.length > 0 && (
-        <Card padded={false} className="mt-4" title={<span className="flex items-center gap-2">Ara reçete (hazırlık) stoğu <Link to="/hazirlik" className="text-xs font-normal text-brand-700 hover:underline">Hazırlık Planı →</Link></span>}>
+        <Card padded={false} className="mt-4" title={<span className="flex items-center gap-2">Ara reçete (hazırlık) stoğu <Link to="/hazirlik?sekme=stok" className="text-xs font-normal text-brand-700 hover:underline">Üretim / sayım / fire gir →</Link></span>}>
           <div className="overflow-auto">
             <table className={tableCls}>
               <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">

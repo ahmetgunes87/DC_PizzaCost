@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ChefHat, ClipboardList, Maximize2, Minimize2, Plus, Printer, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
@@ -24,7 +24,8 @@ const tomorrow = () => new Date(Date.now() + 86400000).toISOString().slice(0, 10
 
 /** Hazırlık planı: beklenen satıştan ara reçete ihtiyacı, hazırlık stoğu ve üretim kaydı */
 export default function PrepPage() {
-  const [tab, setTab] = useState<'plan' | 'stock'>('plan');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<'plan' | 'stock'>(params.get('sekme') === 'stok' ? 'stock' : 'plan');
   const [stock, setStock] = useState<Map<string, SubStockRow>>(new Map());
   const toast = useToast();
   const loadStock = useCallback(async () => {
@@ -232,7 +233,7 @@ function StockTab({ stock, onChanged }: { stock: Map<string, SubStockRow>; onCha
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const [moves, setMoves] = useState<SubMove[] | null>(null);
-  const [modal, setModal] = useState<null | 'count' | 'waste'>(null);
+  const [modal, setModal] = useState<null | 'production' | 'count' | 'waste'>(null);
   const reload = useCallback(() => { api.prepMoves({ limit: 300 }).then(setMoves).catch((e) => { toast((e as Error).message, 'err'); setMoves([]); }); }, [toast]);
   useEffect(reload, [reload]);
   const tracked = subs.filter((s) => s.stockTracked).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
@@ -246,6 +247,7 @@ function StockTab({ stock, onChanged }: { stock: Map<string, SubStockRow>; onCha
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="space-y-4">
         <Card title="Stokta takip edilen ara reçeteler" padded={false} actions={canStock && tracked.length ? <span className="flex gap-2">
+          <Button size="sm" variant="primary" icon={<ChefHat className="h-3.5 w-3.5" />} onClick={() => setModal('production')}>Üretim gir</Button>
           <Button size="sm" onClick={() => setModal('count')}>Sayım gir</Button><Button size="sm" onClick={() => setModal('waste')}>Fire</Button></span> : undefined}>
           {tracked.length ? (
             <table className={tableCls}>
@@ -304,13 +306,36 @@ function StockTab({ stock, onChanged }: { stock: Map<string, SubStockRow>; onCha
   );
 }
 
-function SubQtyModal({ kind, subs, stock, onClose, onSaved }: { kind: 'count' | 'waste'; subs: SubRecipe[]; stock: Map<string, SubStockRow>; onClose: () => void; onSaved: () => void }) {
+const SUB_QTY_TITLE = { production: 'Üretim kaydı', count: 'Hazırlık stoğu sayımı', waste: 'Hazırlık stoğu firesi' } as const;
+
+function SubQtyModal({ kind, subs, stock, onClose, onSaved }: { kind: 'production' | 'count' | 'waste'; subs: SubRecipe[]; stock: Map<string, SubStockRow>; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const engine = useEngine();
+  const { confirm, dialog } = useConfirm();
   const [date, setDate] = useState(today());
   const [vals, setVals] = useState<Map<string, number | null>>(new Map());
   const [busy, setBusy] = useState(false);
   const filled = [...vals.entries()].filter(([, v]) => v !== null && v !== undefined && (kind === 'count' ? v >= 0 : v > 0));
+  const add = (id: string, q: number) => setVals((m) => new Map(m).set(id, Math.round(((m.get(id) ?? 0) + q) * 1000) / 1000));
   const save = async () => {
+    if (kind === 'production') {
+      // üretilen ara reçetenin hammaddeleri (ve takip edilen iç ara reçeteleri) stoktan düşer
+      const plan = filled.map(([id, qty]) => ({ s: subs.find((x) => x.id === id)!, qty: qty!, c: productionConsumption(engine, id, qty!) }));
+      const ingNames = [...new Set(plan.flatMap((x) => [...x.c.ingredients.keys()].map((i) => engine.ingredient(i)?.name).filter(Boolean)))] as string[];
+      const ok = await confirm(<div className="space-y-2">
+        <p><b>{fmtDate(date)}</b> tarihli üretim kaydedilsin mi?</p>
+        <ul className="list-disc pl-5">{plan.map((x) => <li key={x.s.id}>{x.s.name}: +{fmtStock(x.qty, x.s.yieldUnit)} hazırlık stoğuna girer</li>)}</ul>
+        {ingNames.length > 0 && <p className="text-sm text-slate-500">Stoktan düşecek hammaddeler: {ingNames.slice(0, 12).join(', ')}{ingNames.length > 12 ? ` +${ingNames.length - 12}` : ''}</p>}
+      </div>, { title: 'Üretimi kaydet', okLabel: 'Kaydet', tone: 'primary' });
+      if (!ok) return;
+      setBusy(true);
+      try {
+        const r = await api.prepProduction({ date, note: 'Üretim', items: plan.map((x) => ({ subRecipeId: x.s.id, qty: x.qty, consumption: toIngList(x.c.ingredients), subConsumption: toSubList(x.c.subs) })) });
+        toast(`${r.produced} ara reçete üretimi kaydedildi; ${r.ingredientMoves} hammadde stoktan düştü`);
+        onSaved(); onClose();
+      } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
+      return;
+    }
     setBusy(true);
     try {
       if (kind === 'count') await api.prepCount({ date, counts: filled.map(([subRecipeId, counted]) => ({ subRecipeId, counted: counted! })) });
@@ -320,7 +345,7 @@ function SubQtyModal({ kind, subs, stock, onClose, onSaved }: { kind: 'count' | 
     } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
   };
   return (
-    <Modal open onClose={onClose} title={kind === 'count' ? 'Hazırlık stoğu sayımı' : 'Hazırlık stoğu firesi'} footer={<>
+    <Modal open onClose={onClose} title={SUB_QTY_TITLE[kind]} footer={<>
       <Button onClick={onClose}>Vazgeç</Button><Button variant="primary" disabled={!filled.length || busy} onClick={save}>{filled.length} kalemi kaydet</Button>
     </>}>
       <Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="mb-3 w-40" />
@@ -328,13 +353,15 @@ function SubQtyModal({ kind, subs, stock, onClose, onSaved }: { kind: 'count' | 
         <tbody>
           {subs.map((s) => (
             <tr key={s.id}>
-              <td className="font-medium">{s.name}<p className="text-xs text-slate-500">Sistemde: {fmtStock(stock.get(s.id)?.qty ?? 0, s.yieldUnit)}</p></td>
+              <td className="font-medium">{s.name}<p className="text-xs font-normal text-slate-500">Sistemde: {fmtStock(stock.get(s.id)?.qty ?? 0, s.yieldUnit)}{kind === 'production' && s.yieldQty > 0 && ` · 1 parti = ${fmtStock(s.yieldQty, s.yieldUnit)}`}</p></td>
+              {kind === 'production' && <td className="w-24 text-right">{s.yieldQty > 0 && <Button size="sm" variant="ghost" onClick={() => add(s.id, s.yieldQty)}>+1 parti</Button>}</td>}
               <td className="w-40"><NumInput compact allowEmpty value={vals.get(s.id) ?? null} suffix={s.yieldUnit} onChange={(v) => setVals((m) => new Map(m).set(s.id, v))} /></td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-slate-500">{kind === 'count' ? 'Sayılan miktarı girin; fark sayım farkı olarak işlenir.' : 'Atılan miktarı girin.'}</p>
+      <p className="mt-2 text-xs text-slate-500">{kind === 'production' ? 'Üretilen miktarı girin (ör. bir parti hamur). Ara reçete hazırlık stoğuna girer; reçetesindeki hammaddeler stoktan düşer.' : kind === 'count' ? 'Sayılan miktarı girin; fark sayım farkı olarak işlenir.' : 'Atılan miktarı girin.'}</p>
+      {dialog}
     </Modal>
   );
 }
