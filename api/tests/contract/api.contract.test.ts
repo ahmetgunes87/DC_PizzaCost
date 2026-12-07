@@ -473,7 +473,8 @@ describe.runIf(run)('kullanıcı girişi ve yetkiler (API)', () => {
     const data = (await call('GET', '/api/data', undefined, { cookie: admin })).body;
     const kb = (await call('POST', '/api/branches', { name: `Bütçe ${Date.now()}` }, { cookie: admin })).body;
     const B = { 'X-Branch': kb.id };
-    const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // Sunucu bütçede Türkiye saatini (UTC+3) kullanır; test de aynı günü almalı (CI UTC'de çalışır)
+    const today = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
     const month = today.slice(0, 7);
     expect((await call('PUT', '/api/budget', { month, revenue: 10000 }, { cookie: viewer, headers: B })).status).toBe(403);
     expect((await call('PUT', '/api/budget', { month: '2026-13', revenue: 1 }, { cookie: admin, headers: B })).status).toBe(400);
