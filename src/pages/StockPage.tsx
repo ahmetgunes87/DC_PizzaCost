@@ -4,7 +4,6 @@ import { AlertTriangle, ArrowLeftRight, ClipboardCheck, Download, FileSpreadshee
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
-import { saveAll } from '../lib/sync';
 import { consumptionOf, fmtStock, inputUnits } from '../lib/stock';
 import { fmtDate, money, today, trIncludes, uid } from '../lib/format';
 import {
@@ -582,7 +581,7 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
   const byKey = new Map(items.map((x) => [x.key, x]));
   const list = items.filter((x) => (!group || x.group === group) && trIncludes(x.name, q))
     .sort((a, b) => Number(a.kind === 'sub') - Number(b.kind === 'sub') || a.name.localeCompare(b.name, 'tr'));
-  const entered = Object.entries(counts).filter(([k, v]) => v !== null && v !== undefined && byKey.has(k)) as [string, number][];
+  const entered = Object.entries(counts).filter(([k, v]) => v !== null && v !== undefined && byKey.get(k)?.tracked) as [string, number][];
   const { confirm, dialog } = useConfirm();
 
   return (
@@ -592,25 +591,15 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
       <Button variant="primary" disabled={!entered.length || saving} onClick={async () => {
         const diffs = entered.map(([k, v]) => { const x = byKey.get(k)!; return { x, d: v * x.input.factor - x.cur }; }).filter((y) => Math.abs(y.d) > 1e-9);
         if (!diffs.length) { toast('Sayılan miktarlar sistemdekiyle aynı; kaydedilecek fark yok'); return; }
-        const newlyTracked = diffs.filter((y) => y.x.kind === 'sub' && !y.x.tracked).map((y) => y.x);
         const ok = await confirm(<div className="space-y-2">
           <p><b>{fmtDate(date)}</b> tarihli sayım kaydedilsin mi? {diffs.length} kalemde fark stoğa işlenecek:</p>
           <ul className="max-h-60 list-disc overflow-auto pl-5">{diffs.map(({ x, d }) => <li key={x.key}>{x.kind === 'sub' ? 'Ara reçete: ' : ''}{x.name}: {d > 0 ? '+' : ''}{fmtStock(d, x.unit)}</li>)}</ul>
-          {newlyTracked.length > 0 && <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            {newlyTracked.map((x) => x.name).join(', ')} stokta takip edilmiyordu; sayımla birlikte <b>stokta takip</b> açılacak. Bundan sonra satışta bu ara reçetenin hammaddeleri yerine hazırlık stoğu düşer, stoğa giriş Hazırlık Planı'ndaki üretim kaydıyla yapılır.
-          </p>}
         </div>, { title: 'Sayımı kaydet', okLabel: 'Kaydet', tone: 'primary' });
         if (!ok) return;
         setSaving(true);
         try {
           const ingCounts = entered.filter(([k]) => byKey.get(k)!.kind === 'ing').map(([k, v]) => { const x = byKey.get(k)!; return { ingredientId: x.id, counted: v * x.input.factor }; });
           const subCounts = entered.filter(([k]) => byKey.get(k)!.kind === 'sub').map(([k, v]) => { const x = byKey.get(k)!; return { subRecipeId: x.id, counted: v * x.input.factor }; });
-          if (newlyTracked.length) {
-            // sunucu yalnızca stokta takip edilen ara reçetelerin sayımını kabul eder: önce bu ayar kaydedilir
-            const st = useStore.getState();
-            newlyTracked.forEach((x) => st.updateSubRecipe(x.id, { stockTracked: true }));
-            if (!(await saveAll())) throw new Error('Ara reçete ayarı kaydedilemedi; sayım kaydedilmedi. Kaydet çubuğundaki hatayı kontrol edin.');
-          }
           let added = 0;
           if (ingCounts.length) added += (await api.stockCount({ date, note: 'Sayım', counts: ingCounts })).added;
           if (subCounts.length) added += (await api.prepCount({ date, counts: subCounts })).added;
@@ -619,7 +608,7 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
         } catch (e) { toast((e as Error).message, 'err'); } finally { setSaving(false); }
       }}>Sayımı kaydet</Button>
     </>}>
-      <p className="mb-3 text-sm text-slate-500">Raftaki gerçek miktarı girin. Sistemdeki stokla arasındaki fark "sayım farkı" olarak kaydedilir. İlk kullanımda tüm stoklarınızı bu şekilde girin. Hazır ara reçeteler (sos, hamur…) <b>Ara reçeteler</b> grubundadır.</p>
+      <p className="mb-3 text-sm text-slate-500">Raftaki gerçek miktarı girin. Sistemdeki stokla arasındaki fark "sayım farkı" olarak kaydedilir. İlk kullanımda tüm stoklarınızı bu şekilde girin. Stokta takip edilen hazır ara reçeteler (sos, hamur…) <b>Ara reçeteler</b> grubunda sayılır.</p>
       <div className="mb-3 flex flex-wrap items-end gap-2">
         <Field label="Sayım tarihi"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" /></Field>
         <Field label="Grup"><Select value={group} onChange={(e) => setGroup(e.target.value)} className="w-56">
@@ -643,10 +632,13 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
                   <td className="font-medium">
                     {x.name}
                     {x.kind === 'sub' && <span className="ml-2"><Badge tone="blue">Ara reçete</Badge></span>}
-                    {x.kind === 'sub' && !x.tracked && <p className="text-xs font-normal text-slate-400">Stokta takip edilmiyor; sayılırsa takip açılır</p>}
+                    {x.kind === 'sub' && !x.tracked && <p className="text-xs font-normal text-slate-400">
+                      Stokta takip edilmiyor: kendi stoğu yok, satışta hammaddeleri düşer. Saymak için ara reçetede <Link to={`/ara-receteler/${x.id}`} className="text-brand-700 hover:underline">Stokta takip et</Link>'i açın.
+                    </p>}
                   </td>
                   <td className="text-right tabular-nums text-slate-500">{fmtStock(x.cur, x.unit)}</td>
-                  <td><NumInput compact allowEmpty value={c ?? null} digits={3} suffix={x.input.label} onChange={(v) => setCounts({ ...counts, [x.key]: v })} /></td>
+                  <td><NumInput compact allowEmpty value={x.tracked ? c ?? null : null} digits={3} suffix={x.input.label} disabled={!x.tracked} placeholder={x.tracked ? undefined : 'takipte değil'}
+                    onChange={(v) => setCounts({ ...counts, [x.key]: v })} /></td>
                   <td className={clsx('text-right tabular-nums', diff !== null && diff < 0 && 'text-rose-600', diff !== null && diff > 0 && 'text-emerald-600')}>{diff === null ? '' : (diff > 0 ? '+' : '') + fmtStock(diff, x.unit)}</td>
                 </tr>
               );
