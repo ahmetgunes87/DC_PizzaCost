@@ -30,6 +30,8 @@ export default function SalesEntryPage() {
   const [q, setQ] = useState('');
   const [saving, setSaving] = useState(false);
   const [stock, setStock] = useState<Map<string, number>>(new Map());
+  /** Stokta takip edilen ara reçetelerin hazırlık stoğu (çıkış biriminde) */
+  const [subStock, setSubStock] = useState<Map<string, number>>(new Map());
   const [orders, setOrders] = useState<SalesOrder[] | null>(null);
   const [params] = useSearchParams();
   // Genel Bakış'tan ?gun=7|30|90 ile gelinirse geçmiş satışlar o dönemle açılır ve listeye kaydırılır
@@ -60,7 +62,11 @@ export default function SalesEntryPage() {
   }, [data.menus, branchMenu]);
 
   const loadStock = useCallback(async () => {
-    try { setStock(new Map((await api.stock()).map((r: StockRow) => [r.ingredientId, r.qty]))); } catch (e) { toast((e as Error).message, 'err'); }
+    try {
+      const [ing, sub] = await Promise.all([api.stock(), api.prepStock()]);
+      setStock(new Map(ing.map((r: StockRow) => [r.ingredientId, r.qty])));
+      setSubStock(new Map(sub.map((r) => [r.subRecipeId, r.qty])));
+    } catch (e) { toast((e as Error).message, 'err'); }
   }, [toast]);
   const loadOrders = useCallback(async () => {
     try { setOrders(await api.orders(range)); } catch (e) { toast((e as Error).message, 'err'); setOrders([]); }
@@ -127,7 +133,26 @@ export default function SalesEntryPage() {
     .sort((a, b) => b.cost - a.cost);
   const revenue = valid.reduce((a, r) => a + (listing.get(r.productId)?.price ?? 0) * r.qty, 0);
   const cost = valid.reduce((a, r) => a + engine.productCost(r.productId) * r.qty, 0);
-  const negatives = consRows.filter((x) => x.before - x.qty < 0).length;
+  // takip edilen ara reçeteler: hazırlık stoğundan çıkış biriminde düşülür (ör. 1 pizza → 1 adet hamur = partinin 1/58'i)
+  const subRows = [...split.subs.entries()]
+    .map(([id, qty]) => ({ sub: engine.sub(id)!, qty, before: subStock.get(id) ?? 0 }))
+    .filter((x) => x.sub)
+    .sort((a, b) => a.sub.name.localeCompare(b.sub.name, 'tr'));
+  // takip edilmeyen ara reçeteler: kendi stokları yok, içindeki hammaddeler düşülür
+  const untrackedSubs = useMemo(() => {
+    const out = new Map<string, string>();
+    const walk = (lines: { type: string; refId?: string }[], depth: number) => {
+      if (depth > 10) return;
+      for (const l of lines) {
+        if (!l.refId) continue;
+        if (l.type === 'sub') { const x = engine.sub(l.refId); if (x && !x.stockTracked) { out.set(x.id, x.name); walk(x.lines, depth + 1); } }
+        else if (l.type === 'product') { const p = engine.product(l.refId); if (p) walk(p.lines, depth + 1); }
+      }
+    };
+    valid.forEach((r) => walk(engine.product(r.productId)?.lines ?? [], 0));
+    return [...out.values()].sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [engine, valid]);
+  const negatives = consRows.filter((x) => x.before - x.qty < 0).length + subRows.filter((x) => x.before - x.qty < 0).length;
 
   const save = async () => {
     if (!valid.length || unsaved) return;
@@ -137,7 +162,7 @@ export default function SalesEntryPage() {
       <ul className="list-disc pl-5">
         <li>{valid.length} ürün, toplam {totalQty.toLocaleString('tr-TR')} adet · ciro {money(revenue, '₺', 0)}</li>
         <li>{consRows.length} hammadde stoktan düşülecek{negatives ? `; ${negatives} kalem eksiye düşecek` : ''}</li>
-        {split.subs.size > 0 && <li>{split.subs.size} ara reçete hazırlık stoğundan düşülecek</li>}
+        {subRows.map((x) => <li key={x.sub.id}>{x.sub.name}: hazırlık stoğundan {fmtStock(x.qty, x.sub.yieldUnit)} düşülecek</li>)}
       </ul>
       <p className="text-xs text-slate-500">Kayıt hemen veritabanına yazılır. Gerekirse geçmiş girişlerden silerek stoku geri alabilirsiniz.</p>
     </div>, { title: 'Satışı kaydet', okLabel: 'Kaydet ve stoktan düş', tone: 'primary' });
@@ -282,8 +307,39 @@ export default function SalesEntryPage() {
 
         </ReadOnly>
 
-        <Card title={<span className="flex items-center gap-2"><PackageMinus className="h-4 w-4" /> Stoktan düşülecek hammaddeler</span>}
+        <Card title={<span className="flex items-center gap-2"><PackageMinus className="h-4 w-4" /> Stoktan düşülecekler</span>}
           actions={negatives > 0 ? <Badge tone="amber">{negatives} kalem eksiye düşecek</Badge> : undefined} padded={false}>
+          {subRows.length > 0 && (
+            <div className="border-b border-slate-100 dark:border-slate-800">
+              <table className={tableCls}>
+                <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2">Ara reçete (hazırlık stoğu)</th><th className="px-3 py-2 text-right">Düşülecek</th><th className="px-3 py-2 text-right">Mevcut</th><th className="px-3 py-2 text-right">Sonra</th>
+                </tr></thead>
+                <tbody>
+                  {subRows.map((x) => {
+                    const after = x.before - x.qty;
+                    const batch = x.sub.yieldQty > 0 ? x.qty / x.sub.yieldQty : null;
+                    return (
+                      <tr key={x.sub.id}>
+                        <td className="font-medium">{x.sub.name}
+                          {batch !== null && <p className="text-xs font-normal text-slate-500">1 parti = {fmtStock(x.sub.yieldQty, x.sub.yieldUnit)} · parti payı: {batch >= 1 ? `${(Math.round(batch * 100) / 100).toLocaleString('tr-TR')} parti` : `%${(batch * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`}</p>}
+                        </td>
+                        <td className="text-right tabular-nums">{fmtStock(x.qty, x.sub.yieldUnit)}</td>
+                        <td className="text-right tabular-nums text-slate-500">{fmtStock(x.before, x.sub.yieldUnit)}</td>
+                        <td className={clsx('text-right tabular-nums', after < 0 && 'font-semibold text-rose-600')}>{fmtStock(after, x.sub.yieldUnit)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {untrackedSubs.length > 0 && (
+            <p className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800/40">
+              <b>{untrackedSubs.join(', ')}</b> stokta takip edilmiyor: kendi stoğu yok, içindeki hammaddeler aşağıda reçetedeki oranla düşülür.
+              Hazırlık stoğundan düşülmesi için ara reçetede <b>Stokta takip et</b>'i açın.
+            </p>
+          )}
           {consRows.length ? (
             <div className="max-h-[560px] overflow-auto">
               <table className={tableCls}>
@@ -306,7 +362,7 @@ export default function SalesEntryPage() {
                 </tbody>
               </table>
             </div>
-          ) : <EmptyState title="Henüz ürün eklenmedi">Ürün ekledikçe reçetelere göre düşülecek hammaddeler burada hesaplanır.</EmptyState>}
+          ) : subRows.length ? null : <EmptyState title="Henüz ürün eklenmedi">Ürün ekledikçe reçetelere göre düşülecek hammaddeler burada hesaplanır.</EmptyState>}
           {negatives > 0 && <p className="border-t border-slate-100 p-3 text-xs text-slate-500 dark:border-slate-800">Eksiye düşen kalemler için önce <Link to="/stok" className="text-brand-700 underline">Stok</Link> sayfasından mal girişi veya sayım yapın. Kayıt yine de yapılabilir.</p>}
         </Card>
       </div>
