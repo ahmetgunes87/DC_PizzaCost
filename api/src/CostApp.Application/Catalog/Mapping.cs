@@ -51,10 +51,11 @@ public static class Mapping
     {
         Id = x.Id, Name = x.Name, YieldQty = x.YieldQty, YieldUnit = x.YieldUnit, CostFactor = x.CostFactor, Notes = x.Notes ?? "",
         Lines = [.. x.Lines.Select(l => l.ToDto())], ImageUrl = x.ImageUrl, Card = x.Card.ToDto(), StockTracked = x.StockTracked ? true : null,
+        DeductAt = x.IngredientsAtSale ? "sale" : null,
     };
 
     public static void Apply(this SubRecipe x, SubRecipeDto d, DateTime now) => x.Update(
-        Need(d.Name, "name"), d.YieldQty, d.YieldUnit, d.CostFactor, d.Notes, d.ImageUrl, d.Card.ToDomain(), d.StockTracked == true,
+        Need(d.Name, "name"), d.YieldQty, d.YieldUnit, d.CostFactor, d.Notes, d.ImageUrl, d.Card.ToDomain(), d.StockTracked == true, d.DeductAt == "sale",
         (d.Lines ?? []).Select(l => l.ToDomain()), now);
 
     public static ProductDto ToDto(this Product x) => new()

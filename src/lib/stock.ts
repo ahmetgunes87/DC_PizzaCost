@@ -17,8 +17,8 @@ function gross(l: RecipeLine) {
 }
 
 /**
- * subs verilirse "stokta takip edilen" ara reçeteler açılmaz: ihtiyaç ara reçete stoğundan (çıkış biriminde) düşülmek üzere subs'a yazılır.
- * Hammaddeleri o ara reçetenin üretim kaydı düşer.
+ * subs verilirse "stokta takip edilen" ara reçeteler ara reçete stoğundan (çıkış biriminde) düşülmek üzere subs'a yazılır.
+ * Hammaddeleri varsayılan olarak üretim kaydı düşer; deductAt = 'sale' ise satışta da açılır (hammaddeler satılan oranla düşer).
  */
 function walkLines(engine: CostEngine, lines: RecipeLine[], factor: number, acc: Map<string, number>, depth: number, subs?: Map<string, number>) {
   if (depth > 25) return; // döngü koruması
@@ -30,8 +30,10 @@ function walkLines(engine: CostEngine, lines: RecipeLine[], factor: number, acc:
       if (engine.ingredient(l.refId)) acc.set(l.refId, (acc.get(l.refId) ?? 0) + need);
     } else if (l.type === 'sub') {
       const s = engine.sub(l.refId);
-      if (s && subs && s.stockTracked) subs.set(s.id, (subs.get(s.id) ?? 0) + need);
-      else if (s && s.yieldQty) walkLines(engine, s.lines, need / s.yieldQty, acc, depth + 1, subs);
+      if (s && subs && s.stockTracked) {
+        subs.set(s.id, (subs.get(s.id) ?? 0) + need);
+        if (s.deductAt === 'sale' && s.yieldQty) walkLines(engine, s.lines, need / s.yieldQty, acc, depth + 1, subs);
+      } else if (s && s.yieldQty) walkLines(engine, s.lines, need / s.yieldQty, acc, depth + 1, subs);
     } else if (l.type === 'product') {
       walkProduct(engine, l.refId, need, acc, depth + 1, subs);
     }
@@ -59,12 +61,15 @@ export function stockConsumptionOfItems(engine: CostEngine, items: { productId: 
   return { ingredients, subs };
 }
 
-/** Bir ara reçeteden `qty` (çıkış biriminde) üretmek için gereken hammaddeler ve takip edilen iç ara reçeteler */
+/**
+ * Bir ara reçeteden `qty` (çıkış biriminde) üretmek için stoktan düşülecek hammaddeler ve takip edilen iç ara reçeteler.
+ * Hammaddeleri satışta düşen ara reçetenin üretimi yalnızca kendi stoğunu artırır (boş döner).
+ */
 export function productionConsumption(engine: CostEngine, subId: string, qty: number) {
   const ingredients = new Map<string, number>();
   const subs = new Map<string, number>();
   const s = engine.sub(subId);
-  if (s && s.yieldQty) walkLines(engine, s.lines, qty / s.yieldQty, ingredients, 1, subs);
+  if (s && s.yieldQty && s.deductAt !== 'sale') walkLines(engine, s.lines, qty / s.yieldQty, ingredients, 1, subs);
   return { ingredients, subs };
 }
 

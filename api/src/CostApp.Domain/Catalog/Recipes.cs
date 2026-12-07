@@ -22,6 +22,8 @@ public sealed class SubRecipe : RecipeOwner
     public string? ImageUrl { get; private set; }
     public RecipeCard? Card { get; private set; }
     public bool StockTracked { get; private set; }
+    /// <summary>Stokta takipte: hammaddeler üretimde değil satışta (satılan miktar oranında) düşer.</summary>
+    public bool IngredientsAtSale { get; private set; }
     public DateTime ModifiedAt { get; private set; }
 
     private SubRecipe() { }
@@ -29,7 +31,7 @@ public sealed class SubRecipe : RecipeOwner
     public static SubRecipe Create(string id) => new() { Id = Guard.Required(id, "Eksik alan: id", 64) };
 
     public void Update(string name, decimal? yieldQty, string? yieldUnit, decimal? costFactor, string? notes, string? imageUrl, RecipeCard? card,
-        bool stockTracked, IEnumerable<RecipeLine> lines, DateTime now)
+        bool stockTracked, bool ingredientsAtSale, IEnumerable<RecipeLine> lines, DateTime now)
     {
         Name = Guard.Required(name, "Eksik alan: name");
         YieldQty = yieldQty ?? 1;
@@ -39,6 +41,7 @@ public sealed class SubRecipe : RecipeOwner
         ImageUrl = Guard.Optional(imageUrl, 1000);
         Card = card;
         StockTracked = stockTracked;
+        IngredientsAtSale = ingredientsAtSale;
         ReplaceLines(lines);
         ModifiedAt = now;
     }

@@ -353,6 +353,9 @@ namespace CostApp.Migrations.MySql.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("varchar(1000)");
 
+                    b.Property<bool>("IngredientsAtSale")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<DateTime?>("LastModifiedAt")
                         .HasColumnType("datetime(6)");
 

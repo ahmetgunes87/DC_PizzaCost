@@ -131,3 +131,28 @@ describe('kategori bazında tavsiye çarpanı', () => {
     expect(cs.targetFoodCostPct).toBe(data.settings.targetFoodCostPct);
   });
 });
+
+import { productionConsumption, stockConsumptionOfItems } from './stock';
+describe('ara reçete hammaddeleri üretimde / satışta düşer', () => {
+  const make = (deductAt?: 'sale') => {
+    const d = JSON.parse(JSON.stringify(seed)) as AppData;
+    const s2 = d.subRecipes.find((s) => s.id === 's2')!;
+    s2.stockTracked = true;
+    if (deductAt) s2.deductAt = deductAt;
+    return { e: new CostEngine(d), marg: d.products.find((p) => p.name === 'Margarita')!.id, un: s2.lines[0].refId! };
+  };
+  it('üretimde (varsayılan): satışta yalnızca hamur stoğu, üretimde hammaddeler', () => {
+    const { e, marg, un } = make();
+    const r = stockConsumptionOfItems(e, [{ productId: marg, qty: 1 }]);
+    expect(r.subs.get('s2')).toBe(1);
+    expect(r.ingredients.get(un)).toBeUndefined();
+    expect(productionConsumption(e, 's2', 60).ingredients.get(un)).toBeCloseTo(11250, 6);
+  });
+  it('satışta: satışta hamur stoğu + 1/60 hammadde, üretimde hammadde düşmez', () => {
+    const { e, marg, un } = make('sale');
+    const r = stockConsumptionOfItems(e, [{ productId: marg, qty: 1 }]);
+    expect(r.subs.get('s2')).toBe(1);
+    expect(r.ingredients.get(un)).toBeCloseTo(187.5, 6);
+    expect(productionConsumption(e, 's2', 60).ingredients.size).toBe(0);
+  });
+});

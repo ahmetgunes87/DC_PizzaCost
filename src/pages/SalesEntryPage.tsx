@@ -322,6 +322,7 @@ export default function SalesEntryPage() {
                     return (
                       <tr key={x.sub.id}>
                         <td className="font-medium">{x.sub.name}
+                          {x.sub.deductAt === 'sale' && <p className="text-xs font-normal text-slate-500">Hammaddeleri de aşağıda düşülür</p>}
                           {batch !== null && <p className="text-xs font-normal text-slate-500">1 parti = {fmtStock(x.sub.yieldQty, x.sub.yieldUnit)} · parti payı: {batch >= 1 ? `${(Math.round(batch * 100) / 100).toLocaleString('tr-TR')} parti` : `%${(batch * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`}</p>}
                         </td>
                         <td className="text-right tabular-nums">{fmtStock(x.qty, x.sub.yieldUnit)}</td>

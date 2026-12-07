@@ -82,6 +82,8 @@ public sealed class SubRecipeDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ImageUrl { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public CardDto? Card { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? StockTracked { get; set; }
+    /// <summary>"sale": hammaddeler satışta düşer; yoksa üretimde</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? DeductAt { get; set; }
 }
 
 public sealed class ProductDto

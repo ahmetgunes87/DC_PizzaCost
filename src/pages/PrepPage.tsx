@@ -257,7 +257,8 @@ function StockTab({ stock, onChanged }: { stock: Map<string, SubStockRow>; onCha
                   const r = stock.get(s.id);
                   return (
                     <tr key={s.id}>
-                      <td><Link to={`/ara-receteler/${s.id}`} className="font-medium hover:underline">{s.name}</Link></td>
+                      <td><Link to={`/ara-receteler/${s.id}`} className="font-medium hover:underline">{s.name}</Link>
+                        <p className="text-xs text-slate-500">Hammaddeler {s.deductAt === 'sale' ? 'satışta' : 'üretimde'} düşer</p></td>
                       <td className={clsx('text-right font-semibold tabular-nums', (r?.qty ?? 0) < 0 && 'text-rose-600')}>{fmtStock(r?.qty ?? 0, s.yieldUnit)}</td>
                       <td className="text-right text-xs text-slate-500">{r?.lastProduction ? fmtDate(r.lastProduction) : '—'}</td>
                       <td className="text-right">{canRecipes && <button className="text-xs text-slate-500 hover:underline" onClick={() => useStore.getState().updateSubRecipe(s.id, { stockTracked: false })}>Takibi bırak</button>}</td>
@@ -326,6 +327,7 @@ function SubQtyModal({ kind, subs, stock, onClose, onSaved }: { kind: 'productio
         <p><b>{fmtDate(date)}</b> tarihli üretim kaydedilsin mi?</p>
         <ul className="list-disc pl-5">{plan.map((x) => <li key={x.s.id}>{x.s.name}: +{fmtStock(x.qty, x.s.yieldUnit)} hazırlık stoğuna girer</li>)}</ul>
         {ingNames.length > 0 && <p className="text-sm text-slate-500">Stoktan düşecek hammaddeler: {ingNames.slice(0, 12).join(', ')}{ingNames.length > 12 ? ` +${ingNames.length - 12}` : ''}</p>}
+        {plan.some((x) => x.s.deductAt === 'sale') && <p className="text-sm text-slate-500">{plan.filter((x) => x.s.deductAt === 'sale').map((x) => x.s.name).join(', ')}: hammaddeleri satışta düşer, üretimde düşmez.</p>}
       </div>, { title: 'Üretimi kaydet', okLabel: 'Kaydet', tone: 'primary' });
       if (!ok) return;
       setBusy(true);
@@ -360,7 +362,7 @@ function SubQtyModal({ kind, subs, stock, onClose, onSaved }: { kind: 'productio
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-slate-500">{kind === 'production' ? 'Üretilen miktarı girin (ör. bir parti hamur). Ara reçete hazırlık stoğuna girer; reçetesindeki hammaddeler stoktan düşer.' : kind === 'count' ? 'Sayılan miktarı girin; fark sayım farkı olarak işlenir.' : 'Atılan miktarı girin.'}</p>
+      <p className="mt-2 text-xs text-slate-500">{kind === 'production' ? 'Üretilen miktarı girin (ör. bir parti hamur). Ara reçete hazırlık stoğuna girer; reçetesindeki hammaddeler stoktan düşer (hammaddeleri satışta düşecek şekilde ayarlananlar hariç).' : kind === 'count' ? 'Sayılan miktarı girin; fark sayım farkı olarak işlenir.' : 'Atılan miktarı girin.'}</p>
       {dialog}
     </Modal>
   );

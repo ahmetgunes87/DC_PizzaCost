@@ -62,7 +62,21 @@ export default function SubRecipeDetail() {
         <div className="space-y-4">
           <Card title="Hazırlık stoğu">
             <Toggle checked={!!s.stockTracked} onChange={(v) => st.updateSubRecipe(s.id, { stockTracked: v })} label="Stokta takip et" />
-            <p className="mt-2 text-xs text-slate-500">Önceden hazırlanıp saklanıyorsa açın: üretim kaydıyla (Hazırlık Planı) stoğa girer ve hammaddeler o an düşer; satışta hammadde yerine bu stoktan düşülür.</p>
+            {s.stockTracked ? (
+              <>
+                <Field label="Hammaddeler stoktan ne zaman düşsün?" className="mt-3">
+                  <Select value={s.deductAt === 'sale' ? 'sale' : 'production'} onChange={(e) => st.updateSubRecipe(s.id, { deductAt: e.target.value === 'sale' ? 'sale' : undefined })}>
+                    <option value="production">Üretimde (üretim kaydı girilince)</option>
+                    <option value="sale">Satışta (satılan miktar oranında)</option>
+                  </Select>
+                </Field>
+                <p className="mt-2 text-xs text-slate-500">
+                  {s.deductAt === 'sale'
+                    ? <>Üretim kaydı yalnızca bu ara reçetenin stoğunu artırır. Satışta hem bu stoktan düşülür hem de içindeki hammaddeler kullanılan oranla düşer (ör. 1 / {s.yieldQty} parti).</>
+                    : <>Üretim kaydıyla (Hazırlık Planı → Hazırlık stoğu → Üretim gir) stoğa girer ve hammaddeler o an düşer; satışta yalnızca bu stoktan düşülür.</>}
+                </p>
+              </>
+            ) : <p className="mt-2 text-xs text-slate-500">Kapalıyken ayrı stoğu yoktur; satışta içindeki hammaddeler kullanılan oranla düşer. Önceden hazırlanıp saklanıyorsa açın.</p>}
           </Card>
           <Card title="Fotoğraf"><PhotoPicker url={s.imageUrl} onChange={(imageUrl) => st.updateSubRecipe(s.id, { imageUrl })} /></Card>
           <Card title="Verim ve birim maliyet">

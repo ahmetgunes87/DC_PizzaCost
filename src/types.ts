@@ -69,6 +69,8 @@ export interface SubRecipe {
   card?: RecipeCard | null;
   /** Hazırlık stoğunda takip edilir: üretim kaydıyla stoğa girer, satışta bu stoktan düşer */
   stockTracked?: boolean;
+  /** Stokta takipte hammaddelerin ne zaman düşeceği: üretimde (varsayılan) veya satışta (satılan miktar oranında) */
+  deductAt?: 'production' | 'sale';
 }
 
 /** Reçete kartı: mutfak için hazırlanış bilgisi ve menü açıklaması */
