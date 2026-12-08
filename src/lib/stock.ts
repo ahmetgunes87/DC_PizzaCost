@@ -54,10 +54,12 @@ export function consumptionOfItems(engine: CostEngine, items: { productId: strin
 }
 
 /** Satışta stoktan düşülecekler: hammaddeler + stokta takip edilen ara reçeteler */
-export function stockConsumptionOfItems(engine: CostEngine, items: { productId: string; qty: number }[]) {
+export function stockConsumptionOfItems(engine: CostEngine, items: { productId: string; qty: number }[], toppings: { line: RecipeLine; qty: number }[] = []) {
   const ingredients = new Map<string, number>();
   const subs = new Map<string, number>();
   for (const it of items) if (it.qty > 0) walkProduct(engine, it.productId, it.qty, ingredients, 0, subs);
+  // ilave toppingler: topping satırı (hammadde / ara reçete / ürün) adet kadar düşülür
+  for (const t of toppings) if (t.qty > 0) walkLines(engine, [t.line], t.qty, ingredients, 0, subs);
   return { ingredients, subs };
 }
 

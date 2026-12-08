@@ -563,7 +563,7 @@ function CountModal({ stock, groups, onClose, onSaved }: { stock: Map<string, St
   const ingredients = useStore((s) => s.ingredients);
   const subs = useStore((s) => s.subRecipes);
   const toast = useToast();
-  const [group, setGroup] = useState(groups[0] ?? '');
+  const [group, setGroup] = useState('');
   const [q, setQ] = useState('');
   const [date, setDate] = useState(today());
   const [counts, setCounts] = useState<Record<string, number | null>>({});

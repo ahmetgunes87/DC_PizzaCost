@@ -156,3 +156,15 @@ describe('ara reçete hammaddeleri üretimde / satışta düşer', () => {
     expect(productionConsumption(e, 's2', 60).ingredients.size).toBe(0);
   });
 });
+
+describe('satışta ilave topping', () => {
+  it('topping satırı adet kadar stoktan düşer, ürün tüketimine eklenir', () => {
+    const d = JSON.parse(JSON.stringify(seed)) as AppData;
+    const e = new CostEngine(d);
+    const t = d.toppings.find((x) => x.line.type === 'ingredient' && x.line.refId && x.line.qty > 0)!;
+    const marg = d.products.find((p) => p.name === 'Margarita')!.id;
+    const base = stockConsumptionOfItems(e, [{ productId: marg, qty: 2 }]).ingredients.get(t.line.refId!) ?? 0;
+    const r = stockConsumptionOfItems(e, [{ productId: marg, qty: 2 }], [{ line: t.line, qty: 3 }]);
+    expect(r.ingredients.get(t.line.refId!)).toBeCloseTo(base + (t.line.qty / ((t.line.yieldPct || 100) / 100)) * 3, 6);
+  });
+});

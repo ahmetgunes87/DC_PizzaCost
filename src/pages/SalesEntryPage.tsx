@@ -15,7 +15,8 @@ import {
 import type { SalesOrder, StockRow } from '../types';
 import { downloadSalesTemplate, readSalesSheet } from '../lib/salesImport';
 
-interface Row { key: string; productId: string; qty: number }
+/** toppings: bu satırdaki ürünlere eklenen ilave toppingler (toplam porsiyon) */
+interface Row { key: string; productId: string; qty: number; toppings?: { toppingId: string; qty: number }[] }
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 
@@ -125,14 +126,22 @@ export default function SalesEntryPage() {
   };
 
   const valid = rows.filter((r) => r.qty > 0 && engine.product(r.productId));
-  const split = useMemo(() => stockConsumptionOfItems(engine, valid), [engine, valid]);
+  const toppingById = useMemo(() => new Map(data.toppings.map((t) => [t.id, t])), [data.toppings]);
+  const rowToppings = (r: Row) => (r.toppings ?? []).filter((t) => t.qty > 0 && toppingById.has(t.toppingId)).map((t) => ({ ...t, topping: toppingById.get(t.toppingId)! }));
+  // satır tutarı ve maliyeti: ürün × adet + ilave toppingler
+  const rowPrice = (r: Row) => (listing.get(r.productId)?.price ?? 0) * r.qty + rowToppings(r).reduce((a, t) => a + (t.topping.price ?? 0) * t.qty, 0);
+  const rowCost = (r: Row) => engine.productCost(r.productId) * r.qty + rowToppings(r).reduce((a, t) => a + engine.lineCost(t.topping.line) * t.qty, 0);
+  const toppingUse = valid.flatMap((r) => rowToppings(r).map((t) => ({ line: t.topping.line, qty: t.qty })));
+  const split = useMemo(() => stockConsumptionOfItems(engine, valid, toppingUse), [engine, valid, toppingUse]);
+  const setRowToppings = (key: string, f: (l: { toppingId: string; qty: number }[]) => { toppingId: string; qty: number }[]) =>
+    setRows((rs) => rs.map((x) => (x.key === key ? { ...x, toppings: f(x.toppings ?? []).filter((t) => t.qty > 0) } : x)));
   const consumption = split.ingredients;
   const consRows = [...consumption.entries()]
     .map(([id, qty]) => ({ ing: engine.ingredient(id)!, qty, cost: qty * engine.ingredientUnitCost(id), before: stock.get(id) ?? 0 }))
     .filter((x) => x.ing)
     .sort((a, b) => b.cost - a.cost);
-  const revenue = valid.reduce((a, r) => a + (listing.get(r.productId)?.price ?? 0) * r.qty, 0);
-  const cost = valid.reduce((a, r) => a + engine.productCost(r.productId) * r.qty, 0);
+  const revenue = valid.reduce((a, r) => a + rowPrice(r), 0);
+  const cost = valid.reduce((a, r) => a + rowCost(r), 0);
   // takip edilen ara reçeteler: hazırlık stoğundan çıkış biriminde düşülür (ör. 1 pizza → 1 adet hamur = partinin 1/58'i)
   const subRows = [...split.subs.entries()]
     .map(([id, qty]) => ({ sub: engine.sub(id)!, qty, before: subStock.get(id) ?? 0 }))
@@ -149,7 +158,7 @@ export default function SalesEntryPage() {
         else if (l.type === 'product') { const p = engine.product(l.refId); if (p) walk(p.lines, depth + 1); }
       }
     };
-    valid.forEach((r) => walk(engine.product(r.productId)?.lines ?? [], 0));
+    valid.forEach((r) => { walk(engine.product(r.productId)?.lines ?? [], 0); walk(rowToppings(r).map((t) => t.topping.line), 0); });
     return [...out.values()].sort((a, b) => a.localeCompare(b, 'tr'));
   }, [engine, valid]);
   const negatives = consRows.filter((x) => x.before - x.qty < 0).length + subRows.filter((x) => x.before - x.qty < 0).length;
@@ -161,6 +170,7 @@ export default function SalesEntryPage() {
       <p><b>{fmtDate(date)}</b> tarihli satış kaydedilsin mi?</p>
       <ul className="list-disc pl-5">
         <li>{valid.length} ürün, toplam {totalQty.toLocaleString('tr-TR')} adet · ciro {money(revenue, '₺', 0)}</li>
+        {toppingUse.length > 0 && <li>{toppingUse.reduce((a, t) => a + t.qty, 0).toLocaleString('tr-TR')} porsiyon ilave topping (tutarı ve maliyeti ürünün satırına eklenir)</li>}
         <li>{consRows.length} hammadde stoktan düşülecek{negatives ? `; ${negatives} kalem eksiye düşecek` : ''}</li>
         {subRows.map((x) => <li key={x.sub.id}>{x.sub.name}: hazırlık stoğundan {fmtStock(x.qty, x.sub.yieldUnit)} düşülecek</li>)}
       </ul>
@@ -171,10 +181,18 @@ export default function SalesEntryPage() {
     try {
       await api.createOrder({
         date, note,
-        items: valid.map((r) => ({
-          productId: r.productId, productName: engine.product(r.productId)!.name, qty: r.qty,
-          unitCost: Math.round(engine.productCost(r.productId) * 1e6) / 1e6, unitPrice: listing.get(r.productId)?.price ?? null,
-        })),
+        // ilave toppinglerin tutarı ve maliyeti ürün satırına eklenir; adları ürün adının yanında saklanır
+        items: valid.map((r) => {
+          const tops = rowToppings(r);
+          const base = listing.get(r.productId)?.price ?? null;
+          return {
+            productId: r.productId,
+            productName: engine.product(r.productId)!.name + (tops.length ? ` (+ ${tops.map((t) => `${t.qty.toLocaleString('tr-TR')}× ${t.topping.name}`).join(', ')})` : ''),
+            qty: r.qty,
+            unitCost: Math.round((rowCost(r) / r.qty) * 1e6) / 1e6,
+            unitPrice: base === null && !tops.some((t) => t.topping.price !== null) ? null : Math.round((rowPrice(r) / r.qty) * 1e4) / 1e4,
+          };
+        }),
         consumption: consRows.map((c) => ({ ingredientId: c.ing.id, qty: Math.round(c.qty * 1e6) / 1e6 })),
         subConsumption: toSubList(split.subs),
       });
@@ -276,7 +294,33 @@ export default function SalesEntryPage() {
                 const p = engine.product(r.productId);
                 return (
                   <tr key={r.key}>
-                    <td><p className="font-medium">{p?.name ?? '—'}</p><p className="text-xs text-slate-500">{listing.get(r.productId)?.category ?? 'Menüde yok'}</p></td>
+                    <td>
+                      <p className="font-medium">{p?.name ?? '—'}</p><p className="text-xs text-slate-500">{listing.get(r.productId)?.category ?? 'Menüde yok'}</p>
+                      {(r.toppings ?? []).map((t) => {
+                        const tp = toppingById.get(t.toppingId);
+                        if (!tp) return null;
+                        return (
+                          <div key={t.toppingId} className="mt-1 flex items-center gap-1 text-xs">
+                            <span className="min-w-0 truncate text-brand-700 dark:text-brand-400">+ {tp.name}</span>
+                            <span className="text-slate-400">{money(tp.price, '₺', 0)}</span>
+                            <IconButton title="Azalt" onClick={() => setRowToppings(r.key, (l) => l.map((x) => (x.toppingId === t.toppingId ? { ...x, qty: x.qty - 1 } : x)))}><Minus className="h-3 w-3" /></IconButton>
+                            <NumInput compact value={t.qty} digits={2} className="w-12" onChange={(v) => setRowToppings(r.key, (l) => l.map((x) => (x.toppingId === t.toppingId ? { ...x, qty: Math.max(0, v ?? 0) } : x)))} />
+                            <IconButton title="Artır" onClick={() => setRowToppings(r.key, (l) => l.map((x) => (x.toppingId === t.toppingId ? { ...x, qty: x.qty + 1 } : x)))}><Plus className="h-3 w-3" /></IconButton>
+                          </div>
+                        );
+                      })}
+                      {data.toppings.length > 0 && (
+                        <Select aria-label={`${p?.name ?? ''} için topping ekle`} value="" className="mt-1 h-7 w-44 text-xs" onChange={(e) => {
+                          const id = e.target.value;
+                          if (!id) return;
+                          // varsayılan: satırdaki her ürüne bir porsiyon
+                          setRowToppings(r.key, (l) => (l.some((x) => x.toppingId === id) ? l.map((x) => (x.toppingId === id ? { ...x, qty: x.qty + r.qty } : x)) : [...l, { toppingId: id, qty: r.qty }]));
+                        }}>
+                          <option value="">+ Topping ekle…</option>
+                          {data.toppings.map((t) => <option key={t.id} value={t.id}>{t.name}{t.price !== null ? ` · ${money(t.price, '₺', 0)}` : ''}</option>)}
+                        </Select>
+                      )}
+                    </td>
                     <td>
                       <div className="flex items-center justify-end gap-1">
                         <IconButton title="Azalt" onClick={() => setRows(rows.map((x) => (x.key === r.key ? { ...x, qty: Math.max(0, x.qty - 1) } : x)))}><Minus className="h-3.5 w-3.5" /></IconButton>
@@ -284,8 +328,8 @@ export default function SalesEntryPage() {
                         <IconButton title="Artır" onClick={() => setRows(rows.map((x) => (x.key === r.key ? { ...x, qty: x.qty + 1 } : x)))}><Plus className="h-3.5 w-3.5" /></IconButton>
                       </div>
                     </td>
-                    <td className="text-right tabular-nums">{money((listing.get(r.productId)?.price ?? 0) * r.qty, '₺', 0)}</td>
-                    <td className="text-right tabular-nums text-slate-500">{money(engine.productCost(r.productId) * r.qty)}</td>
+                    <td className="text-right tabular-nums">{money(rowPrice(r), '₺', 0)}</td>
+                    <td className="text-right tabular-nums text-slate-500">{money(rowCost(r))}</td>
                     <td><IconButton title="Kaldır" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
                   </tr>
                 );

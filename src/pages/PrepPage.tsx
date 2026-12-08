@@ -5,12 +5,12 @@ import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
 import { useCan } from '../lib/auth';
-import { fmtDate, today, uid } from '../lib/format';
+import { fmtDate, today, trIncludes, uid } from '../lib/format';
 import { fmtStock, productionConsumption, toIngList, toSubList } from '../lib/stock';
 import { WEEKDAYS, prepPlan, roundPrep } from '../lib/prep';
 import { IngredientPicker, type PickItem } from '../components/IngredientPicker';
 import {
-  Badge, Button, Card, EmptyState, IconButton, Input, Modal, NumInput, PageHeader, Select, Stat, Tabs, Toggle, tableCls, useConfirm, useToast,
+  Badge, Button, Card, EmptyState, IconButton, Input, Modal, NumInput, PageHeader, SearchInput, Select, Stat, Tabs, Toggle, tableCls, useConfirm, useToast,
 } from '../components/ui';
 import type { SubRecipe } from '../types';
 
@@ -316,6 +316,8 @@ function SubQtyModal({ kind, subs, stock, onClose, onSaved }: { kind: 'productio
   const [date, setDate] = useState(today());
   const [vals, setVals] = useState<Map<string, number | null>>(new Map());
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState('');
+  const shown = subs.filter((s) => trIncludes(s.name, q));
   const filled = [...vals.entries()].filter(([, v]) => v !== null && v !== undefined && (kind === 'count' ? v >= 0 : v > 0));
   const add = (id: string, q: number) => setVals((m) => new Map(m).set(id, Math.round(((m.get(id) ?? 0) + q) * 1000) / 1000));
   const save = async () => {
@@ -350,10 +352,14 @@ function SubQtyModal({ kind, subs, stock, onClose, onSaved }: { kind: 'productio
     <Modal open onClose={onClose} title={SUB_QTY_TITLE[kind]} footer={<>
       <Button onClick={onClose}>Vazgeç</Button><Button variant="primary" disabled={!filled.length || busy} onClick={save}>{filled.length} kalemi kaydet</Button>
     </>}>
-      <Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="mb-3 w-40" />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" />
+        <SearchInput value={q} onChange={setQ} placeholder="Ara reçete ara…" className="min-w-0 flex-1 sm:max-w-xs" />
+      </div>
       <table className={tableCls}>
         <tbody>
-          {subs.map((s) => (
+          {shown.length === 0 && <tr><td className="py-6 text-center text-slate-500">"{q}" ile eşleşen ara reçete yok</td></tr>}
+          {shown.map((s) => (
             <tr key={s.id}>
               <td className="font-medium">{s.name}<p className="text-xs font-normal text-slate-500">Sistemde: {fmtStock(stock.get(s.id)?.qty ?? 0, s.yieldUnit)}{kind === 'production' && s.yieldQty > 0 && ` · 1 parti = ${fmtStock(s.yieldQty, s.yieldUnit)}`}</p></td>
               {kind === 'production' && <td className="w-24 text-right">{s.yieldQty > 0 && <Button size="sm" variant="ghost" onClick={() => add(s.id, s.yieldQty)}>+1 parti</Button>}</td>}

@@ -14,6 +14,22 @@ function PerUser({ children }: { children: ReactNode }) {
   return <DataGate key={userId}>{children}</DataGate>;
 }
 
+/**
+ * Site açılışta Genel Bakış ile başlar: tarayıcı / ana ekran uygulaması son açık sayfanın adresini
+ * hatırlasa da yeni açılışta oraya gidilmez. Sayfa yenilendiyse, uygulama içinden yeni sekmede
+ * açıldıysa veya yazdırılabilir reçete kartıysa adres korunur.
+ */
+function startAtOverview() {
+  const nav = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+  if (nav?.type === 'reload' || nav?.type === 'back_forward') return;
+  try { sessionStorage.removeItem('historyNav.max'); } catch { /* gizli mod */ } // yeni açılışta ileride sayfa yok
+  const h = window.location.hash;
+  if (!h || h === '#/' || h.startsWith('#/kart/')) return;
+  try { if (document.referrer && new URL(document.referrer).origin === window.location.origin) return; } catch { /* geçersiz referrer */ }
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/`);
+}
+startAtOverview();
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <HashRouter>
