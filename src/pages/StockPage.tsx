@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeftRight, ClipboardCheck, Download, FileSpreadshee
 import { clsx } from 'clsx';
 import { useEngine, useStore } from '../store';
 import { api } from '../lib/api';
-import { consumptionOf, fmtStock, inputUnits } from '../lib/stock';
+import { consumptionOf, fmtStock, inputUnits, subConsumptionOf } from '../lib/stock';
 import { fmtDate, money, today, trIncludes, uid } from '../lib/format';
 import {
   Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, NumInput, PageHeader, SearchInput, Select, Stat, Tabs, Th, Toggle,
@@ -200,6 +200,7 @@ function MinStockInput({ ing }: { ing: Ingredient }) {
 // ---------------------------------------------------------- mal girişi / fire
 interface MoveRow { key: string; ingredientId: string; qty: number | null; unitIdx: number; price: number | null }
 interface ProductRow { key: string; productId: string; qty: number | null }
+interface SubRow { key: string; subRecipeId: string; qty: number | null }
 
 /** Ürün seçici için liste: reçetesi olan aktif ürünler, menü kategorisine göre gruplu */
 function useProductPickItems(): PickItem[] {
@@ -218,12 +219,17 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
   const engine = useEngine();
   const toast = useToast();
   const productItems = useProductPickItems();
+  const subRecipes = useStore((s) => s.subRecipes);
+  const subItems = useMemo<PickItem[]>(() => subRecipes.filter((x) => x.lines.length)
+    .map((x) => ({ id: x.id, name: x.name, group: x.stockTracked ? 'Stokta takip edilen (hazırlık stoğundan düşer)' : 'Takip edilmeyen (hammaddeleri düşer)' })), [subRecipes]);
   const stockQty = useMemo(() => new Map([...(stock ?? new Map<string, StockRow>()).values()].map((r) => [r.ingredientId, r.qty])), [stock]);
   const newRow = (id = ''): MoveRow => ({ key: uid('m'), ingredientId: id, qty: null, unitIdx: 0, price: ingredients.find((i) => i.id === id)?.packagePrice ?? null });
   const newProductRow = (): ProductRow => ({ key: uid('p'), productId: '', qty: null });
   const [rows, setRows] = useState<MoveRow[]>([newRow(initialIngredient)]);
   const [productRows, setProductRows] = useState<ProductRow[]>([newProductRow()]);
-  const [mode, setMode] = useState<'ingredient' | 'product'>('ingredient');
+  const newSubRow = (): SubRow => ({ key: uid('s'), subRecipeId: '', qty: null });
+  const [subRows, setSubRows] = useState<SubRow[]>([newSubRow()]);
+  const [mode, setMode] = useState<'ingredient' | 'product' | 'sub'>('ingredient');
   const [date, setDate] = useState(today());
   const [note, setNote] = useState('');
   const [supplierId, setSupplierId] = useState('');
@@ -238,6 +244,8 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
   const updP = (key: string, p: Partial<ProductRow>) => setProductRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const purchase = kind === 'purchase';
   const byProduct = !purchase && mode === 'product';
+  const bySub = !purchase && mode === 'sub';
+  const updS = (key: string, p: Partial<SubRow>) => setSubRows((r) => r.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const supplier = suppliers.find((x) => x.id === supplierId);
   const sortedSuppliers = useMemo(() => [...suppliers].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [suppliers]);
   // fatura no girilip tarih boş bırakılırsa giriş tarihi fatura tarihi sayılır
@@ -275,10 +283,48 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
     return [...acc.entries()].map(([id, q]) => ({ ing: engine.ingredient(id)!, q })).filter((x) => x.ing).sort((a, b) => a.ing.name.localeCompare(b.ing.name, 'tr'));
   }, [productUse, engine]);
   const productCost = readyProducts.reduce((a, r) => a + engine.productCost(r.productId) * r.qty!, 0);
-  const count = byProduct ? readyProducts.length : ready.length;
-  const canSave = byProduct ? productTotal.length > 0 : ready.length > 0;
+  // ara reçete firesi: takip edilen hazırlık stoğundan, takip edilmeyenin hammaddeleri stoktan düşer
+  const readySubs = subRows.filter((r) => r.subRecipeId && r.qty && r.qty > 0 && engine.sub(r.subRecipeId));
+  const subUse = useMemo(() => readySubs.map((r) => {
+    const sub = engine.sub(r.subRecipeId)!;
+    return { row: r, sub, tracked: !!sub.stockTracked, use: sub.stockTracked ? new Map<string, number>() : subConsumptionOf(engine, sub.id, r.qty!) };
+  }), [readySubs, engine]);
+  const subTotal = useMemo(() => {
+    const acc = new Map<string, number>();
+    subUse.forEach(({ use }) => use.forEach((q, id) => acc.set(id, (acc.get(id) ?? 0) + q)));
+    return [...acc.entries()].map(([id, q]) => ({ ing: engine.ingredient(id)!, q })).filter((x) => x.ing).sort((a, b) => a.ing.name.localeCompare(b.ing.name, 'tr'));
+  }, [subUse, engine]);
+  const subCost = readySubs.reduce((a, r) => a + engine.subUnitCost(r.subRecipeId) * r.qty!, 0);
+  const count = bySub ? readySubs.length : byProduct ? readyProducts.length : ready.length;
+  const canSave = bySub ? subUse.some((x) => x.tracked || x.use.size > 0) : byProduct ? productTotal.length > 0 : ready.length > 0;
+
+  const saveSubs = async () => {
+    const ok = await confirm(<div className="space-y-2">
+      <p><b>{fmtDate(date)}</b> tarihli ara reçete firesi kaydedilsin mi?</p>
+      <ul className="list-disc pl-5">{subUse.map(({ row, sub, tracked, use }) => <li key={row.key}>{sub.name}: −{fmtStock(row.qty!, sub.yieldUnit)} {tracked ? '(hazırlık stoğundan düşer)' : `(${use.size} hammadde stoktan düşer)`}</li>)}</ul>
+      <p className="text-xs text-slate-500">Stok hareketleri hemen veritabanına yazılır. Toplam fire maliyeti {money(subCost)}.</p>
+    </div>, { title: 'Fire kaydını kaydet', okLabel: 'Kaydet', tone: 'primary' });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      const tracked = subUse.filter((x) => x.tracked);
+      if (tracked.length) await api.prepWaste({ date, note: note.trim() || 'Fire', items: tracked.map((x) => ({ subRecipeId: x.sub.id, qty: x.row.qty! })) });
+      type NewMove = Parameters<typeof api.addMovements>[0][number];
+      const list = subUse.filter((x) => !x.tracked).flatMap(({ row, sub, use }) => [...use.entries()].filter(([, q]) => q > 0).map(([ingredientId, q]): NewMove => ({
+        date, type: 'waste', ingredientId, qty: -Math.round(q * 1e6) / 1e6, unitPrice: null,
+        note: note.trim() ? `${note.trim()} (ara reçete firesi: ${sub.name} ${fmtStock(row.qty!, sub.yieldUnit)})` : `Ara reçete firesi: ${sub.name} ${fmtStock(row.qty!, sub.yieldUnit)}`,
+      })));
+      if (list.length) await api.addMovements(list);
+      toast(`${subUse.length} ara reçetenin firesi kaydedildi`);
+      onSaved();
+      onClose();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally { setSaving(false); }
+  };
 
   const save = async () => {
+    if (bySub) return saveSubs();
     const lines = byProduct
       ? productUse.map(({ row, use }) => `${engine.product(row.productId)?.name}: ${row.qty!.toLocaleString('tr-TR')} porsiyon (${use.size} hammadde, maliyet ${money(engine.productCost(row.productId) * row.qty!)})`)
       : ready.map((r) => {
@@ -339,7 +385,7 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
   return (
     <Modal open onClose={onClose} title={purchase ? 'Mal girişi' : 'Fire / zayi kaydı'} size="xl" footer={<>
       <Button onClick={onClose}>Vazgeç</Button>
-      <Button variant="primary" disabled={!canSave || saving || invoiceDateBad} onClick={save}>{saving ? 'Kaydediliyor…' : byProduct ? `${count} ürünün firesini kaydet` : `${count} kalemi kaydet`}</Button>
+      <Button variant="primary" disabled={!canSave || saving || invoiceDateBad} onClick={save}>{saving ? 'Kaydediliyor…' : bySub ? `${count} ara reçetenin firesini kaydet` : byProduct ? `${count} ürünün firesini kaydet` : `${count} kalemi kaydet`}</Button>
     </>}>
       {purchase ? (
         <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[150px_1fr_170px_150px]">
@@ -359,8 +405,8 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
-            <Tabs value={mode} onChange={setMode} items={[{ value: 'ingredient', label: 'Hammadde bazlı' }, { value: 'product', label: 'Ürün bazlı (reçeteden)' }]} />
-            <span className="text-xs text-slate-500">{byProduct ? 'Hazırlanıp atılan ürünü seçin; reçetedeki hammaddeler stoktan düşer.' : 'Bozulan, dökülen hammaddeyi doğrudan seçin.'}</span>
+            <Tabs value={mode} onChange={setMode} items={[{ value: 'ingredient', label: 'Hammadde bazlı' }, { value: 'product', label: 'Ürün bazlı (reçeteden)' }, { value: 'sub', label: 'Ara reçete bazlı' }]} />
+            <span className="text-xs text-slate-500">{bySub ? 'Atılan ara reçeteyi (sos, hamur…) seçin. Stokta takip ediliyorsa hazırlık stoğundan, edilmiyorsa reçetesindeki hammaddeler stoktan düşer.' : byProduct ? 'Hazırlanıp atılan ürünü seçin; reçetedeki hammaddeler stoktan düşer.' : 'Bozulan, dökülen hammaddeyi doğrudan seçin.'}</span>
           </div>
           <div className="mb-3 grid gap-3 sm:grid-cols-[160px_1fr]">
             <Field label="Tarih"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -368,7 +414,52 @@ function MoveModal({ kind, initialIngredient, stock, onClose, onSaved }: { kind:
           </div>
         </>
       )}
-      {byProduct ? (
+      {bySub ? (
+        <>
+          <table className={tableCls}>
+            <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <th className="px-3 py-2">Ara reçete</th><th className="w-40 px-3 py-2 text-right">Miktar</th><th className="w-36 px-3 py-2 text-right">Maliyet</th><th className="w-10"></th>
+            </tr></thead>
+            <tbody>
+              {subRows.map((r) => {
+                const sub = r.subRecipeId ? engine.sub(r.subRecipeId) : undefined;
+                return (
+                  <tr key={r.key}>
+                    <td>
+                      <IngredientPicker value={r.subRecipeId} ingredients={subItems} noun="ara reçete" placeholder="Ara reçete ara…" autoFocus={!r.subRecipeId}
+                        onChange={(id) => updS(r.key, { subRecipeId: id })} />
+                      {sub && <p className="mt-0.5 px-1 text-xs text-slate-500">
+                        {sub.stockTracked ? <Badge tone="blue">Hazırlık stoğundan düşer</Badge> : <Badge tone="slate">Hammaddeleri düşer</Badge>}
+                        <span className="ml-2">Birim maliyet: {money(engine.subUnitCost(sub.id))} / {sub.yieldUnit}{sub.yieldQty ? ` · 1 parti = ${fmtStock(sub.yieldQty, sub.yieldUnit)}` : ''}</span>
+                      </p>}
+                    </td>
+                    <td><NumInput compact allowEmpty value={r.qty} digits={3} suffix={sub?.yieldUnit} onChange={(v) => updS(r.key, { qty: v })} /></td>
+                    <td className="text-right tabular-nums text-slate-600 dark:text-slate-300">{sub && r.qty ? money(engine.subUnitCost(sub.id) * r.qty) : '—'}</td>
+                    <td><IconButton title="Kaldır" onClick={() => setSubRows(subRows.length > 1 ? subRows.filter((x) => x.key !== r.key) : [newSubRow()])}><Trash2 className="h-3.5 w-3.5" /></IconButton></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setSubRows([...subRows, newSubRow()])}>Satır ekle</Button>
+            {subCost > 0 && <span className="text-sm">Toplam fire maliyeti: <b className="tabular-nums">{money(subCost)}</b></span>}
+          </div>
+          {readySubs.length > 0 && (
+            <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
+              <p className="mb-2 font-medium">Stoktan düşülecekler</p>
+              <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+                {subUse.filter((x) => x.tracked).map(({ row, sub }) => (
+                  <li key={row.key} className="flex justify-between gap-3"><span className="truncate">{sub.name} <span className="text-xs text-slate-500">(hazırlık stoğu)</span></span><span className="shrink-0 tabular-nums text-rose-600">−{fmtStock(row.qty!, sub.yieldUnit)}</span></li>
+                ))}
+                {subTotal.map(({ ing, q }) => (
+                  <li key={ing.id} className="flex justify-between gap-3"><span className="truncate">{ing.name}</span><span className="shrink-0 tabular-nums text-rose-600">−{fmtStock(q, ing.unit)}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      ) : byProduct ? (
         <>
           <table className={tableCls}>
             <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">

@@ -97,3 +97,14 @@ export function inputUnits(ing: Ingredient): { label: string; factor: number }[]
   if (ing.packageSize && ing.packageSize !== 1 && ing.packageSize !== 1000) out.unshift({ label: `paket (${fmtStock(ing.packageSize, ing.unit)})`, factor: ing.packageSize });
   return out;
 }
+
+/**
+ * Stokta takip edilmeyen ara reçetenin firesi: `qty` (çıkış biriminde) için reçetedeki hammaddeler (temel birimde).
+ * Takip edilen ara reçetenin firesi hazırlık stoğundan düşer; bu fonksiyon kullanılmaz.
+ */
+export function subConsumptionOf(engine: CostEngine, subId: string, qty: number) {
+  const acc = new Map<string, number>();
+  const s = engine.sub(subId);
+  if (s && s.yieldQty) walkLines(engine, s.lines, qty / s.yieldQty, acc, 1);
+  return acc;
+}

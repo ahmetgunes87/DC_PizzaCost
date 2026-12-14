@@ -25,6 +25,7 @@ export default function SuppliersPage() {
 
   const wins = sups.map((s) => ({ s, n: rows.filter((r) => r.best?.[0] === s.id && r.n > 1).length }));
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   /** Bağlı olmayan ürünler için isimden hammadde önerisi */
   const suggestions = useMemo(() => {
     const m = new Map<string, Ingredient>();
@@ -39,7 +40,7 @@ export default function SuppliersPage() {
         actions={<>
           <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => { const n = prompt('Tedarikçi adı'); if (n?.trim()) st.addSupplier(n.trim()); }}>Tedarikçi ekle</Button>
           <Button icon={<Wand2 className="h-4 w-4" />} disabled={!suggestions.size} onClick={() => setReviewOpen(true)}>Önerilen eşleştirmeler ({suggestions.size})</Button>
-          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => st.addSupplierItem()}>Ürün ekle</Button>
+          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>Ürün ekle</Button>
         </>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {wins.map(({ s, n }) => <Stat key={s.id} label={`${s.name} en ucuz`} value={`${n} üründe`} />)}
@@ -106,6 +107,7 @@ export default function SuppliersPage() {
           </table>
         </div>
       </Card>
+      {addOpen && <AddFromIngredients onClose={() => setAddOpen(false)} />}
       {reviewOpen && <SuggestionReview items={data.supplierItems} suggestions={suggestions} onClose={() => setReviewOpen(false)} />}
       {dialog}
     </div>
@@ -143,6 +145,62 @@ function SuggestionReview({ items, suggestions, onClose }: { items: SupplierItem
                 <td className="font-medium">{suggestions.get(i.id)!.name}</td>
               </tr>
             ))}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  );
+}
+
+/** Karşılaştırmaya hammaddelerden ürün ekler: seçilen hammaddeler bağlı olarak eklenir; hammaddenin tedarikçisi listedeyse fiyatı dolar */
+function AddFromIngredients({ onClose }: { onClose: () => void }) {
+  const ingredients = useStore((x) => x.ingredients);
+  const suppliers = useStore((x) => x.suppliers);
+  const items = useStore((x) => x.supplierItems);
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const linked = useMemo(() => new Set(items.map((i) => i.ingredientId).filter(Boolean) as string[]), [items]);
+  const list = useMemo(() => ingredients.filter((i) => trIncludes(i.name, q) || trIncludes(i.group ?? '', q))
+    .sort((a, b) => Number(linked.has(a.id)) - Number(linked.has(b.id)) || (a.group ?? '').localeCompare(b.group ?? '', 'tr') || a.name.localeCompare(b.name, 'tr')), [ingredients, q, linked]);
+  const toggle = (id: string) => setChecked((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const supOf = (ing: Ingredient) => suppliers.find((x) => ing.supplier && x.name.toLocaleLowerCase('tr') === ing.supplier.toLocaleLowerCase('tr'));
+  const add = () => {
+    const st = useStore.getState();
+    // seçim sırası korunur; en son eklenen en üstte görünür
+    [...checked].reverse().forEach((id) => {
+      const ing = ingredients.find((i) => i.id === id);
+      if (!ing) return;
+      const sup = supOf(ing);
+      st.addSupplierItem({ name: ing.name, ingredientId: ing.id, prices: sup && ing.packagePrice ? { [sup.id]: ing.packagePrice } : {} });
+    });
+    toast(`${checked.size} ürün eklendi. Tedarikçi fiyatlarını girip Kaydet ile onaylayın.`);
+    onClose();
+  };
+  return (
+    <Modal open onClose={onClose} title="Karşılaştırmaya ürün ekle" size="lg" footer={<>
+      <Button className="mr-auto" onClick={() => { useStore.getState().addSupplierItem(); onClose(); }}>Hammaddesiz boş satır ekle</Button>
+      <Button onClick={onClose}>Vazgeç</Button>
+      <Button variant="primary" disabled={!checked.size} onClick={add}>{checked.size} hammaddeyi ekle</Button>
+    </>}>
+      <p className="mb-3 text-sm text-slate-500">Hammaddeleri seçin; ürün adı ve hammadde bağlantısı hazır gelir. Hammaddede kayıtlı tedarikçi bu listedeyse onun sütununa paket fiyatı yazılır. Fiyatlar paket başınadır.</p>
+      <SearchInput value={q} onChange={setQ} placeholder="Hammadde veya grup ara…" className="mb-3" />
+      <div className="max-h-[55vh] overflow-auto rounded-lg ring-1 ring-slate-200 dark:ring-slate-800">
+        <table className={tableCls}>
+          <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <th className="w-8 px-3 py-2"></th><th className="px-3 py-2">Hammadde</th><th className="px-3 py-2">Grup</th><th className="px-3 py-2 text-right">Paket</th><th className="px-3 py-2">Tedarikçi</th>
+          </tr></thead>
+          <tbody>
+            {list.map((i) => (
+              <tr key={i.id} className="cursor-pointer" onClick={() => toggle(i.id)}>
+                <td><input type="checkbox" aria-label={i.name} checked={checked.has(i.id)} onChange={() => toggle(i.id)} onClick={(e) => e.stopPropagation()} /></td>
+                <td className="font-medium">{i.name}{linked.has(i.id) && <span className="ml-2"><Badge tone="slate">listede var</Badge></span>}</td>
+                <td className="text-slate-500">{i.group || '—'}</td>
+                <td className="text-right tabular-nums text-slate-500">{i.packagePrice ? `${money(i.packagePrice)} / ${i.packageSize.toLocaleString('tr-TR')} ${i.unit}` : '—'}</td>
+                <td className="text-slate-500">{i.supplier || '—'}</td>
+              </tr>
+            ))}
+            {!list.length && <tr><td colSpan={5} className="py-6 text-center text-slate-500">Eşleşen hammadde yok</td></tr>}
           </tbody>
         </table>
       </div>

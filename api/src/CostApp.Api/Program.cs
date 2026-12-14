@@ -53,6 +53,7 @@ api.MapNotificationEndpoints(app.Environment);
 api.MapAiEndpoints(app.Environment);
 api.MapMailSettingsEndpoints();
 api.MapDataEndpoints();
+api.MapDownloadEndpoints();
 app.MapFallback("/api/{**rest}", () => Results.Json(new { error = "Bulunamadı" }, statusCode: 404));
 app.MapFallbackToFile("index.html");
 
